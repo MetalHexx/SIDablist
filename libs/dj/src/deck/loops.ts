@@ -15,7 +15,7 @@ export const RESOLVED_LET_GO = 4;
 
 /** What `land` did: ignored the jump, landed it, or landed it over (replacing) a running loop. */
 export const LAND_IGNORED = 0;
-export const LAND_LANDED = 1;
+const LAND_LANDED = 1;
 export const LAND_OVER_LOOP = 2;
 
 /** The largest tune frame a seek keeps waiting for: it is stored in the deck state's 32-bit slots. */

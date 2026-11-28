@@ -44,7 +44,10 @@ export interface JumpTarget {
   readonly wraps?: boolean;
   /** Core's `ActiveLoop.lapPhase`, for a length that is not whole. */
   readonly lapPhase?: number;
-  /** The loop's own settings; absent: it plays with the main ones. */
+  /**
+   * The loop's own settings, the whole list: every setting it does not name is home (see
+   * `describeSetting`). Absent: it plays with the main ones.
+   */
   readonly settings?: readonly NumberedSetting[];
 }
 
@@ -94,7 +97,10 @@ export type DeckCommand = CommandBase &
         readonly subtune: number;
         /** The deck's speed after the load (default 1). */
         readonly speed?: number;
-        /** The main settings; voices it does not name sound. */
+        /**
+         * The main settings, the whole list: every setting the load does not name is home (see
+         * `describeSetting`). Absent: all are home.
+         */
         readonly settings?: readonly NumberedSetting[];
         /** The tune's own loop as detection found it. */
         readonly trackLoop?: TrackLoop | null;

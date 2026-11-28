@@ -3,6 +3,10 @@ import type { BeatGrid, DetectedBeatGrid } from './beat-grid.js';
 /**
  * A grid a host keeps: a scan's, which holds over its span, or a bare one (a tapped grid), which holds
  * over the whole tune from frame 0.
+ *
+ * No field discriminates the two, and a scan's grid is also a `BeatGrid`: TypeScript accepts it
+ * wherever a bare one is asked for. Which one a value is gets decided at run time, by whether it has
+ * `startFrame`, so a host that means to drop a span copies `beatFrames` and `beatOneFrame` alone.
  */
 export type HeldGrid = BeatGrid | DetectedBeatGrid;
 
@@ -68,6 +72,8 @@ export function nextBeat(grid: HeldGrid, frame: number, direction: -1 | 1): numb
 /**
  * `frame` rounded to a whole frame, then moved to the nearest beat to it, rounded, when the grid
  * has one there. The rounded frame itself with no grid, or no beat there.
+ *
+ * Takes the frame first and the grid second, the reverse of the grid lookups above.
  */
 export function snapToBeat(frame: number, grid: HeldGrid | null): number {
   const rounded = Math.round(frame);

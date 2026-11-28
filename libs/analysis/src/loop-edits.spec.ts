@@ -85,6 +85,37 @@ describe('stepLoopLength', () => {
     expect(stepLoopLength(loop(0, 6), -1, grid24, null)).toEqual(refused('no-size'));
   });
 
+  it('takes the whole beat above or below a length that is not a whole number of beats', () => {
+    // 100 frames of a 24-frame beat is 4 1/6 beats.
+    expect(stepLoopLength(loop(100, 200), -1, grid24, null)).toEqual(accepted(100, 196));
+    expect(stepLoopLength(loop(100, 200), 1, grid24, null)).toEqual(accepted(100, 220));
+    // An eighth of a 28-frame beat.
+    expect(stepLoopLength(loop(240, 243.5), 1, grid28, null)).toEqual(accepted(240, 268));
+    expect(stepLoopLength(loop(240, 243.5), -1, grid28, null)).toEqual(refused('no-size'));
+  });
+
+  it('counts a length a thousandth of a frame off a whole beat as off it', () => {
+    expect(stepLoopLength(loop(0, 24.001), -1, grid24, null)).toEqual(accepted(0, 24));
+    expect(stepLoopLength(loop(0, 23.999), 1, grid24, null)).toEqual(accepted(0, 24));
+  });
+
+  it('steps off a whole number of beats that float noise puts either side of whole', () => {
+    const beatFrames = 24.7351;
+    const tapped: BeatGrid = { beatFrames, beatOneFrame: 0 };
+    // 13 of these beats divides back to just under 13, and 2 of them from 100 to just over 2.
+    expect(stepLoopLength(loop(0, 13 * beatFrames), 1, tapped, null)).toEqual(
+      accepted(0, 14 * beatFrames),
+    );
+    expect(stepLoopLength(loop(100, 100 + 2 * beatFrames), -1, tapped, null)).toEqual(
+      accepted(100, 100 + beatFrames),
+    );
+  });
+
+  it('refuses a step to a whole beat shorter than the engine can lap', () => {
+    const short: BeatGrid = { beatFrames: 1.5, beatOneFrame: 0 };
+    expect(stepLoopLength(loop(100, 103), -1, short, null)).toEqual(refused('too-short'));
+  });
+
   it('refuses a cue before it reads the grid', () => {
     expect(stepLoopLength(loop(0, null), 1, null, null)).toEqual(refused('no-end'));
   });
@@ -116,6 +147,13 @@ describe('moveLoop', () => {
     expect(moveLoop(loop(34, 82), 2, -1, offset, null)).toEqual(refused('no-beat'));
     expect(moveLoop(loop(178, 190), 1, 1, scan, null)).toEqual(refused('no-beat'));
     expect(moveLoop(loop(106, 118), 1, -1, scan, null)).toEqual(refused('no-beat'));
+  });
+
+  it('refuses a step that is not a positive whole number of beats, from a beat or off one', () => {
+    for (const beats of [0, -1, 1.5, Number.NaN, Infinity]) {
+      expect(moveLoop(loop(34, 82), beats, 1, offset, null)).toEqual(refused('no-size'));
+      expect(moveLoop(loop(40, 88), beats, 1, offset, null)).toEqual(refused('no-size'));
+    }
   });
 
   it('checks the result against the tune length', () => {

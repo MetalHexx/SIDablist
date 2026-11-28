@@ -248,6 +248,10 @@ supplies everything environmental.
 - **Both settings lists are saved state.** `DeckState.mainSettings` and `loopSettings`, each the value
   of every setting by number, are in every restore point and both copy methods; a setting kept
   anywhere else restores almost exactly.
+- **A picture's settings lists hold only what is off home.** `DeckPicture.settings.main` and `.loop`
+  (null while the main ones play) list, in number order, just the settings whose value differs from
+  home, so a consumer finds a setting by its number, never by its position, and reads one that is not
+  listed as home.
 - **A loop's own list and the main list are each complete: unnamed means home.** A jump into a target
   with settings of its own carries every field the package owns (pitch and mutes for three voices, an
   offset for every offset setting, a hold for every hold), built when the command lands; a jump with

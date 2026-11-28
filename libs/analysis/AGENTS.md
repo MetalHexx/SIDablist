@@ -2,7 +2,8 @@
 
 Turns a scanned tune's raw register stream into the persisted `TuneIndexRecord` a host caches: the
 loop, key, structure, novelty, pulse and beat-grid detectors, plus the scan ladder — `indexTune` — that decides
-how deep to scan and when to stop. Also the frame arithmetic over a beat grid that places a loop on it.
+how deep to scan and when to stop. Also the frame arithmetic over a beat grid that places a loop on it,
+the edits that resize and move a saved loop, and BPM.
 Framework-free and worker-portable, so a host can index a tune
 with no Angular, and no browser main thread blocked, in sight.
 
@@ -62,6 +63,8 @@ The public surface is `src/index.ts`; nothing under `__fixtures__` is exported f
   `shiftLoop` (a frame), and `loopLapPhase` (a loop's lap phase on the grid). Frames in and out are
   resolved frames: a host that saves an edge in its own form converts before and after. An end need
   not be a whole frame, and `isUsableLoopLength` from core decides which are too short to lap.
+  `shiftLoop` puts no limit on how far a saved edge may sit off the beat it was set on, such as one
+  second: a host that wants that limit keeps the count and refuses the press itself.
 - `tune-index.model.ts` — `TuneIndexRecord` and `TUNE_INDEX_FORMAT_VERSION`, the persisted shape
   and its compatibility gate.
 - `tune-index-readouts.ts`, `tune-length.ts`, `marker-moments.ts`, `format.ts` — display-facing
@@ -149,9 +152,11 @@ The public surface is `src/index.ts`; nothing under `__fixtures__` is exported f
   sits a frame off the lap the player is actually in, and a rung that drops below core's
   `MIN_FRACTIONAL_LOOP_FRAMES` while not whole is a loop the player refuses. A rung or lap change also
   moves the answers of `loop-edits.ts` (`resizeLoop`, `setLoopLength`, `stepLoopLength`, `loopLapPhase`),
-  which read the ladder and `lapPhaseAt`. Change both and run this module's
-  `grid-lines.spec.ts` and `loop-edits.spec.ts`, and core's `timeline/active-loop.spec.ts` and `timeline/shadow-position.spec.ts`.
-  Detail: [`libs/core/AGENTS.md`](../core/AGENTS.md).
+  which read the ladder and `lapPhaseAt`. `loop-edits.ts` also calls core's `isUsableLoopLength`
+  (which edits are `too-short`) and `reduceLapPhase` (what `loopLapPhase` answers), both in
+  `timeline/active-loop.ts`, so a change to either moves those answers too. Change both and run this
+  module's `grid-lines.spec.ts` and `loop-edits.spec.ts`, and core's `timeline/active-loop.spec.ts`
+  and `timeline/shadow-position.spec.ts`. Detail: [`libs/core/AGENTS.md`](../core/AGENTS.md).
 
 - **Changed `noteStarts` or `fitBeatGrid` (`beat-grid.ts`)?** `libs/dj`'s taps fit the deck's grid with
   them, so a tapped grid moves with no compile error. Run `pnpm --filter @sidablist/dj test`. Detail:

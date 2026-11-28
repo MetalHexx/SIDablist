@@ -9,9 +9,10 @@ export interface LoopBounds {
 }
 
 /**
- * Why an edit was refused: no grid to measure by, the start outside the grid's span, no ladder
- * rung to take, a cue where a length is needed, no beat to land on, an edge before frame 0 or past
- * the tune's end, or a length the engine cannot lap.
+ * Why an edit was refused: no grid to measure by, the start outside the grid's span, no such size
+ * (no ladder rung, a length under one beat, or a move step that is not a positive whole number of
+ * beats), a cue where a length is needed, no beat to land on, an edge before frame 0 or past the
+ * tune's end, or a length the engine cannot lap.
  */
 export type LoopEditRefusal =
   | 'no-grid'
@@ -161,10 +162,11 @@ export function stepLoopLength(
 }
 
 /**
- * Moves a loop by `beats` beats (the host's step, a positive whole number) either way. A start on a
- * beat moves to the nearest beat plus or minus `beats × beatFrames`; any other start lands first on
- * the next beat that way. The new start is rounded to a whole frame, and `no-beat` when there is
- * none or it is outside the grid's span. The end follows at the same length; a cue moves alone.
+ * Moves a loop by `beats` beats (the host's step) either way. `no-size` when `beats` is not a
+ * positive whole number. A start on a beat moves to the nearest beat plus or minus
+ * `beats × beatFrames`; any other start lands first on the next beat that way. The new start is
+ * rounded to a whole frame, and `no-beat` when there is none or it is outside the grid's span. The
+ * end follows at the same length; a cue moves alone.
  */
 export function moveLoop(
   loop: LoopBounds,
@@ -176,6 +178,9 @@ export function moveLoop(
   const read = gridAtStart(loop, grid);
   if (isRefusal(read)) {
     return refuse(read);
+  }
+  if (!Number.isInteger(beats) || beats < 1) {
+    return refuse('no-size');
   }
   const from = loop.startFrame;
   let target: number | null;

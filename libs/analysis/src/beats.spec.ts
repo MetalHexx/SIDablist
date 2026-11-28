@@ -75,6 +75,20 @@ describe('nextBeat', () => {
     expect(nextBeat(bare, 40, -1)).toBe(34);
   });
 
+  it('goes strictly past a beat that float noise puts either side of its index', () => {
+    const beatFrames = 24.7351;
+    // Beat 13 from frame 0 divides back to just under 13, and beat 2 from frame 100 to just over 2.
+    const fromZero: BeatGrid = { beatFrames, beatOneFrame: 0 };
+    expect(nextBeat(fromZero, 13 * beatFrames, 1)).toBe(14 * beatFrames);
+    const fromHundred: BeatGrid = { beatFrames, beatOneFrame: 100 };
+    expect(nextBeat(fromHundred, 100 + 2 * beatFrames, -1)).toBe(100 + beatFrames);
+  });
+
+  it('counts a frame a thousandth off a beat as off it', () => {
+    expect(nextBeat(bare, 33.999, 1)).toBe(34);
+    expect(nextBeat(bare, 34.001, -1)).toBe(34);
+  });
+
   it('is null below frame 0 or outside the span', () => {
     expect(nextBeat(bare, 10, -1)).toBeNull();
     expect(nextBeat(scan, 178, 1)).toBeNull();

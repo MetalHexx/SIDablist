@@ -17,6 +17,15 @@ const WARMUP_FRAMES = 8;
 /** A pass of presses is short, so it takes many more to tier everything a press reaches up; code still being tiered up allocates. */
 const WARMUP_PRESSES = 60;
 const LONG_RUN_MS = 120_000;
+/**
+ * What a `setting` press may allocate on top of the noise. The command path is not the frame path:
+ * validating a command and building its `landed` report allocate. A pass of `PRESSES` of them has
+ * measured 223 to 239 KiB, about 40 KiB (some 130 bytes a press) more than the same presses of a
+ * `nudge`, and too close to `ALLOCATION_NOISE_BYTES` to be held to it. This allowance covers that
+ * difference about twice over. A picture built for each press does not fit in it, nor does a small
+ * object for each frame a press re-renders.
+ */
+const SETTING_PRESS_BYTES = 256;
 
 describe('the frame path', { timeout: LONG_RUN_MS }, () => {
   it('allocates nothing over plain play with a restore point saved and an update made every frame', async () => {
@@ -144,6 +153,41 @@ describe('the frame path with the tune shaped', { timeout: LONG_RUN_MS }, () => 
     expect(rewinds).toBeGreaterThan(PRESSES * 8);
     expect(scavenges).toBe(0);
     expect(heapGrowthBytes, `grew ${heapGrowthBytes}`).toBeLessThan(ALLOCATION_NOISE_BYTES);
+    rig.dispose();
+  });
+
+  it('stays inside the command budget over presses that set a value already in force', async () => {
+    const rig = await shaped(120);
+    const { time, wake, dj } = rig;
+    const sink = rig.sinks.get('a')!;
+    // The cutoff offset `shaped` set: each press lands, rewinds, applies it to the engine and
+    // changes no field of the picture.
+    const press = {
+      kind: 'setting',
+      deck: 'a',
+      setting: SETTING.CUTOFF_OFFSET,
+      value: 100,
+    } as const;
+    const pictures = rig.ofKind('picture').length;
+
+    const { heapGrowthBytes, scavenges } = await measureAllocation(
+      () => {
+        for (let i = 0; i < PRESSES; i++) {
+          time.ms += 20;
+          sink.advanceTo(time.ms);
+          dj.send(press);
+          wake.fire();
+        }
+      },
+      { warmup: WARMUP_PRESSES },
+    );
+
+    expect(rig.ofKind('picture')).toHaveLength(pictures);
+    expect(rig.picture().timing.rewinds).toBeGreaterThan(PRESSES * 8);
+    expect(scavenges).toBe(0);
+    expect(heapGrowthBytes, `grew ${heapGrowthBytes}`).toBeLessThan(
+      ALLOCATION_NOISE_BYTES + PRESSES * SETTING_PRESS_BYTES,
+    );
     rig.dispose();
   });
 });

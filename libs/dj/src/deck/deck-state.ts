@@ -1,6 +1,6 @@
 import type { ActiveLoop, JumpSettings, PlayerSnapshot } from '@sidablist/core';
 import type { Grid, JumpTarget } from '../messages/commands.js';
-import { SETTING, SETTING_SLOTS } from '../messages/setting-table.js';
+import { SETTING_SLOTS } from '../messages/setting-table.js';
 import { homeList } from './settings.js';
 
 /**
@@ -193,11 +193,6 @@ export class DeckState implements Saveable<DeckStateImage> {
     return this.cells[JUMP];
   }
 
-  /** Whether `voice` is muted by the main settings. */
-  muted(voice: number): boolean {
-    return this.mainSettings[SETTING.VOICE_1_MUTE + voice] === 1;
-  }
-
   get waitingFrame(): number {
     return this.ints[WAITING_FRAME];
   }
@@ -229,10 +224,6 @@ export class DeckState implements Saveable<DeckStateImage> {
   }
   set ownInPlay(inPlay: boolean) {
     this.ints[OWN_IN_PLAY] = inPlay ? 1 : 0;
-  }
-  /** Whether `voice` is muted by the loop's own settings (meaningful while they are in play). */
-  loopMuted(voice: number): boolean {
-    return this.loopSettings[SETTING.VOICE_1_MUTE + voice] === 1;
   }
 
   /** Where the hand is: `HAND_UP`, `HAND_DOWN` or `HAND_THROWN`. */
