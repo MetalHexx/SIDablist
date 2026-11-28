@@ -1,6 +1,7 @@
 import { loopStartAtOrBefore } from '@sidablist/analysis';
+import { frames } from '@sidablist/core';
 import type { ActiveLoop } from '@sidablist/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { DeckCommand, DeckId, Grid, JumpTarget } from '../messages/commands.js';
 import type { DeckPicture } from '../messages/reports.js';
 import { Rig, type RigOptions } from '../testing/harness.js';
@@ -154,7 +155,7 @@ async function push(fixture: Fixture, lengthFrames: number): Promise<void> {
 /** A deck with `UNDER` running, so a live loop can be pushed over it. */
 async function overLoop(options: Options = {}): Promise<Fixture> {
   const fixture = await playing(options);
-  await send(fixture.rig, fixture.deck, { kind: 'key', deck: 'a', target: UNDER });
+  await send(fixture.rig, fixture.deck, { kind: 'hot-cue', deck: 'a', target: UNDER });
   fixture.rig.advance(200);
   expect(pictureOf(fixture.rig, fixture.deck).loop).toMatchObject({ startFrame: 100 });
   return fixture;
@@ -346,7 +347,7 @@ describe('ending a live loop with none underneath', () => {
     const { rig, deck, seen } = await playing({ slip: true });
     await push({ rig, deck, seen }, 20);
     expect(pictureOf(rig, deck).slip).toEqual({ on: true, departed: true });
-    await send(rig, deck, { kind: 'key', deck: 'a', target: QUEUED });
+    await send(rig, deck, { kind: 'hot-cue', deck: 'a', target: QUEUED });
     expect(pictureOf(rig, deck).queued).toEqual(QUEUED);
     seen.order.length = 0;
 
@@ -373,7 +374,7 @@ describe('ending a live loop over a loop', () => {
     await rig.settle();
     rig.send({ kind: 'slip', deck: 'a', on: true });
     rig.advance(300);
-    for (const id of ['a', 'c']) rig.send({ kind: 'key', deck: id, target: UNDER });
+    for (const id of ['a', 'c']) rig.send({ kind: 'hot-cue', deck: id, target: UNDER });
     await rig.microtasks();
     rig.advance(200);
     return rig;
@@ -458,7 +459,7 @@ describe('ending a live loop over a loop', () => {
   it('folds a length that is not whole carrying the lap phase of the lap it lands in', async () => {
     const fractional: JumpTarget = { startFrame: 100, endFrame: 117.4 };
     const { rig, deck, seen } = await playing();
-    await send(rig, deck, { kind: 'key', deck: 'a', target: fractional });
+    await send(rig, deck, { kind: 'hot-cue', deck: 'a', target: fractional });
     rig.advance(200);
     await send(rig, deck, sizeOf(60));
     await send(rig, deck, LIVE);
@@ -481,7 +482,7 @@ describe('ending a live loop over a loop', () => {
       const { rig, deck, seen } = await overLoop({ rig: { scan: 'held' } });
       await send(rig, deck, sizeOf(60));
       await send(rig, deck, LIVE);
-      await send(rig, deck, { kind: 'key', deck: 'a', target: QUEUED });
+      await send(rig, deck, { kind: 'hot-cue', deck: 'a', target: QUEUED });
       rig.advance(100 + waitMs);
       seen.lands.length = 0;
       const loopsBefore = seen.loops.length;
@@ -519,13 +520,55 @@ describe('ending a live loop over a loop', () => {
     }
     expect(waited).toBe(1);
   });
+
+  it('reports no jump-landed for a folded frame whose image was withdrawn after its landing was fixed', async () => {
+    let waited = 0;
+    for (let waitMs = 0; waitMs < 700 && waited === 0; waitMs += 20) {
+      const { rig, deck, seen } = await overLoop({ rig: { scan: 'held' } });
+      await send(rig, deck, sizeOf(60));
+      await send(rig, deck, LIVE);
+      rig.advance(100 + waitMs);
+      seen.lands.length = 0;
+      const loopsBefore = seen.loops.length;
+      const foldedFrame = (): number =>
+        100 + ((Math.floor(seen.loops[loopsBefore].position) - 100) % 40);
+      // The tick that finds the folded frame ready fixes its landing for the next frame, and its
+      // update is reported before that frame renders: withdraw the image there.
+      const report = rig.plugs.report;
+      let withdrawn = false;
+      const spy = vi.spyOn(rig.plugs, 'report').mockImplementation((message) => {
+        report(message);
+        if (message.kind !== 'update' || withdrawn || seen.lands.length === 0) return;
+        if (!deck.player.getSnapshot().tune?.preparedFrames.includes(frames(foldedFrame()))) return;
+        withdrawn = true;
+        deck.player.setJumpTargets([]);
+      });
+      await send(rig, deck, END);
+      await rig.settle();
+      rig.advance(100);
+      spy.mockRestore();
+      // An end that finds the playhead inside the loop has nothing to fold, and waits for nothing.
+      if (seen.lands.length === 0) {
+        rig.dispose();
+        continue;
+      }
+      waited++;
+      expect(withdrawn).toBe(true);
+      expect(rig.ofKind('jump-landed', 'a').filter((event) => event.via === 'ready')).toEqual([]);
+      expect(rig.warnings).toContain(
+        `dj: deck a ignored a seek to ${foldedFrame()}: its image is not held`,
+      );
+      rig.dispose();
+    }
+    expect(waited).toBe(1);
+  });
 });
 
 describe('a loop that lands over a live loop', () => {
-  it('queued by a key lands at the live loop’s end of pass and ends it', async () => {
+  it('queued by a hot cue lands at the live loop’s end of pass and ends it', async () => {
     const { rig, deck, seen } = await overLoop();
     await push({ rig, deck, seen }, 20);
-    await send(rig, deck, { kind: 'key', deck: 'a', target: QUEUED });
+    await send(rig, deck, { kind: 'hot-cue', deck: 'a', target: QUEUED });
     expect(pictureOf(rig, deck)).toMatchObject({ queued: QUEUED, liveLoop: { overLoop: true } });
     rig.advance(400);
     const picture = pictureOf(rig, deck);
@@ -683,7 +726,7 @@ describe('the loop underneath a live loop', () => {
 
   it('keeps a loop queued before it, and puts the queue back when the live loop ends', async () => {
     const { rig, deck, seen } = await overLoop();
-    await send(rig, deck, { kind: 'key', deck: 'a', target: QUEUED });
+    await send(rig, deck, { kind: 'hot-cue', deck: 'a', target: QUEUED });
     await push({ rig, deck, seen }, 60);
     expect(pictureOf(rig, deck).queued).toEqual(QUEUED);
     await send(rig, deck, END);
