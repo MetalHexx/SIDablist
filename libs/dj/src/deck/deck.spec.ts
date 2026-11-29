@@ -275,6 +275,77 @@ describe('loading', () => {
   });
 });
 
+describe('a load that follows a press inside the lookahead', () => {
+  const PRESSES: readonly (readonly [string, DeckCommand])[] = [
+    ['speed', { kind: 'speed', deck: 'a', value: 1.2 }],
+    ['nudge', { kind: 'nudge', deck: 'a', amount: 0.05 }],
+    ['seek', { kind: 'seek', deck: 'a', frame: 40 }],
+    ['setting', { kind: 'setting', deck: 'a', setting: 1, value: 1 }],
+    ['voice-hold', { kind: 'voice-hold', deck: 'a', voice: 0, held: true }],
+  ];
+  const LOAD: DeckCommand = {
+    kind: 'load',
+    deck: 'a',
+    tune: 'insid3-out',
+    subtune: 1,
+    ends: 'playing',
+  };
+
+  /** Plays on, as a real wake does: time moves and the wake fires, with the microtasks it allows between. */
+  async function playOn(rig: Rig, ms: number): Promise<void> {
+    for (let left = ms; left > 0; left -= 5) {
+      rig.time.ms += 5;
+      rig.tick();
+      await rig.microtasks();
+    }
+  }
+
+  async function playingDeck(): Promise<Rig> {
+    const rig = new Rig();
+    rig.addDeck('a');
+    await rig.load('a', 'still-time', { ends: 'playing' });
+    rig.advance(300);
+    return rig;
+  }
+
+  /** The new tune starts on the frame the load landed on, due when the load was sent, not a wake later. */
+  function expectNewTuneFromItsFirstFrame(rig: Rig, sentAtMs: number): void {
+    const [load] = rig.landed('load').slice(-1);
+    const sent = rig.frames();
+    expect(sent[load.frame].frameNumber).toBe(0);
+    expect(sent[load.frame].dueAtMs).toBe(sentAtMs);
+    expect(sent.length).toBeGreaterThan(load.frame + 20);
+    expect(rig.picture()).toMatchObject({ transport: 'playing', tune: { tune: 'insid3-out' } });
+  }
+
+  for (const [name, press] of PRESSES) {
+    it(`delivers the new tune from its first frame after a ${name}`, async () => {
+      const rig = await playingDeck();
+      rig.send(press);
+      await rig.microtasks();
+      const sentAtMs = rig.time.ms;
+      rig.send(LOAD);
+      await rig.settle();
+      await playOn(rig, 400);
+
+      expectNewTuneFromItsFirstFrame(rig, sentAtMs);
+      rig.dispose();
+    });
+  }
+
+  it('delivers the new tune from its first frame when the press and the load land in the same wake', async () => {
+    const rig = await playingDeck();
+    rig.send(PRESSES[0][1]);
+    const sentAtMs = rig.time.ms;
+    rig.send(LOAD);
+    await rig.settle();
+    await playOn(rig, 400);
+
+    expectNewTuneFromItsFirstFrame(rig, sentAtMs);
+    rig.dispose();
+  });
+});
+
 describe('the gate on presses', () => {
   it('refuses a press on a deck that is empty, and changes nothing', async () => {
     const rig = new Rig();

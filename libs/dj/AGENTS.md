@@ -109,6 +109,11 @@ supplies everything environmental.
   has no public one, so a sink switched in while playing gets only the registers that change after
   the switch; its far end starts with an incomplete chip until the tune writes each register.
   Re-sending a playing deck's registers is left to the cutover.
+- **A load always schedules its own flush.** Other commands wait for the next wake when a rewind has
+  already run since the sink last passed a frame (`Deck.schedule`), but a load deferred that way
+  applies inside a wake, where `stop()` halts the clock and the engine's `play()` follows a wake
+  later: the new tune's first frame is due late, and a host that advances without awaiting between
+  wakes never gets it. The flush costs one more rewind, only for a load.
 - **With repeat off, the end of the tune drops the held tail.** The engine's end resets the sink, so
   the last lookahead of frames is not heard. Decks repeat by default.
 - **A ready landing is fixed outside the saved state.** The engine does not save which images are

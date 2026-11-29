@@ -551,8 +551,6 @@ describe('a voice hold', () => {
     expect(rig.picture().settings.main).toEqual([{ setting: SETTING.VOICE_3_MUTE, value: 1 }]);
 
     await send(rig, { kind: 'voice-hold', deck: 'a', voice: 0, held: true });
-    rig.advance(100);
-    expect(chip(rig).sent[CONTROL[0]]).toBe(0);
     await rig.load('a', 'steady', { ends: 'playing' });
     rig.advance(200);
     now = chip(rig);

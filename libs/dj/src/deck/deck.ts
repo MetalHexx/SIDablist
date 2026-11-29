@@ -483,7 +483,7 @@ export class Deck {
     entry.passEnd = when?.at === 'pass-end';
     entry.from = from;
     this.markPressed(entry, command);
-    this.schedule();
+    this.schedule(command.kind === 'load');
   }
 
   private markPressed(entry: LogEntry, command: DeckCommand): void {
@@ -604,9 +604,10 @@ export class Deck {
    * Flushes now when nothing is held (a command lands at once, before the next tick), otherwise
    * after a microtask: several commands in one turn cost one rewind. A rewind already run since
    * the sink last passed a frame waits for the next wake instead, so a fast control costs at most
-   * one re-render a frame.
+   * one re-render a frame. A load is the exception (`always`): it is rare, and one deferred to the
+   * next wake would leave the engine's `play()` for after it, starting the new tune a wake late.
    */
-  private schedule(): void {
+  private schedule(always = false): void {
     if (this.disposed || this.settling > 0) return;
     const unsent = this.tap.firstUnsent();
     if (!this.busy) {
@@ -614,7 +615,7 @@ export class Deck {
         this.flush();
         return;
       }
-      if (unsent === this.lastRewindUnsent) return;
+      if (!always && unsent === this.lastRewindUnsent) return;
     }
     if (this.microtaskPending) return;
     this.microtaskPending = true;
