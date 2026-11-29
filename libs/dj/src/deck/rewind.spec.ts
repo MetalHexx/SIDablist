@@ -642,7 +642,9 @@ describe('a deck rewound with the tune shaped', () => {
     const { difference, rewound } = await compareRewound({ presses: sweep, runMs: 900 });
 
     expect(difference).toBeNull();
-    expect(rewound.picture().timing.rewinds).toBeGreaterThan(20);
+    // Each step shapes the frames the sink holds again, which are not rendered again.
+    expect(rewound.landed('setting')).toHaveLength(sweep.length);
+    expect(rewound.picture().timing.rewinds).toBe(0);
     expect(rewound.warnings).toEqual([]);
   });
 

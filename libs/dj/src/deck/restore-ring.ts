@@ -28,6 +28,12 @@ export interface RestoreSlot {
    * on frames out of arrival order.
    */
   appliedThrough: number;
+  /**
+   * How many reshapes of held frames the deck had made when the slot was saved (`ReshapeLog.count`).
+   * A reshape puts a setting into frames the sink still holds, and no slot saved before it holds the
+   * setting: a restore from such a slot puts the later reshapes in again.
+   */
+  reshaped: number;
 }
 
 /**

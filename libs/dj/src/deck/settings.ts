@@ -93,32 +93,52 @@ function pitchOf(list: Float64Array, voice: number): number {
 }
 
 /**
- * Applies setting `setting`, at its value in `list`, to the engine. A mute sets the voice's latched
+ * What a setting is applied to: the engine, or a register frame that shapes a copy of what the
+ * engine sent. Both take the same calls.
+ */
+export type StageTarget = Pick<
+  SidPlayer,
+  'setVoiceMuted' | 'setFieldOffset' | 'holdField' | 'releaseField' | 'setVoicePitch'
+>;
+
+/**
+ * Whether `setting` only shapes what the tune wrote on its way out (an offset, a hold, a pitch, the
+ * key), so frames already built can be shaped again. A mute is not one: it zeroes the shadow
+ * control register and drops the voice's control writes, so what a frame holds depends on the
+ * mute's history.
+ */
+export function isOutputOnly(setting: number): boolean {
+  const kind = STEPS[setting]?.kind;
+  return kind === 'offset' || kind === 'hold' || kind === 'pitch' || kind === 'key';
+}
+
+/**
+ * Applies setting `setting`, at its value in `list`, to `target`. A mute sets the voice's latched
  * mute; an offset sets it (0 hands it back); a hold pins the field at full strength, or releases it
  * for `HOLD_RELEASED`; Key, coarse and fine set the pitch of the voices they reach from the whole of
  * `list`. Allocates nothing of its own.
  */
-export function applySetting(player: SidPlayer, list: Float64Array, setting: number): void {
+export function applySetting(target: StageTarget, list: Float64Array, setting: number): void {
   const step = STEPS[setting];
   if (step === undefined) return;
   const value = list[setting];
   switch (step.kind) {
     case 'mute':
-      player.setVoiceMuted(step.voice, value === 1);
+      target.setVoiceMuted(step.voice, value === 1);
       break;
     case 'offset':
-      player.setFieldOffset(step.field, value);
+      target.setFieldOffset(step.field, value);
       break;
     case 'hold':
-      if (value === HOLD_RELEASED) player.releaseField(step.field);
-      else player.holdField(step.field, value);
+      if (value === HOLD_RELEASED) target.releaseField(step.field);
+      else target.holdField(step.field, value);
       break;
     case 'pitch':
-      player.setVoicePitch(step.voice, pitchOf(list, step.voice));
+      target.setVoicePitch(step.voice, pitchOf(list, step.voice));
       break;
     case 'key':
       for (let voice = 0; voice < VOICE_COUNT; voice++) {
-        player.setVoicePitch(voice, pitchOf(list, voice));
+        target.setVoicePitch(voice, pitchOf(list, voice));
       }
       break;
   }
@@ -186,4 +206,34 @@ export function offHome(list: Float64Array): NumberedSetting[] {
 export function oppositeOfTune(setting: number, written: Uint8Array): number | null {
   const step = STEPS[setting];
   return step?.kind === 'hold' ? 1 - readSidField(written, step.field) : null;
+}
+
+/** Whether a `flip-lock` on `setting` hands the hold back: `lock: false`, or a press on a hold in force. */
+function releasesLock(list: Float64Array, setting: number, lock: boolean | undefined): boolean {
+  return lock === false || (lock === undefined && list[setting] !== HOLD_RELEASED);
+}
+
+/** Whether a `flip-lock` on `setting` locks it against what the tune wrote, so needs `written`. */
+export function flipLockReadsTune(
+  list: Float64Array,
+  setting: number,
+  lock: boolean | undefined,
+): boolean {
+  return !releasesLock(list, setting, lock) && list[setting] === HOLD_RELEASED;
+}
+
+/**
+ * The value a `flip-lock` on `setting` sets in `list`, or null when it changes nothing. With `lock`
+ * absent it is a press: a held switch is handed back, a released one is locked. `lock: true` locks
+ * a released switch and leaves a held one as it is; `lock: false` hands it back. `written` is read
+ * only when `flipLockReadsTune` says so.
+ */
+export function flipLockValue(
+  list: Float64Array,
+  setting: number,
+  lock: boolean | undefined,
+  written: Uint8Array,
+): number | null {
+  if (releasesLock(list, setting, lock)) return HOLD_RELEASED;
+  return list[setting] === HOLD_RELEASED ? oppositeOfTune(setting, written) : null;
 }

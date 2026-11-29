@@ -270,13 +270,18 @@ export class DeckLoops {
     if (!named) this.host.warn('lost the loop change it had named: the engine took it no more');
   }
 
+  /** The settings in play: the loop's own list while those play, the main list otherwise. */
+  listInPlay(): Float64Array {
+    const state = this.state;
+    return state.ownInPlay ? state.loopSettings : state.mainSettings;
+  }
+
   /**
-   * Sets one setting in the settings in play: the loop's own list while those play, the main list
-   * otherwise. It writes the list and applies the setting to the engine.
+   * Sets one setting in the settings in play. It writes the list and applies the setting to the
+   * engine.
    */
   setSetting(setting: number, value: number): void {
-    const state = this.state;
-    const list = state.ownInPlay ? state.loopSettings : state.mainSettings;
+    const list = this.listInPlay();
     list[setting] = value;
     applySetting(this.player, list, setting);
   }

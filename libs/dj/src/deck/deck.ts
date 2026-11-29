@@ -32,7 +32,7 @@ import type {
   DeckUpdate,
 } from '../messages/reports.js';
 import type { DeckOutput, DjPlugs } from '../plugs.js';
-import { HOLD_RELEASED, SETTING_SLOTS } from '../messages/setting-table.js';
+import { SETTING_SLOTS } from '../messages/setting-table.js';
 import {
   ANSWER_NO,
   ANSWER_UNASKED,
@@ -82,8 +82,19 @@ import {
   tuneFrameOf,
   type LoopsHost,
 } from './loops.js';
+import { Changes, HeldFrames, ReshapeLog, Reshaper } from './reshape.js';
 import { NOTHING_APPLIED, RestoreRing, type RestoreSlot } from './restore-ring.js';
-import { applyList, homeList, offHome, oppositeOfTune, readList, VOICE_COUNT } from './settings.js';
+import {
+  applyList,
+  applySetting,
+  flipLockReadsTune,
+  flipLockValue,
+  homeList,
+  isOutputOnly,
+  offHome,
+  readList,
+  VOICE_COUNT,
+} from './settings.js';
 import { SinkTap } from './sink-tap.js';
 import { DeckSlip } from './slip.js';
 import { effectiveTempo } from './tempo.js';
@@ -113,6 +124,28 @@ const RESOLUTIONS: Readonly<Record<number, HotCueResolution>> = {
 };
 
 const NO_FRAME = Number.MAX_SAFE_INTEGER;
+
+/** What `Deck.reshape` returns when the held frames cannot be shaped again and nothing was changed. */
+const NO_RESHAPE = -1;
+
+/**
+ * Whether applying `kind` can leave the output stage and the settings in play as they were. The
+ * rest of the commands (a jump, a mute, a load, a hand move) may change either, which a reshape of
+ * the frames before them does not know how to follow.
+ */
+function leavesStageAlone(kind: DeckCommand['kind']): boolean {
+  return (
+    kind === 'speed' ||
+    kind === 'nudge' ||
+    kind === 'speed-jump' ||
+    kind === 'repeat' ||
+    kind === 'targets' ||
+    kind === 'capture' ||
+    kind === 'tap' ||
+    kind === 'tap-end' ||
+    kind === 'loop-wraps'
+  );
+}
 
 /** The bytes of the chip's registers, which `readRegisters` fills. */
 const REGISTER_BYTES = 25;
@@ -165,7 +198,10 @@ function endsLoop(command: DeckCommand): boolean {
  * holding them until due is the sink's job). A command is fixed to a stream frame when it arrives
  * and logged; a flush restores the engine to the frame before it, drops the frames the sink still
  * holds from there on, and re-renders them with every command due on each frame applied in order.
- * The engine's saved state and the deck's own (`DeckState`) are saved together after every frame.
+ * A setting that only shapes the output (an offset, a hold, a pitch, the key, a lock) does not
+ * re-render them: the frames are kept as the engine was about to shape them, and are shaped again
+ * under the new setting (`reshape`). The engine's saved state and the deck's own (`DeckState`) are
+ * saved together after every frame.
  *
  * The package never subscribes to the engine: its listeners run inside the tick, and a call back
  * into the engine, or a save, from there breaks the engine's contract. All the deck's logic runs
@@ -191,6 +227,11 @@ export class Deck {
   private readonly live: DeckLiveLoop;
 
   private ring: RestoreRing | null = null;
+  /** The frames rendered lately and the reshapes made since they were saved; made and dropped with the ring. */
+  private held: HeldFrames | null = null;
+  private reshapes: ReshapeLog | null = null;
+  private readonly reshaper = new Reshaper();
+  private readonly changes = new Changes();
   private output: DeckOutput | null = null;
   private phase: Phase = 'empty';
   private disposed = false;
@@ -284,7 +325,10 @@ export class Deck {
   ) {
     this.id = id;
     this.clock = new DrivenClock(plugs.time, this.state.cells);
-    this.tap = new SinkTap(() => this.state.stream);
+    this.tap = new SinkTap(
+      () => this.state.stream,
+      () => this.held,
+    );
     this.replayRunner = plugs.heavyWork.replayRunner();
     this.prepareRunner = plugs.heavyWork.prepareRunner?.();
     this.player = createSidPlayer({
@@ -549,6 +593,8 @@ export class Deck {
     this.prepareRunner?.dispose();
     this.log.clear();
     this.ring = null;
+    this.held = null;
+    this.reshapes = null;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -595,9 +641,10 @@ export class Deck {
   }
 
   /**
-   * Fixes the landing of every command that arrived since the last flush, rewinds to the earliest
-   * of them that falls in frames already rendered, and re-renders to where the deck had got to
-   * (and on, when `forward`, as far as the lookahead allows).
+   * Fixes the landing of every command that arrived since the last flush, shapes the frames the
+   * sink holds again when every one that falls in them only shapes the output, and otherwise rewinds
+   * to the earliest of them and re-renders to where the deck had got to (and on, when `forward`, as
+   * far as the lookahead allows).
    */
   private process(nowMs: number, forward: boolean): void {
     const state = this.state;
@@ -618,9 +665,12 @@ export class Deck {
     let floor = unsent;
     let rewoundAt = -1;
     if (earliest < frontier && this.clock.started) {
-      rewoundAt = this.plugs.time.now();
-      floor = this.rewind(earliest);
-      if (floor >= frontier) rewoundAt = -1;
+      floor = this.reshape(earliest, frontier);
+      if (floor === NO_RESHAPE) {
+        rewoundAt = this.plugs.time.now();
+        floor = this.rewind(earliest);
+        if (floor >= frontier) rewoundAt = -1;
+      }
     }
     for (let i = 0; i < log.size; i++) {
       const entry = log.at(i);
@@ -637,6 +687,163 @@ export class Deck {
       this.times[LAST_REWIND_MS] = took;
       if (took > this.times[WORST_REWIND_MS]) this.times[WORST_REWIND_MS] = took;
     }
+  }
+
+  /**
+   * Puts the settings the flush's fresh entries carry into the frames the sink still holds, in place
+   * of a rewind, when each of them only shapes the output (an offset, a hold, a pitch, Key, a lock)
+   * and landing it changes nothing but how those frames are shaped. The frames are not rendered
+   * again: the sink drops the ones from the landing frame, and each is shaped again from what it
+   * was shaped from and handed back with the same number, due time and mark. The live engine takes
+   * the settings with its restoring writes off, since the first shaped frame sent them already,
+   * and the restore points saved after the landing are put in step when one is restored
+   * (`restoreFrom`).
+   *
+   * Returns the frame the deck renders from: the frontier, which is where a command lands when the
+   * sink had passed every held frame meanwhile, and then no entry has been applied. `NO_RESHAPE`
+   * when the frames cannot be shaped again and nothing was changed, and the caller rewinds.
+   */
+  private reshape(wanted: number, frontier: number): number {
+    const held = this.held;
+    const reshapes = this.reshapes;
+    if (held === null || reshapes === null || !this.canReshape(wanted, frontier, held, reshapes)) {
+      return NO_RESHAPE;
+    }
+    const tap = this.tap;
+    const resume = tap.base + tap.replaceFrom(wanted - tap.base);
+    if (resume >= frontier) return frontier;
+    this.lastRewindUnsent = tap.firstUnsent();
+
+    const from = resume;
+    const list = this.loops.listInPlay();
+    const changes = this.changes;
+    changes.clear();
+    this.reshaper.work.set(list);
+    const written = held.at(from - 1)?.inputs.values ?? this.lockWritten;
+    const dueMs = held.at(from)?.dueAtMs ?? 0;
+    const log = this.log;
+    for (let i = 0; i < log.size; i++) {
+      const entry = log.at(i);
+      if (!entry.fresh || entry.from >= frontier) continue;
+      const command = entry.command;
+      if (command?.kind === 'setting') {
+        list[command.setting] = command.value;
+        changes.add(command.setting, command.value);
+      } else if (command?.kind === 'flip-lock') {
+        const value = flipLockValue(list, command.setting, command.lock, written);
+        if (value !== null) {
+          list[command.setting] = value;
+          changes.add(command.setting, value);
+        }
+      }
+      entry.fresh = false;
+      entry.applied = true;
+      entry.from = from;
+      entry.frame = from;
+      this.queueLanded(entry, from, dueMs, false);
+    }
+
+    this.reshaper.run(held, tap, from, frontier, changes, list);
+
+    const player = this.player;
+    player.setRestoringWrites(false);
+    for (let i = 0; i < changes.distinctCount; i++) {
+      applySetting(player, list, changes.distinct[i]);
+    }
+    player.setRestoringWrites(true);
+    if (changes.distinctCount > 0) reshapes.add(from, frontier, changes);
+    return frontier;
+  }
+
+  /**
+   * Whether the held frames from `wanted` can be shaped again for the flush's fresh entries,
+   * judged before anything is changed. It takes: every fresh entry that lands on a held frame is a
+   * `setting` or a `flip-lock` of a setting that only shapes the output, fixed to one frame
+   * (`wanted`) and not to the end of a pass; the engine playing, with no command applied on the
+   * frame about to render; every frame from `wanted` to the frontier kept, one of them shaped, all
+   * under the settings in play now (no hand-off since `wanted` rendered, no applied entry or
+   * queued event that touches them after it, no landing fixed there); a lock's frame before
+   * `wanted` kept and shaped; and room to note the reshape for the restore points.
+   */
+  private canReshape(
+    wanted: number,
+    frontier: number,
+    held: HeldFrames,
+    reshapes: ReshapeLog,
+  ): boolean {
+    if (!reshapes.hasRoom() || this.runStart < 0 || wanted < this.runStart) return false;
+    if (this.watermark !== NOTHING_APPLIED) return false;
+    if (this.player.getSnapshot().transport !== 'playing') return false;
+
+    let locks = false;
+    const log = this.log;
+    for (let i = 0; i < log.size; i++) {
+      const entry = log.at(i);
+      const command = entry.command;
+      if (entry.fresh) {
+        if (entry.from >= frontier) continue;
+        if (command === null || entry.from !== wanted || entry.passEnd) return false;
+        if (command.kind === 'flip-lock') locks = true;
+        else if (command.kind !== 'setting') return false;
+        if (!isOutputOnly(command.setting)) return false;
+      } else if (entry.applied && entry.frame > wanted && entry.frame < frontier) {
+        if (command === null || !leavesStageAlone(command.kind)) return false;
+      }
+    }
+
+    const events = this.events;
+    for (let i = 0; i < events.size; i++) if (events.at(i).frame > wanted) return false;
+    for (let i = 0; i < this.landingCount; i++) {
+      const frame = this.landingFrame[i];
+      if (frame > wanted && frame < frontier) return false;
+    }
+
+    const first = held.at(wanted);
+    if (first === null || first.handOffs !== this.state.lastHandOffs) return false;
+    let shaped = false;
+    for (let frame = wanted; frame < frontier; frame++) {
+      const record = held.at(frame);
+      if (record === null) return false;
+      if (record.shaped) shaped = true;
+    }
+    if (!shaped) return false;
+    if (locks) {
+      // The tune's last bytes before the landing frame, which a run's first frame has none of.
+      if (wanted <= this.runStart) return false;
+      for (let frame = wanted - 1; frame < frontier; frame++) {
+        if (held.at(frame)?.shaped !== true) return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Puts the engine and the deck back to `slot`. A slot saved before a reshape lacks the settings
+   * it put in the frames from its landing, so those go in again, with restoring writes off since
+   * their frame has been sent: the lists first, then the engine, as the reshape itself did.
+   */
+  private restoreFrom(slot: RestoreSlot): void {
+    const player = this.player;
+    player.restoreState(slot.engine);
+    this.state.restoreFrom(slot.deck);
+    this.watermark = slot.appliedThrough;
+    const reshapes = this.reshapes;
+    if (reshapes === null) return;
+    let quiet = false;
+    const list = this.loops.listInPlay();
+    for (let i = 0; i < reshapes.length; i++) {
+      if (reshapes.seqAt(i) <= slot.reshaped || slot.frame < reshapes.fromAt(i)) continue;
+      if (!quiet) {
+        player.setRestoringWrites(false);
+        quiet = true;
+      }
+      for (let j = 0; j < reshapes.settingsAt(i); j++) {
+        const setting = reshapes.settingAt(i, j);
+        list[setting] = reshapes.valueAt(i, j);
+        applySetting(player, list, setting);
+      }
+    }
+    if (quiet) player.setRestoringWrites(true);
   }
 
   /**
@@ -681,9 +888,7 @@ export class Deck {
     if (slot === null || landing > wanted) this.ringShort++;
     if (slot === null) return frontier;
 
-    player.restoreState(slot.engine);
-    this.state.restoreFrom(slot.deck);
-    this.watermark = slot.appliedThrough;
+    this.restoreFrom(slot);
     this.rewinds++;
     this.rewoundFrames += frontier - landing;
     this.rewindLanding = landing;
@@ -747,8 +952,15 @@ export class Deck {
     const dueMs = clock.nextDueMs;
     const clamped = this.catchUp;
     this.catchUp = false;
+    const held = this.held;
+    const kept = held === null ? null : held.open(frame, state.lastHandOffs);
+    this.player.keepFrameInputs(kept === null ? null : kept.inputs);
     state.stream = frame + 1;
     clock.tick(clamped);
+    if (held !== null && kept !== null) {
+      kept.shaped = this.player.frameInputsTaken();
+      held.close();
+    }
 
     this.afterTick(frame);
     const ring = this.ring;
@@ -963,17 +1175,12 @@ export class Deck {
    * answer is kept.
    */
   private flipLock(setting: number, lock: boolean | undefined): void {
-    const state = this.state;
-    const list = state.ownInPlay ? state.loopSettings : state.mainSettings;
-    const held = list[setting] !== HOLD_RELEASED;
-    if (lock === false || (lock === undefined && held)) {
-      this.loops.setSetting(setting, HOLD_RELEASED);
-      return;
+    const list = this.loops.listInPlay();
+    if (flipLockReadsTune(list, setting, lock)) {
+      this.player.readRegisters(this.lockWritten, this.lockSent);
     }
-    if (held) return;
-    this.player.readRegisters(this.lockWritten, this.lockSent);
-    const locked = oppositeOfTune(setting, this.lockWritten);
-    if (locked !== null) this.loops.setSetting(setting, locked);
+    const value = flipLockValue(list, setting, lock, this.lockWritten);
+    if (value !== null) this.loops.setSetting(setting, value);
   }
 
   /**
@@ -1434,6 +1641,7 @@ export class Deck {
     this.state.saveInto(slot.deck);
     slot.frame = frame;
     slot.appliedThrough = appliedThrough;
+    slot.reshaped = this.reshapes === null ? 0 : this.reshapes.count;
   }
 
   /**
@@ -1444,6 +1652,8 @@ export class Deck {
   private rebuildRing(): void {
     if (!this.hasTune) {
       this.ring = null;
+      this.held = null;
+      this.reshapes = null;
       return;
     }
     const snapshot = this.player.getSnapshot();
@@ -1453,8 +1663,11 @@ export class Deck {
       deck: this.state.createState(),
       frame: 0,
       appliedThrough: NOTHING_APPLIED,
+      reshaped: 0,
     }));
     this.ring = ring;
+    this.held = new HeldFrames(ring.capacity);
+    this.reshapes = new ReshapeLog(ring.capacity * 2 + 8);
     ring.startRun(this.runStart);
     if (this.clock.started) this.seedCurrent(ring);
   }
@@ -1514,9 +1727,7 @@ export class Deck {
     this.busy = true;
     try {
       if (slot !== null) {
-        this.player.restoreState(slot.engine);
-        this.state.restoreFrom(slot.deck);
-        this.watermark = slot.appliedThrough;
+        this.restoreFrom(slot);
         this.rewindLanding = start;
         this.events.compact(this.retainAfterRewind);
         this.resetPassEnds(start);
@@ -1551,6 +1762,8 @@ export class Deck {
     this.hostTargets = [];
     this.recentSeeks = [];
     this.ring = null;
+    this.held = null;
+    this.reshapes = null;
     this.runStart = -1;
     if (this.hasTune) {
       this.hand.letGo();
@@ -1744,6 +1957,7 @@ export class Deck {
   private afterWork(): void {
     this.sendEvents();
     this.log.dropBefore(this.clock.started ? this.tap.firstUnsent() : NO_FRAME);
+    this.reshapes?.expire(this.tap.firstUnsent());
     this.forgetPassedLandings();
     this.reportPictureIfChanged();
   }

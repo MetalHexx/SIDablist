@@ -22,6 +22,7 @@ export { type SidFrame } from './registers/sid-frame.js';
 export {
   createRegisterFrame,
   type RegisterFrame,
+  type RegisterFrameState,
   type RegisterValuesSnapshot,
   type ScaledRegisterGroup,
   type SidFilterMode,

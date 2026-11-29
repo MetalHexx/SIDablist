@@ -18,7 +18,8 @@ supplies everything environmental.
 - `src/deck/` — one deck. `deck.ts` is the deck: the command log, the flush and rewind, loading, taps,
   events and the picture. Around it: `driven-clock.ts` (the engine's `FrameClock`, ticked only by the deck),
   `sink-tap.ts` (the engine's `SidSink`, mapping the output's counts onto stream frames),
-  `restore-ring.ts` (the restore points), `deck-state.ts` (`DeckState`, the package's own saved state),
+  `restore-ring.ts` (the restore points), `reshape.ts` (the frames kept beside them, and shaping the
+  held ones again when a setting that only shapes the output changes), `deck-state.ts` (`DeckState`, the package's own saved state),
   `command-log.ts` and `event-queue.ts` (preallocated, outside the saved state), `tempo.ts` (the
   tempo layers) and `settings.ts` (the settings lists, applying one setting to the engine and what a
   jump carries; the table itself lives in `messages/setting-table.ts`), `loops.ts` (`DeckLoops`:
@@ -243,6 +244,48 @@ supplies everything environmental.
   lap phase and length it is worked out from, which the loop specs' shorter pass allows for. A
   landing the engine makes is read after the tick from `tune.handOffs` with number compares and
   builds nothing but the picture and the event it reports.
+- **A setting that only shapes the output lands by shaping the held frames again, not by a rewind.**
+  An offset, a hold (a release included), a coarse or fine tuning, the key and a lock change what
+  the engine's output stage does to a frame, never what the tune wrote, so `Deck.reshape` drops the
+  sink's frames from the landing frame (`replaceFrom`) and hands each back from what it was shaped
+  from (`HeldFrames`: the register frame's state just before the engine shaped it, taken through
+  `keepFrameInputs`, with the frame's number, due time and catch-up mark), under the new stage,
+  through `SinkTap.redeliver`. A mute and a voice hold are not output-only (a mute zeroes the shadow
+  control register and drops the voice's control writes, so a frame depends on the mute's history)
+  and rewind as before. Nothing is rendered, so `timing.rewinds` and `rewoundFrames` do not rise.
+- **Reshaping must reproduce the stage's one-shots exactly, and the rest of the deck must agree it
+  happened.** The first frame the engine shaped under the change takes it as the engine took it, one
+  setting at a time in the order they landed, so a field returning home or a hold released owes its
+  one restoring write there and nowhere else; every later frame, the live engine and every restore
+  point saved before the reshape take it with `setRestoringWrites(false)`, because that write has
+  gone out. Doing any of these with the write armed sends a second restoring write one frame later,
+  with no error and a straight run that differs only on a tune that does not write the register
+  itself (the bundled tunes write all 25, so only `reshape.spec.ts`'s sparse tune shows it).
+- **A restore point saved before a reshape lacks it, and a restore from one puts it back.** The
+  slots from the landing frame on hold the old stage and lists, and a real rewind lands on one of
+  them (the sink passes frames, and the next command lands later than the reshape did). Marking them
+  unusable would land that command a lookahead late, so each slot carries the count of reshapes made
+  when it was saved (`RestoreSlot.reshaped`) and `Deck.restoreFrom` applies, quietly, the later
+  reshapes (`ReshapeLog`: the settings changed and the frame they landed on) whose landing frame is
+  at or before the slot's. A log entry left to replay would not do: the slot is after its frame.
+  Slots saved after the reshape (every frame rendered since) hold it already.
+- **Only a span the settings in play never left is shaped again; any other rewinds.** `canReshape`
+  refuses when a hand-off landed since the first frame (the loop's own list took over, which
+  carried a whole list and arms its own one-shots), when an applied log entry on a later held frame
+  can change the stage or the lists (anything but a speed, nudge, speed-jump, repeat, targets,
+  capture, tap, tap-end or loop-wraps), when an event or a fixed landing is queued after the
+  landing frame, when a frame is not kept (a ring just rebuilt, the first frame of a run), when no
+  held frame was shaped by the stage (all gate-offs), when a command has been applied on the frame
+  about to render (its restoring write is pending on the live engine), when the flush holds anything
+  but settings and locks landing on one frame, or when the reshape log is full. The rewind is exact
+  by construction, so every refusal costs speed and nothing else; a sweep across a jump that swaps
+  lists is one, and `reshape.spec.ts` plays it against a straight deck.
+- **Keeping the frames is on the frame path and allocates nothing.** `renderOne` opens a record
+  (`HeldFrames.open`), the engine copies its register frame into it before shaping, and the tap
+  copies what it delivered (a gate-off frame, which the stage does not shape, is handed back from
+  that copy). Records are sized with the restore ring and rebuilt with it. Reshaping itself is
+  between ticks, in the flush, and allocates only the boxed doubles of the due times it hands the
+  sink (`deck.allocation.spec.ts` allows for them).
 - **A setting's number is fixed forever.** A new setting takes the next number; an old one is never
   reused or renumbered, because a recording, a stored list and `validateInbound` all mean the number.
 - **Both settings lists are saved state.** `DeckState.mainSettings` and `loopSettings`, each the value
@@ -296,10 +339,15 @@ supplies everything environmental.
   [`src/messages/setting-table.ts`](./src/messages/setting-table.ts)
 - **Changed how a command lands, or a field the deck keeps that decides frames (`deck/deck.ts`,
   `deck/deck-state.ts`, `deck/command-log.ts`, `deck/loops.ts`, `deck/settings.ts`, `deck/hand.ts`,
-  `deck/slip.ts`, `deck/live-loop.ts`)?** The rewind must still give exactly the frames a
-  deck that ran straight gives, due times and frame numbers included. Run `deck/rewind.spec.ts` (it
-  plays the two decks against each other) and `deck/deck.spec.ts`, and `deck/deck.allocation.spec.ts`
-  for what the frame path allocates. Detail: [`src/deck/deck.ts`](./src/deck/deck.ts)
+  `deck/slip.ts`, `deck/live-loop.ts`, `deck/reshape.ts`, `deck/restore-ring.ts`,
+  `deck/sink-tap.ts`)?** The rewind, and the reshape of held frames a setting that only shapes the
+  output takes instead, must still give exactly the frames a deck that ran straight gives, due times
+  and frame numbers included. Run `deck/rewind.spec.ts` and `deck/reshape.spec.ts` (each plays the
+  two decks against each other; the reshape ones on a tune that writes little, which shows a
+  restoring write the bundled tunes hide) and `deck/deck.spec.ts`, and `deck/deck.allocation.spec.ts`
+  for what the frame path allocates and the budget a reshape keeps to. A new stage-affecting kind of
+  command or engine event that can land inside held frames joins the refusals in `Deck.canReshape`.
+  Detail: [`src/deck/deck.ts`](./src/deck/deck.ts)
 
 - **Changed what a tap marks or fits (`deck/deck.ts`'s tap path, the run in `deck/deck-state.ts`)?**
   `fitBeatGrid` reads a mark as a position on the register record's entry basis, against `noteStarts`

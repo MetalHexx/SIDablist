@@ -122,6 +122,8 @@ export interface RigOptions {
    * a picture built where none should be shows.
    */
   readonly quiet?: boolean;
+  /** Tunes to make fetchable beside the bundled ones, by id: what `addTune` does, before any deck loads. */
+  readonly tunes?: Readonly<Record<string, Uint8Array>>;
 }
 
 export interface AddedDeck {
@@ -156,6 +158,7 @@ export class Rig {
     this.time = new FakeTime(options.startMs);
     this.scanner = new TestScanner(400, options.scan === 'held');
     for (const tune of BUNDLED_TUNES) this.tunes.set(tune.id, decodeBundledTune(tune.base64));
+    for (const [id, bytes] of Object.entries(options.tunes ?? {})) this.tunes.set(id, bytes);
     const inline = createInlineHeavyWork();
     const heavyWork: HeavyWork = { replayRunner: inline.replayRunner, scanner: this.scanner };
     this.plugs = {
