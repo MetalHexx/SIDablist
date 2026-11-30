@@ -226,9 +226,11 @@ supplies everything environmental.
   rendered again) and the declaration. The portfolio's bench times it, outside this repo
   (`check.mjs`'s fitted-grid section in the shared `SIDABLIST-ROOT/bench`, wall time from the send
   to the flush): the worst grid-changing tap on the heaviest test tunes was 1.7 to 2.4 ms at a 15 ms
-  lookahead (Rocks in Space Deluxe, against a 7.5 ms line) and 8 to 10 ms at 120 ms (Poranek Piernika
-  and Rocks in Space Deluxe, against 60 ms). A change that makes the declaration allocate or leave
-  the reserved shape shows up there before the specs notice.
+  lookahead (Rocks in Space Deluxe, against a 7.5 ms line) and 9 to 10 ms at 120 ms (Poranek
+  Piernika, against 60 ms). A change that makes the declaration allocate or leave the reserved
+  shape shows up there before the specs notice. The late frames a run of taps adds on the bench's
+  heavy pair at 15 ms follow that rewind and not the fit: a `nudge` of 0 at the same moments, which
+  rewinds and fits nothing, adds the same.
 - **Note starts are derived from the record, and the gate reads the engine's record.** They are made
   once when the register record's own log entry applies and kept by record identity outside
   `DeckState`, because they are a pure function of a record the engine's saved state holds. A tap
