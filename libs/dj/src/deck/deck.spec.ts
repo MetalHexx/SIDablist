@@ -1,6 +1,7 @@
 import {
   FakeClock,
   FakeSink,
+  NTSC_PHI2_HZ,
   PAL_PHI2_HZ,
   createSidPlayer,
   frames,
@@ -826,6 +827,73 @@ describe('the output', () => {
     expect(next.beginCount).toBe(1);
     expect(next.wire.some((item) => item.kind === 'frame')).toBe(true);
     expect(rig.picture().output?.lookaheadMs).toBe(30);
+    rig.dispose();
+  });
+
+  it('keeps the sink when only the lookahead changes: nothing is reset, ended or begun again', async () => {
+    const straight = new Rig();
+    straight.addDeck('a', { lookaheadMs: 60 });
+    await straight.load('a', 'still-time', { ends: 'playing' });
+    straight.advance(700);
+
+    const rig = new Rig();
+    const { sink } = rig.addDeck('a', { lookaheadMs: 60 });
+    if (sink === null) throw new Error('no sink');
+    await rig.load('a', 'still-time', { ends: 'playing' });
+    rig.advance(300);
+    const reset = vi.spyOn(sink, 'reset');
+    const slots = rig.picture().output?.ringSlots ?? 0;
+
+    rig.dj.setOutput('a', { sink, targetClockHz: PAL_PHI2_HZ, lookaheadMs: 150 });
+    rig.advance(400);
+
+    expect(sink.beginCount).toBe(1);
+    expect(sink.endCount).toBe(0);
+    expect(rig.picture().output?.lookaheadMs).toBe(150);
+    expect(rig.picture().output?.ringSlots).toBeGreaterThan(slots);
+    // The frames the sink held are rendered again into it, whole and in order.
+    const sent = rig.frames();
+    expect(sent.map((frame) => frame.frameNumber)).toEqual(sent.map((_, index) => index));
+    expect(sent).toEqual(straight.frames().slice(0, sent.length));
+    expect(sent.length).toBeGreaterThan(30);
+    expect(reset).not.toHaveBeenCalled();
+    rig.dispose();
+    straight.dispose();
+  });
+
+  it('keeps the sink when only the far-end clock changes, and plays the held frames again under it', async () => {
+    const rig = new Rig();
+    const { sink } = rig.addDeck('a', { lookaheadMs: 60 });
+    if (sink === null) throw new Error('no sink');
+    await rig.load('a', 'still-time', { ends: 'playing' });
+    rig.advance(300);
+    const slots = rig.picture().output?.ringSlots;
+
+    rig.dj.setOutput('a', { sink, targetClockHz: NTSC_PHI2_HZ, lookaheadMs: 60 });
+    rig.advance(400);
+
+    expect(sink.beginCount).toBe(1);
+    expect(sink.endCount).toBe(0);
+    expect(rig.picture().output?.ringSlots).toBe(slots);
+    const sent = rig.frames();
+    expect(sent.map((frame) => frame.frameNumber)).toEqual(sent.map((_, index) => index));
+    expect(rig.warnings).toEqual([]);
+    rig.dispose();
+  });
+
+  it('switches the sink when the output has another one, whatever else it keeps', async () => {
+    const rig = new Rig();
+    const { sink } = rig.addDeck('a', { lookaheadMs: 60 });
+    await rig.load('a', 'still-time', { ends: 'playing' });
+    rig.advance(300);
+    const next = new HoldingSink();
+    rig.sinks.set('next', next);
+
+    rig.dj.setOutput('a', { sink: next, targetClockHz: PAL_PHI2_HZ, lookaheadMs: 60 });
+    rig.advance(200);
+
+    expect(sink?.endCount).toBe(1);
+    expect(next.beginCount).toBe(1);
     rig.dispose();
   });
 

@@ -69,7 +69,7 @@ import {
   type QueuedEvent,
 } from './event-queue.js';
 import { DeckHand } from './hand.js';
-import { DeckLiveLoop, type LiveLoopHost } from './live-loop.js';
+import { CROSSING_IMAGES, DeckLiveLoop, type LiveLoopHost } from './live-loop.js';
 import {
   DeckLoops,
   LAND_IGNORED,
@@ -143,6 +143,7 @@ function leavesStageAlone(kind: DeckCommand['kind']): boolean {
     kind === 'capture' ||
     kind === 'tap' ||
     kind === 'tap-end' ||
+    kind === 'grid' ||
     kind === 'loop-wraps'
   );
 }
@@ -547,7 +548,11 @@ export class Deck {
     }
   }
 
-  /** Points the deck at an output, or takes it off with null. */
+  /**
+   * Points the deck at an output, or takes it off with null. An output with the sink the deck has
+   * already changes only what differs (the lookahead, the far-end clock): the sink is not reset,
+   * ended or begun again.
+   */
   setOutput(output: DeckOutput | null): void {
     if (this.disposed || output === this.output) return;
     if (output !== null && !(Number.isFinite(output.lookaheadMs) && output.lookaheadMs > 0)) {
@@ -556,9 +561,12 @@ export class Deck {
     }
     const lookaheadChanged =
       this.lookaheadMs !== (output === null ? DEFAULT_LOOKAHEAD_MS : output.lookaheadMs);
+    const previous = this.output;
     this.output = output;
     this.noOutputWarned = false;
-    if (this.clock.started) {
+    if (output !== null && previous !== null && output.sink === previous.sink) {
+      this.retuneOutput(output, lookaheadChanged, output.targetClockHz !== previous.targetClockHz);
+    } else if (this.clock.started) {
       this.switchWhileRendering(output, lookaheadChanged);
     } else {
       this.tap.switchTo(output === null ? null : output.sink, this.state.stream, null);
@@ -1130,6 +1138,10 @@ export class Deck {
       case 'tap-end':
         this.state.endTapRun();
         break;
+      case 'grid':
+        this.setGrid(command.grid);
+        if (command.grid !== null) this.queueGridFitted(entry, frame, command.grid, 0);
+        break;
       case 'hand-touch':
         if (this.phase === 'ready') {
           this.hand.touch();
@@ -1233,9 +1245,8 @@ export class Deck {
   /**
    * A tap on `frame`: marks where the playhead was at host time `atMs`, adds the mark to the run
    * and, from the fourth mark of it, fits a grid to the tune's note starts. A fit that is not the
-   * grid the deck plays on replaces it at once, and the crossing lines follow it (the restore ring
-   * is made again only when the lines changed, after the tap's own state changes, so the point it
-   * is seeded with holds them). Every fit is reported. A tap on a deck that is not playing, or
+   * grid the deck plays on replaces it at once, and the crossing lines follow it (`setGrid`). Every
+   * fit is reported. A tap on a deck that is not playing, or
    * before the register record has arrived, does nothing and says so the first time.
    *
    * The mark is a first answer: the history behind it is rewritten by re-renders, so a
@@ -1268,10 +1279,21 @@ export class Deck {
       grid.beatFrames !== fit.beatFrames ||
       grid.beatOneFrame !== fit.beatOneFrame
     ) {
-      state.grid = fit;
-      this.live.declareCaptures();
+      this.setGrid(fit);
     }
     this.queueGridFitted(entry, frame, fit, taps);
+  }
+
+  /**
+   * Makes `grid` the grid the deck plays on, and has the engine save images at its lines from here.
+   * The engine's pool keeps one shape, so no restore point is lost and none is made again: a point
+   * saved before holds the grid and the lines it was saved under, and the command that set this one
+   * lands again from the log when a rewind goes back past it. Allocates only the small arrays of a
+   * declaration, between ticks.
+   */
+  private setGrid(grid: Grid | null): void {
+    this.state.grid = grid;
+    this.live.declareCaptures();
   }
 
   private tapIgnored(entry: LogEntry, why: string): void {
@@ -1439,7 +1461,6 @@ export class Deck {
   private liveLoopHost(): LiveLoopHost {
     return {
       grid: () => this.state.grid,
-      rebuildRing: () => this.rebuildRing(),
       awaitFold: (tuneFrame, seq) => {
         this.clearWaiting();
         this.rememberSeek(tuneFrame);
@@ -1659,13 +1680,17 @@ export class Deck {
     }
     const snapshot = this.player.getSnapshot();
     const tuneIntervalUs = snapshot.tempo.effectiveIntervalUs * snapshot.tempo.multiplier;
-    const ring = new RestoreRing(RestoreRing.slotsFor(this.lookaheadMs, tuneIntervalUs), () => ({
-      engine: this.player.createSavedState(),
-      deck: this.state.createState(),
-      frame: 0,
-      appliedThrough: NOTHING_APPLIED,
-      reshaped: 0,
-    }));
+    const ring = new RestoreRing(
+      RestoreRing.slotsFor(this.lookaheadMs, tuneIntervalUs),
+      () => ({
+        engine: this.player.createSavedState(),
+        deck: this.state.createState(),
+        frame: 0,
+        appliedThrough: NOTHING_APPLIED,
+        reshaped: 0,
+      }),
+      CROSSING_IMAGES,
+    );
     this.ring = ring;
     this.held = new HeldFrames(ring.capacity);
     this.reshapes = new ReshapeLog(ring.capacity * 2 + 8);
@@ -1737,6 +1762,33 @@ export class Deck {
       if (lookaheadChanged) this.rebuildRing();
       else if (this.ring !== null) this.seedCurrent(this.ring);
       if (slot !== null) this.drain(frontier, Number.NEGATIVE_INFINITY, this.plugs.time.now());
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /**
+   * Changes the lookahead and the far-end clock of an output whose sink stays. A deck that is
+   * rendering takes back the frames the sink still holds, as a rewind does, and renders them again
+   * under the new clock into a ring of the new size; the sink itself is never touched but for the
+   * frames it is asked to drop.
+   */
+  private retuneOutput(output: DeckOutput, lookaheadChanged: boolean, clockChanged: boolean): void {
+    if (!lookaheadChanged && !clockChanged) return;
+    if (!this.clock.started) {
+      if (this.hasTune && clockChanged) this.player.setTargetClock(output.targetClockHz);
+      if (lookaheadChanged) this.rebuildRing();
+      return;
+    }
+    const frontier = this.state.stream;
+    this.busy = true;
+    try {
+      const rewindable = this.ring !== null && this.player.getSnapshot().transport === 'playing';
+      const landing = rewindable ? this.rewind(this.tap.firstUnsent()) : frontier;
+      if (clockChanged) this.player.setTargetClock(output.targetClockHz);
+      if (lookaheadChanged) this.rebuildRing();
+      else if (this.ring !== null) this.seedCurrent(this.ring);
+      if (landing < frontier) this.drain(frontier, Number.NEGATIVE_INFINITY, this.plugs.time.now());
     } finally {
       this.busy = false;
     }
@@ -1870,7 +1922,7 @@ export class Deck {
     state.grid = command.grid ?? null;
     player.loadTune(file);
     this.hasTune = true;
-    this.live.declareCaptures(false);
+    this.live.declareCaptures();
     this.slip.trackLoopStart = command.trackLoop?.loopStartFrame ?? null;
     if (command.subtune !== file.startSong) player.selectSubtune(command.subtune);
     const trackLoop = command.trackLoop;

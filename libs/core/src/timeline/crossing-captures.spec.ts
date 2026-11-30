@@ -184,6 +184,68 @@ describe('createCrossingCaptures', () => {
   });
 });
 
+describe('declaring within a reserve', () => {
+  const reserve = { sets: 2, keep: 2 };
+
+  it('makes the pool at the reserved shape and keeps it across lines inside it', () => {
+    const pool = createCrossingCaptures();
+    pool.declare([], reserve);
+    const state = pool.createState();
+    expect(state.images).toHaveLength(5);
+
+    pool.declare([lines(0, 10, 2)], reserve);
+    expect(pool.fits(state)).toBe(true);
+    pool.declare([lines(3, 12, 2), lines(0, 6, 2)], reserve);
+    expect(pool.fits(state)).toBe(true);
+    pool.declare([], reserve);
+    expect(pool.fits(state)).toBe(true);
+    pool.declare([lines(0, 10, 3)], reserve);
+    expect(pool.fits(state)).toBe(false);
+  });
+
+  it('allocates no buffer when the lines change inside it', () => {
+    const pool = createCrossingCaptures();
+    pool.declare([lines(0, 10, 2), lines(0, 7, 2)], reserve);
+    const memories = new Set(taken(cross(pool, 0, 200)).map((buffer) => buffer.machine.memory));
+    expect(memories.size).toBe(5);
+
+    pool.declare([lines(5, 8, 2), lines(0, 16, 1)], reserve);
+    const later = taken(cross(pool, 61, 400)).map((buffer) => buffer.machine.memory);
+
+    expect(later.length).toBeGreaterThan(0);
+    expect(later.every((memory) => memories.has(memory))).toBe(true);
+  });
+
+  it('takes nothing at an idle set, and nothing once declared empty', () => {
+    const pool = createCrossingCaptures();
+    pool.declare([lines(0, 10, 2)], reserve);
+    cross(pool, 0, 45);
+    expect(heldFrames(pool, 0, 45)).toEqual([30, 40]);
+
+    pool.declare([], reserve);
+
+    expect(heldFrames(pool, 0, 45)).toEqual([]);
+    expect(cross(pool, 46, 80).every((buffer) => buffer === null)).toBe(true);
+  });
+
+  it('restores a state saved before new lines were declared, with the lines it was saved under', () => {
+    const pool = createCrossingCaptures();
+    pool.declare([lines(0, 10, 2)], reserve);
+    cross(pool, 0, 45);
+    const before = pool.createState();
+    pool.saveInto(before);
+
+    pool.declare([lines(5, 20, 2), lines(0, 7, 2)], reserve);
+    cross(pool, 46, 120);
+    pool.saveInto(pool.createState());
+    pool.restoreFrom(before);
+
+    expect(heldFrames(pool, 0, 120)).toEqual([30, 40]);
+    expect(pool.take(50)).not.toBeNull();
+    expect(pool.take(55)).toBeNull();
+  });
+});
+
 describe('image buffers', () => {
   it('copies the frame, the machine and the registers over another buffer', () => {
     const from = createImageBuffer();

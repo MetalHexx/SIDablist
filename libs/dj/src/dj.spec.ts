@@ -171,7 +171,9 @@ describe('requests', () => {
     expect(picture.tune).toMatchObject({ tune: 'still-time', subtune: 1, subtuneCount: 1 });
     expect(picture.output?.lookaheadMs).toBe(60);
     expect(picture.output?.ringSlots).toBeGreaterThan(2);
-    expect(picture.output?.ringBytes).toBe(((picture.output?.ringSlots ?? 0) + 1) * 136 * 1024);
+    expect(picture.output?.ringBytes).toBeGreaterThan(
+      ((picture.output?.ringSlots ?? 0) + 1) * 136 * 1024,
+    );
     expect(picture.timing.framesDelivered).toBeGreaterThan(10);
     expect(picture.rate?.nominalIntervalUs).toBe(19950);
     rig.dispose();

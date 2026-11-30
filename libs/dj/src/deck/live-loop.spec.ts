@@ -58,9 +58,9 @@ function watch(deck: Deck): Seen {
     return landOnShadow(settings);
   };
   const setCrossingCaptures = player.setCrossingCaptures.bind(player);
-  player.setCrossingCaptures = (lines) => {
+  player.setCrossingCaptures = (lines, reserve) => {
     seen.captures.push(lines);
-    setCrossingCaptures(lines);
+    setCrossingCaptures(lines, reserve);
   };
   return seen;
 }
@@ -770,15 +770,15 @@ describe('the images kept at grid crossings', () => {
     ]);
     await send(rig, deck, sizeOf(40));
     expect(seen.captures.at(-1)).toEqual([{ originFrame: 0, periodFrames: 20, keep: 2 }]);
-    const declared = seen.captures.length;
+    // The same lines again: the engine's pool knows them and changes nothing.
     await send(rig, deck, sizeOf(40));
-    expect(seen.captures.length).toBe(declared);
+    expect(seen.captures.at(-1)).toEqual([{ originFrame: 0, periodFrames: 20, keep: 2 }]);
     rig.dispose();
   });
 
-  it('declares none with no grid', async () => {
+  it('declares no lines with no grid', async () => {
     const { rig, seen } = await playing({ grid: null });
-    expect(seen.captures).toEqual([]);
+    expect(seen.captures.every((lines) => Array.isArray(lines) && lines.length === 0)).toBe(true);
     rig.dispose();
   });
 });

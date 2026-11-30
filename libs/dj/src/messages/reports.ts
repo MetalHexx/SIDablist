@@ -77,12 +77,12 @@ export type DeckEvent =
       readonly endFrame: number | null;
     }
   | {
-      /** Taps fitted a grid; the deck plays on it from `frame`. */
+      /** Taps fitted a grid, or a `grid` command gave one; the deck plays on it from `frame`. */
       readonly kind: 'grid-fitted';
       readonly deck: DeckId;
       readonly frame: number;
       readonly grid: Grid;
-      /** Taps in the run the fit used. */
+      /** Taps in the run the fit used; 0 for a grid a `grid` command gave. */
       readonly taps: number;
     }
   | {

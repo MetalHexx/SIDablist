@@ -509,3 +509,36 @@ describe(
     });
   },
 );
+
+describe('the frame path after a grid changes', { timeout: LONG_RUN_MS }, () => {
+  it('allocates nothing over plain play once a grid has been given, changed and cleared', async () => {
+    const rig = await tapped(60);
+    const { time, wake, dj } = rig;
+    const sink = rig.sinks.get('a')!;
+    for (const grid of [
+      { beatFrames: 16, beatOneFrame: 3 },
+      null,
+      { beatFrames: 8, beatOneFrame: 1 },
+    ]) {
+      dj.send({ kind: 'grid', deck: 'a', grid });
+      await rig.microtasks();
+      rig.advance(40);
+    }
+    expect(rig.picture().grid).toEqual({ beatFrames: 8, beatOneFrame: 1 });
+
+    const { heapGrowthBytes, scavenges } = await measureAllocation(
+      () => {
+        for (let i = 0; i < TAPPED_TICKS; i++) {
+          time.ms += 20;
+          sink.advanceTo(time.ms);
+          wake.fire();
+        }
+      },
+      { warmup: WARMUP_FRAMES },
+    );
+
+    expect(scavenges).toBe(0);
+    expect(heapGrowthBytes, `grew ${heapGrowthBytes}`).toBeLessThan(ALLOCATION_NOISE_BYTES);
+    rig.dispose();
+  });
+});

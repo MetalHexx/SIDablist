@@ -368,7 +368,13 @@ The public surface is `src/index.ts`; nothing outside it is meant to be imported
   (about 68 KB each, `sum(keep) + 1` of them) and the tick only copies into one through
   `C64Machine.snapshotInto`, the CPU's `copyStateInto` and `RegisterFrame.snapshotValuesInto`. A
   capture that builds an object, a `snapshot()` or an iterator on the tick is the regression. A new
-  declaration holds memory for as long as it stays declared. The anchor ring is the same: its
+  declaration holds memory for as long as it stays declared. A `reserve` (`setCrossingCaptures`'s
+  second argument) makes the pool at least that many sets and that much room in each, with sets the
+  lines do not use idle (`limits` 0), so a host that re-declares while holding restore points reserves
+  the most it will declare: lines inside the shape allocate nothing and every `CrossingCapturesState`
+  stays good, and it restores the lines it was saved under (`limits` is in the state). Without one
+  the shape is the lines', and a re-declaration that changes it makes older states unusable
+  (`fits`). The anchor ring is the same: its
   `ANCHOR_RING_SIZE` images are allocated with the ring, and a record copies into the oldest
   non-seed one.
 - **At most one copy a tick.** A frame on several sets of lines is copied once and held by each; a

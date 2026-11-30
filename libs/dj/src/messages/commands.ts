@@ -157,6 +157,12 @@ export type DeckCommand = CommandBase &
     /** The host's run of taps is over: the deck forgets its taps. */
     | { readonly kind: 'tap-end' }
     /**
+     * Gives the deck a beat grid, as a fit of its taps does: it is the grid the deck plays on from
+     * its landing frame, and a `grid-fitted` event with `taps: 0` reports it, which is how a host
+     * tells a grid it gave from one tapped. `null` clears the grid and reports nothing.
+     */
+    | { readonly kind: 'grid'; readonly grid: Grid | null }
+    /**
      * Names the tune frames the deck keeps ready so a jump to one lands without delay. At most 256
      * frames: a longer list is refused at the door.
      */

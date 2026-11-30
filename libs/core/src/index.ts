@@ -107,7 +107,7 @@ export {
   reduceLapPhase,
 } from './timeline/active-loop.js';
 export { type CountedLoop, type ShadowCount, countAfter } from './timeline/shadow-position.js';
-export { type CrossingLines } from './timeline/crossing-captures.js';
+export { type CrossingLines, type CrossingReserve } from './timeline/crossing-captures.js';
 export {
   type SavedPlayerState,
   type SidPlayer,

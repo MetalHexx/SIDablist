@@ -56,6 +56,7 @@ import {
 import type {
   CrossingCaptures,
   CrossingLines,
+  CrossingReserve,
   ImageBuffer,
 } from '../timeline/crossing-captures.js';
 import { seekToFrame } from '../timeline/seek.js';
@@ -830,7 +831,7 @@ class SidPlayerCoordinator implements SidPlayer {
     return true;
   }
 
-  setCrossingCaptures(lines: readonly CrossingLines[]): void {
+  setCrossingCaptures(lines: readonly CrossingLines[], reserve?: CrossingReserve): void {
     const usable: CrossingLines[] = [];
     for (const line of lines) {
       if (
@@ -851,7 +852,20 @@ class SidPlayerCoordinator implements SidPlayer {
         keep: Math.floor(line.keep),
       });
     }
-    this.crossing.declare(usable);
+    const usableReserve =
+      reserve !== undefined &&
+      Number.isInteger(reserve.sets) &&
+      reserve.sets > 0 &&
+      Number.isInteger(reserve.keep) &&
+      reserve.keep >= 1
+        ? reserve
+        : undefined;
+    if (reserve !== undefined && usableReserve === undefined) {
+      this.log?.warn(
+        `SID player: ignoring a crossing reserve of ${reserve.sets} x ${reserve.keep}.`,
+      );
+    }
+    this.crossing.declare(usable, usableReserve);
   }
 
   holdsImageAt(frame: Frames): boolean {

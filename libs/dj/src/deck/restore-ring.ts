@@ -2,8 +2,11 @@ import type { SavedPlayerState } from '@sidablist/core';
 import type { DeckStateImage } from './deck-state.js';
 import { MAX_TEMPO } from './tempo.js';
 
-/** The memory one slot holds: about 136 KB, the engine's machine image and loop-entry image. */
+/** The memory one slot holds besides the crossing images: about 136 KB, the engine's machine image and loop-entry image. */
 const SLOT_BYTES = 136 * 1024;
+
+/** One crossing image a slot holds: a machine image and its registers, about 68 KB. */
+const CROSSING_IMAGE_BYTES = 68 * 1024;
 
 /** `appliedThrough` of a slot saved before any command ran at its next frame. */
 export const NOTHING_APPLIED = -1;
@@ -42,17 +45,23 @@ export interface RestoreSlot {
  * a run (after a `begin`), which no frame's slot can hold since that frame has not rendered.
  *
  * Making a ring allocates every slot, so it is built off the frame path and rebuilt when what
- * sizes it changes; saving into a slot allocates nothing.
+ * sizes it changes (the lookahead, the tune's rate); saving into a slot allocates nothing. A new
+ * grid changes none of it: the engine's crossing pool keeps its shape, so a slot saved before stays
+ * good and the ring is not made again.
  */
 export class RestoreRing {
   private readonly slots: RestoreSlot[];
   private readonly start: RestoreSlot;
   private runStart = -1;
 
-  /** `makeSlot` builds one empty slot: a saved engine state and a saved deck state. */
+  /**
+   * `makeSlot` builds one empty slot: a saved engine state and a saved deck state, the engine's
+   * holding `crossingImages` crossing images (what `bytes` counts).
+   */
   constructor(
     readonly capacity: number,
     makeSlot: () => RestoreSlot,
+    private readonly crossingImages: number,
   ) {
     this.slots = Array.from({ length: capacity }, makeSlot);
     this.start = makeSlot();
@@ -69,7 +78,7 @@ export class RestoreRing {
 
   /** The memory the ring holds, an estimate: every slot and the one before the run's first frame. */
   get bytes(): number {
-    return (this.capacity + 1) * SLOT_BYTES;
+    return (this.capacity + 1) * (SLOT_BYTES + this.crossingImages * CROSSING_IMAGE_BYTES);
   }
 
   /**

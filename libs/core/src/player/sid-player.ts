@@ -10,7 +10,7 @@ import type {
 import type { RegisterRecord } from '../registers/register-record.js';
 import type { SidField } from '../registers/sid-fields.js';
 import type { ActiveLoop } from '../timeline/active-loop.js';
-import type { CrossingLines } from '../timeline/crossing-captures.js';
+import type { CrossingLines, CrossingReserve } from '../timeline/crossing-captures.js';
 import type { ShadowCount } from '../timeline/shadow-position.js';
 import type { DeliveryBatch } from './delivery-history.js';
 import type { JumpSettings, PlayerSnapshot, PlayerStats, QueuedJump } from './snapshot.js';
@@ -92,8 +92,11 @@ export interface SidPlayer {
   /** Replaces the set of lines saved at. [] withdraws them all and frees the crossing slots' images.
    *  It never touches the loop-entry buffer, so a running loop's start survives a re-declare.
    *  Allocates the image buffers here, never on a tick. A stop, a `loadTune` and a subtune change
-   *  drop the images held, and the lines stay declared. */
-  setCrossingCaptures(lines: readonly CrossingLines[]): void;
+   *  drop the images held, and the lines stay declared. A `reserve` makes the pool at least that
+   *  shape (sets and room), so lines declared within it later allocate nothing and leave every
+   *  state made for the pool good: a host that re-declares while it keeps restore points reserves
+   *  the most it will declare. */
+  setCrossingCaptures(lines: readonly CrossingLines[], reserve?: CrossingReserve): void;
   /** True when the player holds an entry image for `frame`: prepared, cached, or saved at a
    *  crossing. Not notified — pulled on the consumer's own schedule. */
   holdsImageAt(frame: Frames): boolean;

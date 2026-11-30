@@ -243,6 +243,13 @@ const COMMANDS = {
     check: (o, kind) => void finite(kind, 'atMs', o.atMs),
   },
   'tap-end': { fields: [] },
+  grid: {
+    fields: ['grid'],
+    check(o, kind) {
+      if (!has(o, 'grid')) fail(kind, 'grid', 'must be a grid or null');
+      grid(kind, o.grid);
+    },
+  },
   targets: {
     fields: ['frames'],
     check(o, kind) {

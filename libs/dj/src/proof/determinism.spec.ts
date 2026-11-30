@@ -220,6 +220,14 @@ function script(seed: number): Step[] {
       shaped(base, (rig, when) => ({ kind: 'tap', deck: DECK, atMs: rig.time.ms, ...when })),
     ),
     shaped(2290, (_, when) => ({ kind: 'tap-end', deck: DECK, ...when })),
+    // A grid the host gives, then cleared, after the live looper has ended.
+    shaped(3100, (_, when) => ({
+      kind: 'grid',
+      deck: DECK,
+      grid: { beatFrames: 16, beatOneFrame: 3 },
+      ...when,
+    })),
+    shaped(3500, (_, when) => ({ kind: 'grid', deck: DECK, grid: null, ...when })),
   ];
 }
 
@@ -298,6 +306,7 @@ describe.each(TUNES)('a deck replayed from the commands that landed, on %s', (tu
         'flip-lock',
         'tap',
         'tap-end',
+        'grid',
       ] as const) {
         expect(landedKinds, `${kind} landed`).toContain(kind);
       }
@@ -339,6 +348,7 @@ describe.each(TUNES)('a deck replayed from the commands that landed, on %s', (tu
           .map((event) => `${event.frame} ${event.taps} ${JSON.stringify(event.grid)}`);
       if (tune === 'insid3-out')
         expect(fits(first).length, 'the taps fitted a grid').toBeGreaterThan(0);
+      expect(first.ofKind('grid-fitted').some((event) => event.taps === 0)).toBe(true);
       expect(fits(second)).toEqual(fits(first));
       expect(second.picture().settings).toEqual(first.picture().settings);
       expect(second.picture().grid).toEqual(first.picture().grid);
