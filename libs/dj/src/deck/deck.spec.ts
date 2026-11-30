@@ -334,9 +334,11 @@ describe('a load that follows a press inside the lookahead', () => {
     });
   }
 
-  it('delivers the new tune from its first frame when the press and the load land in the same wake', async () => {
+  it('delivers the new tune from its first frame when a press and the load land in the same wake after an earlier rewind', async () => {
     const rig = await playingDeck();
     rig.send(PRESSES[0][1]);
+    await rig.microtasks();
+    rig.send(PRESSES[1][1]);
     const sentAtMs = rig.time.ms;
     rig.send(LOAD);
     await rig.settle();

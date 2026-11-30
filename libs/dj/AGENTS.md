@@ -220,8 +220,15 @@ supplies everything environmental.
 - **A tap's mark replays exactly only where due times do.** The mark is the position of the latest
   frame due at or before the tap's host time, so a replay agrees across stretches with no resume
   (`play` after a pause) and no catch-up skip, the same limit as every other due time.
-- **A fitted grid costs a small declaration, measured on the bench.** `check.mjs`'s fitted-grid
-  section times each grid-changing tap in wall time at `HELD_MS` (120) or at `CHECK_HELD_MS`.
+- **A fitted grid costs a declaration of lines inside the reserved pool shape, plus the tap's own
+  rewind.** The fit allocates no image and makes no restore point again; what a grid-changing tap
+  costs on the frame path is the flush that lands it (a tap is a press, so the held frames are
+  rendered again) and the declaration. The portfolio's bench times it, outside this repo
+  (`check.mjs`'s fitted-grid section in the shared `SIDABLIST-ROOT/bench`, wall time from the send
+  to the flush): the worst grid-changing tap on the heaviest test tunes was 1.7 to 2.4 ms at a 15 ms
+  lookahead (Rocks in Space Deluxe, against a 7.5 ms line) and 8 to 10 ms at 120 ms (Poranek Piernika
+  and Rocks in Space Deluxe, against 60 ms). A change that makes the declaration allocate or leave
+  the reserved shape shows up there before the specs notice.
 - **Note starts are derived from the record, and the gate reads the engine's record.** They are made
   once when the register record's own log entry applies and kept by record identity outside
   `DeckState`, because they are a pure function of a record the engine's saved state holds. A tap
