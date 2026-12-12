@@ -11,6 +11,7 @@ import { clockRatio, NTSC_PHI2_HZ, PAL_PHI2_HZ } from '../registers/clock-ratio.
 import { FILTER_MODE_BITS, createRegisterFrame } from '../registers/register-frame.js';
 import type {
   RegisterFrame,
+  RegisterFrameState,
   ScaledRegisterGroup,
   SidFilterMode,
 } from '../registers/register-frame.js';
@@ -55,6 +56,7 @@ import {
 import type {
   CrossingCaptures,
   CrossingLines,
+  CrossingReserve,
   ImageBuffer,
 } from '../timeline/crossing-captures.js';
 import { seekToFrame } from '../timeline/seek.js';
@@ -226,6 +228,10 @@ class SidPlayerCoordinator implements SidPlayer {
   /** The scratch frame every gate-off is built on. Never the live frame: that one mirrors the
    *  emulated chip and is what a resume restores from. */
   private readonly gateOff = createRegisterFrame();
+  /** Where a tick copies the live frame's state before shaping it (`keepFrameInputs`), and whether
+   *  the latest tick did. */
+  private frameInputs: RegisterFrameState | null = null;
+  private frameInputsWereTaken = false;
 
   private transport: PlayerSnapshot['transport'] = 'stopped';
   private error: string | null = null;
@@ -825,7 +831,7 @@ class SidPlayerCoordinator implements SidPlayer {
     return true;
   }
 
-  setCrossingCaptures(lines: readonly CrossingLines[]): void {
+  setCrossingCaptures(lines: readonly CrossingLines[], reserve?: CrossingReserve): void {
     const usable: CrossingLines[] = [];
     for (const line of lines) {
       if (
@@ -846,7 +852,20 @@ class SidPlayerCoordinator implements SidPlayer {
         keep: Math.floor(line.keep),
       });
     }
-    this.crossing.declare(usable);
+    const usableReserve =
+      reserve !== undefined &&
+      Number.isInteger(reserve.sets) &&
+      reserve.sets > 0 &&
+      Number.isInteger(reserve.keep) &&
+      reserve.keep >= 1
+        ? reserve
+        : undefined;
+    if (reserve !== undefined && usableReserve === undefined) {
+      this.log?.warn(
+        `SID player: ignoring a crossing reserve of ${reserve.sets} x ${reserve.keep}.`,
+      );
+    }
+    this.crossing.declare(usable, usableReserve);
   }
 
   holdsImageAt(frame: Frames): boolean {
@@ -1363,6 +1382,19 @@ class SidPlayerCoordinator implements SidPlayer {
     this.session.frame?.clearFieldOffset(field);
   }
 
+  setRestoringWrites(armed: boolean): void {
+    this.session.frame?.setRestoringWrites(armed);
+  }
+
+  keepFrameInputs(target: RegisterFrameState | null): void {
+    this.frameInputs = target;
+    if (target === null) this.frameInputsWereTaken = false;
+  }
+
+  frameInputsTaken(): boolean {
+    return this.frameInputsWereTaken;
+  }
+
   /**
    * Validates and resolves every entry of `settings` once, so landing them is only assignment. A
    * refused entry is skipped with the warning its single-field method gives, and the rest still
@@ -1854,6 +1886,7 @@ class SidPlayerCoordinator implements SidPlayer {
     this.fieldHolds.fill(null);
     this.fieldOffsets.fill(null);
     this.history = null;
+    this.frameInputs = null;
     if (this.varispeedActive || this.transport === 'playing' || this.transport === 'paused') {
       this.sink.end();
     }
@@ -1869,6 +1902,7 @@ class SidPlayerCoordinator implements SidPlayer {
    * delivery is anchored to the frame grid rather than to whenever this thread reached it.
    */
   private readonly onTick = (dueAtMs: Milliseconds, catchUpClamped: boolean): void => {
+    this.frameInputsWereTaken = false;
     const machine = this.session.machine;
     const frame = this.session.frame;
     if (machine === null || frame === null) {
@@ -1910,6 +1944,7 @@ class SidPlayerCoordinator implements SidPlayer {
       return;
     }
 
+    this.keepInputsOf(frame);
     this.deliver(frame.takeSnapshot(), dueAtMs, catchUpClamped);
     this.session.framesRendered = frames(this.session.framesRendered + 1);
     this.captureAtCrossing(machine, frame, this.session.framesRendered);
@@ -1966,6 +2001,15 @@ class SidPlayerCoordinator implements SidPlayer {
   private markLoopEntryFilled(): void {
     this.loopEntryFilled = true;
     this.loopEntryVersion = ++this.imageVersions;
+  }
+
+  /** Copies the live frame's state into the host's `keepFrameInputs` target, if it gave one, just
+   *  before the frame is shaped and delivered. Allocates nothing. */
+  private keepInputsOf(frame: RegisterFrame): void {
+    const target = this.frameInputs;
+    if (target === null) return;
+    frame.saveInto(target);
+    this.frameInputsWereTaken = true;
   }
 
   /** Hands one frame to the sink and measures the hand-off. The reading is taken before the call so
@@ -2046,6 +2090,7 @@ class SidPlayerCoordinator implements SidPlayer {
       varispeed.feed(frame);
       frame.setRatePitch(Math.abs(travelled));
       this.lastCyclesUsed = cycles(0);
+      this.keepInputsOf(frame);
       this.deliver(frame.takeSnapshot(), dueAtMs, catchUpClamped);
     }
     this.session.framesRendered = frames(Math.floor(varispeed.position));

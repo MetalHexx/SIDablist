@@ -168,6 +168,22 @@ The public surface is `src/index.ts`; nothing outside it is meant to be imported
   `markDirty` only when `publishedLoopStale()` says the loop, the pending change or the varispeed flag
   differs from what the last `buildSnapshot` published; per-lap state is not on the snapshot. A new
   published field a lap can change has to join that check, or a lap stops publishing it.
+- **A frame can be shaped again from the state saved just before it was.** `keepFrameInputs` has
+  the coordinator copy the live register frame (`saveInto`, allocating nothing) into the host's
+  state right before each `takeSnapshot()` that feeds a delivered frame, the live tick and the
+  varispeed tick, and `frameInputsTaken()` says whether the latest tick did: a gate-off tick delivers
+  a frame of the scratch gate-off frame, which the stage never shaped, and leaves the target alone.
+  A host restores that state into a `createRegisterFrame()` of its own, changes the stage, and
+  takes the snapshot: the frame the engine would have sent under it. That only holds while
+  `RegisterFrameState` carries everything the next snapshot reads, which is what the save-restore
+  hazard above already asks of a new field, and a new place that takes a snapshot for a delivered
+  frame without `keepInputsOf` hands the host a tick it believes was not shaped.
+- **`setRestoringWrites(false)` is for a change that is being put in after its frame was sent.**
+  Bringing a field home or releasing a hold arms one restoring write for the next snapshot; a host
+  that shapes frames again puts the change in the later frames, the live engine and the saved
+  states with it off, since the first frame already sent that write. It is not saved state, a
+  pending write already armed is left alone, and it must be turned back on: the player forwards it
+  to the live register frame, which a load replaces.
 - **The delivery history records inside frame delivery.** `DeliveryHistory.record` runs after every
   `sink.deliver` and `sink.deliverNow` — allocation-free, and after the sink call so the wire is
   never delayed by the append. A new place that hands a frame to the sink must record it too, through
@@ -352,7 +368,13 @@ The public surface is `src/index.ts`; nothing outside it is meant to be imported
   (about 68 KB each, `sum(keep) + 1` of them) and the tick only copies into one through
   `C64Machine.snapshotInto`, the CPU's `copyStateInto` and `RegisterFrame.snapshotValuesInto`. A
   capture that builds an object, a `snapshot()` or an iterator on the tick is the regression. A new
-  declaration holds memory for as long as it stays declared. The anchor ring is the same: its
+  declaration holds memory for as long as it stays declared. A `reserve` (`setCrossingCaptures`'s
+  second argument) makes the pool at least that many sets and that much room in each, with sets the
+  lines do not use idle (`limits` 0), so a host that re-declares while holding restore points reserves
+  the most it will declare: lines inside the shape allocate nothing and every `CrossingCapturesState`
+  stays good, and it restores the lines it was saved under (`limits` is in the state). Without one
+  the shape is the lines', and a re-declaration that changes it makes older states unusable
+  (`fits`). The anchor ring is the same: its
   `ANCHOR_RING_SIZE` images are allocated with the ring, and a record copies into the oldest
   non-seed one.
 - **At most one copy a tick.** A frame on several sets of lines is copied once and held by each; a
@@ -610,6 +632,14 @@ rate` specs in `player/create-sid-player.spec.ts` catch it.
   `registers/__reference__/`, because the reference still composes them the old way. Confirm the
   change is intended, then retire `registers/__reference__/` and that spec together. Detail:
   [`docs/architecture.md`](../../docs/architecture.md).
+- **Changed what `RegisterFrame` arms or consumes at a snapshot (`restoreOnNextSnapshot`,
+  `releaseOnNextSnapshot`, `forcedRegisters`), or `keepFrameInputs`?** `libs/dj` shapes the frames a
+  sink holds again from the state saved before each, in a register frame of its own, and puts the
+  change into later frames and saved states with restoring writes off: a one-shot that moves, or
+  state a snapshot reads that `RegisterFrameState` lacks, sends a frame that differs from a straight
+  run on a tune that does not write the register itself. Run `pnpm --filter @sidablist/dj test`,
+  whose `deck/reshape.spec.ts` plays it against a tune that writes little. Detail:
+  [`libs/dj/AGENTS.md`](../dj/AGENTS.md).
 
 - **Changed `SidPlayer`'s save and restore, the sink contract's `passedCount` and `replaceFrom`,
   `queueJump`, `changeLoopAt`, the shadow, varispeed or `tune.handOffs`?** `libs/dj` rewinds a deck and

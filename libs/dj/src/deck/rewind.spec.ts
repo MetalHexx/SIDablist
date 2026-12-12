@@ -642,7 +642,9 @@ describe('a deck rewound with the tune shaped', () => {
     const { difference, rewound } = await compareRewound({ presses: sweep, runMs: 900 });
 
     expect(difference).toBeNull();
-    expect(rewound.picture().timing.rewinds).toBeGreaterThan(20);
+    // Each step shapes the frames the sink holds again, which are not rendered again.
+    expect(rewound.landed('setting')).toHaveLength(sweep.length);
+    expect(rewound.picture().timing.rewinds).toBe(0);
     expect(rewound.warnings).toEqual([]);
   });
 
@@ -1481,6 +1483,92 @@ describe('a deck rewound by taps at random moments', () => {
 
       expect(difference).toBeNull();
       // What a tap reports and leaves behind is what a deck that was never rewound reports and leaves.
+      expect(rewound.ofKind('grid-fitted')).toEqual(straight.ofKind('grid-fitted'));
+      expect(rewound.picture().grid).toEqual(straight.picture().grid);
+    });
+  }
+});
+
+const gridCommand =
+  (grid: { beatFrames: number; beatOneFrame: number } | null) =>
+  (deck: DeckId): DeckCommand => ({ kind: 'grid', deck, grid });
+
+describe('a deck rewound with a grid it was given', () => {
+  it('plays on through grids that change under live loops, and one that is cleared', async () => {
+    const { difference, rewound, straight } = await compareRewound({
+      tune: TAP_TUNE,
+      lookaheadMs: 120,
+      load: { grid: TAP_GRID },
+      presses: [
+        press(600, liveSize(10)),
+        press(700, gridCommand({ beatFrames: 12, beatOneFrame: 5 })),
+        ...justAfter(700),
+        ...rewindsEvery(710, 900, 17),
+        press(920, liveStart),
+        ...rewindsEvery(930, 1100, 19),
+        press(1120, gridCommand({ beatFrames: 16, beatOneFrame: 3 })),
+        ...justAfter(1120),
+        press(1200, liveEnd),
+        ...rewindsEvery(1210, 1400, 17),
+        press(1420, gridCommand(null)),
+        ...justAfter(1420),
+        ...rewindsEvery(1430, 1600, 23),
+        press(1620, gridCommand({ beatFrames: 24, beatOneFrame: 0 })),
+        ...justAfter(1620),
+        press(1700, liveStart),
+        ...rewindsEvery(1710, 1900, 23),
+      ],
+      runMs: 2100,
+    });
+
+    expect(difference).toBeNull();
+    const fits = rewound.ofKind('grid-fitted');
+    expect(fits.map((event) => event.taps)).toEqual([0, 0, 0]);
+    expect(fits).toEqual(straight.ofKind('grid-fitted'));
+    expect(rewound.picture().grid).toEqual({ beatFrames: 24, beatOneFrame: 0 });
+    expect(rewound.picture().timing.ringShort).toBe(0);
+  });
+
+  for (let seed = 1; seed <= 8; seed++) {
+    it(`gives what a straight deck gives, with taps and live loops among them (seed ${seed})`, async () => {
+      const next = random(seed * 49979687);
+      const presses: Press[] = [];
+      for (let i = 0, count = 14 + Math.floor(next() * 10); i < count; i++) {
+        const atMs = 700 + Math.floor(next() * 1200);
+        const kind = Math.floor(next() * 12);
+        const fraction = 0.4 + next() * 0.6;
+        const jitter = Math.floor(next() * 5) - 2;
+        const beatFrames = [12, 16, 20, 24][Math.floor(next() * 4)];
+        const beatOneFrame = Math.floor(next() * 12);
+        const size = 6 + Math.floor(next() * 30);
+        const ahead = next() < 0.3 ? Math.floor(next() * 5) : -1;
+        presses.push(
+          press(atMs, (deck, rig): DeckCommand => {
+            const when =
+              ahead < 0 ? {} : { when: { at: 'frame' as const, frame: nextUnsent(rig) + ahead } };
+            if (kind < 3) return { ...tapNearBeat(fraction, jitter)(deck, rig), ...when };
+            if (kind < 6) return { ...gridCommand({ beatFrames, beatOneFrame })(deck), ...when };
+            if (kind === 6) return { ...gridCommand(null)(deck), ...when };
+            if (kind === 7) return { ...liveSize(size)(deck), ...when };
+            // A live loop on a deck with no grid is refused at the door, and never lands.
+            if (kind === 8 && rig.picture(deck).grid !== null)
+              return { ...liveStart(deck), ...when };
+            if (kind === 9) return { ...liveEnd(deck), ...when };
+            return { ...nudgeZero(deck), ...when };
+          }),
+        );
+        if (next() < 0.6) presses.push(...justAfter(atMs));
+      }
+
+      const { difference, rewound, straight } = await compareRewound({
+        tune: TAP_TUNE,
+        lookaheadMs: 60 + Math.floor(next() * 3) * 30,
+        load: { grid: TAP_GRID },
+        presses,
+        runMs: 2200,
+      });
+
+      expect(difference).toBeNull();
       expect(rewound.ofKind('grid-fitted')).toEqual(straight.ofKind('grid-fitted'));
       expect(rewound.picture().grid).toEqual(straight.picture().grid);
     });

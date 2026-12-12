@@ -2630,3 +2630,70 @@ describe('saving and restoring a register frame', () => {
     expect(whatComesNext(frame)).toEqual(whatComesNext(home));
   });
 });
+
+describe('shaping a frame again from the state saved just before it', () => {
+  /** A frame with a cutoff offset, a frequency hold and a pitch in force, and a few writes made. */
+  function shapedFrame(): RegisterFrame {
+    const frame = createRegisterFrame();
+    frame.setFieldOffset({ name: 'cutoff' }, 40);
+    frame.holdField({ name: 'frequency', voice: 1 }, 0x1234);
+    frame.setVoicePitch(0, 1.5);
+    frame.onSidWrite(0, 0x10);
+    frame.onSidWrite(1, 0x20);
+    frame.onSidWrite(4, 0x41);
+    frame.onSidWrite(4, 0x40);
+    frame.onSidWrite(21, 0x05);
+    return frame;
+  }
+
+  it('sends the frame the live one sent, writes, order and retrigger included', () => {
+    const live = shapedFrame();
+    const saved = live.createState();
+    live.saveInto(saved);
+    const sent = writesOf(live.takeSnapshot());
+
+    const again = createRegisterFrame();
+    again.restoreFrom(saved);
+
+    expect(writesOf(again.takeSnapshot())).toEqual(sent);
+    expect(sent.length).toBeGreaterThan(4);
+  });
+
+  it('arms the restoring write for a field brought home and a hold released, by default', () => {
+    const frame = shapedFrame();
+    frame.takeSnapshot();
+
+    frame.clearFieldOffset({ name: 'cutoff' });
+    frame.releaseField({ name: 'frequency', voice: 1 });
+
+    const registers = registersOf(frame.takeSnapshot());
+    expect(registers).toEqual(expect.arrayContaining([21, 22, 7, 8]));
+  });
+
+  it('arms nothing for those while restoring writes are off, and leaves the change in force', () => {
+    const frame = shapedFrame();
+    frame.takeSnapshot();
+
+    frame.setRestoringWrites(false);
+    frame.clearFieldOffset({ name: 'cutoff' });
+    frame.releaseField({ name: 'frequency', voice: 1 });
+    frame.setRestoringWrites(true);
+
+    // Voice 0's pitch is still off home, so its frequency registers go out every frame.
+    expect(registersOf(frame.takeSnapshot())).toEqual([0, 1]);
+    frame.onSidWrite(21, 0x05);
+    expect(valueFor(writesOf(frame.takeSnapshot()), 21)).toBe(0x05);
+  });
+
+  it('leaves a restoring write already armed pending while restoring writes are off', () => {
+    const frame = shapedFrame();
+    frame.takeSnapshot();
+    frame.clearFieldOffset({ name: 'cutoff' });
+
+    frame.setRestoringWrites(false);
+    frame.releaseField({ name: 'frequency', voice: 1 });
+    frame.setRestoringWrites(true);
+
+    expect(registersOf(frame.takeSnapshot())).toEqual(expect.arrayContaining([21, 22]));
+  });
+});

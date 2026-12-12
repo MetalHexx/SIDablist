@@ -5,7 +5,13 @@ import {
   lapPhaseAfter,
   reduceLapPhase,
 } from '@sidablist/core';
-import type { ActiveLoop, CrossingLines, PlayerSnapshot, SidPlayer } from '@sidablist/core';
+import type {
+  ActiveLoop,
+  CrossingLines,
+  CrossingReserve,
+  PlayerSnapshot,
+  SidPlayer,
+} from '@sidablist/core';
 import {
   foldIntoLoop,
   gridLine,
@@ -23,14 +29,22 @@ import type { DeckSlip } from './slip.js';
 /** How many of the most recent crossings of each declared line the engine keeps an image of. */
 const CROSSINGS_KEPT = 2;
 
+/**
+ * The most the grid ever asks the engine to save at: the beat lines, and the lines of a kept size
+ * shorter than a beat. The pool is made at this shape whatever the grid is, so a new grid declares
+ * lines inside it and leaves every restore point valid.
+ */
+const CROSSING_RESERVE: CrossingReserve = { sets: 2, keep: CROSSINGS_KEPT };
+
+/** The machine images the pool holds, which each restore point carries a copy of: every kept crossing and a free one. */
+export const CROSSING_IMAGES = CROSSING_RESERVE.sets * CROSSING_RESERVE.keep + 1;
+
 type RunningLoop = Exclude<ActiveLoop, null>;
 
 /** What a deck asks of the part of it that holds the live loop. */
 export interface LiveLoopHost {
   /** The grid the deck plays on: the load's, or the latest a run of taps fitted; null with none. */
   grid(): Grid | null;
-  /** Makes the restore ring again: a state is only good for the crossing lines it was saved under. */
-  rebuildRing(): void;
   /** Declares `tuneFrame` and waits for its image on behalf of log entry `seq`, to be seeked on landing. */
   awaitFold(tuneFrame: number, seq: number): void;
   warn(message: string): void;
@@ -64,18 +78,6 @@ function lineAfter(grid: Grid, periodFrames: number, frame: number): number {
   return gridLine(grid, periodFrames, index);
 }
 
-function sameLines(a: readonly CrossingLines[], b: readonly CrossingLines[]): boolean {
-  return (
-    a.length === b.length &&
-    a.every(
-      (line, i) =>
-        line.originFrame === b[i].originFrame &&
-        line.periodFrames === b[i].periodFrames &&
-        line.keep === b[i].keep,
-    )
-  );
-}
-
 /**
  * The live looper on the grid the deck plays on (the load's, or the latest a run of taps fitted): a
  * loop of the kept size pushed over whatever plays, resized on the grid, and ended back into the
@@ -93,9 +95,6 @@ function sameLines(a: readonly CrossingLines[], b: readonly CrossingLines[]): bo
  * is `DeckState`, so a rewind puts it back with the engine.
  */
 export class DeckLiveLoop {
-  /** The lines the engine was last told to save at: outside `DeckState`, as the engine's own setting is. */
-  private declared: readonly CrossingLines[] = [];
-
   constructor(
     private readonly player: SidPlayer,
     private readonly state: DeckState,
@@ -107,21 +106,21 @@ export class DeckLiveLoop {
   /**
    * Tells the engine which grid lines to save the machine at: the beat lines, and the lines of the
    * kept size when it is shorter than a beat; none without a grid. Lines already declared change
-   * nothing. The restore ring is made again unless `rebuildRing` is false (a load makes it itself).
+   * nothing. The engine's pool keeps one shape whatever is declared, so the restore points already
+   * saved stay valid: one saved before the change restores the lines it was saved under, and the
+   * command that changed them lands again from the log.
    */
-  declareCaptures(rebuildRing = true): void {
-    const lines = this.linesFor(this.host.grid(), this.state.liveSize);
-    if (sameLines(lines, this.declared)) return;
-    this.declared = lines;
-    this.player.setCrossingCaptures(lines);
-    if (rebuildRing) this.host.rebuildRing();
+  declareCaptures(): void {
+    this.player.setCrossingCaptures(
+      this.linesFor(this.host.grid(), this.state.liveSize),
+      CROSSING_RESERVE,
+    );
   }
 
   /** Keeps `lengthFrames` as the size of the next live loop, and brings a running one to it. */
   setSize(entry: LogEntry, lengthFrames: number): void {
     this.state.liveSize = lengthFrames;
     if (this.state.liveOn) this.resize(entry, lengthFrames);
-    // After the resize, so the restore point the ring is seeded with holds it.
     this.declareCaptures();
   }
 

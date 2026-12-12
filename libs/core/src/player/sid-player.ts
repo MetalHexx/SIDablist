@@ -2,11 +2,15 @@ import type { Frames, Microseconds } from '../units.js';
 import type { SidFile } from '../sid/sid-file.model.js';
 import type { DetectedLoopFrames } from '../timeline/track-structure.js';
 import type { TimingMode } from '../clock/play-rate.js';
-import type { ScaledRegisterGroup, SidFilterMode } from '../registers/register-frame.js';
+import type {
+  RegisterFrameState,
+  ScaledRegisterGroup,
+  SidFilterMode,
+} from '../registers/register-frame.js';
 import type { RegisterRecord } from '../registers/register-record.js';
 import type { SidField } from '../registers/sid-fields.js';
 import type { ActiveLoop } from '../timeline/active-loop.js';
-import type { CrossingLines } from '../timeline/crossing-captures.js';
+import type { CrossingLines, CrossingReserve } from '../timeline/crossing-captures.js';
 import type { ShadowCount } from '../timeline/shadow-position.js';
 import type { DeliveryBatch } from './delivery-history.js';
 import type { JumpSettings, PlayerSnapshot, PlayerStats, QueuedJump } from './snapshot.js';
@@ -88,8 +92,11 @@ export interface SidPlayer {
   /** Replaces the set of lines saved at. [] withdraws them all and frees the crossing slots' images.
    *  It never touches the loop-entry buffer, so a running loop's start survives a re-declare.
    *  Allocates the image buffers here, never on a tick. A stop, a `loadTune` and a subtune change
-   *  drop the images held, and the lines stay declared. */
-  setCrossingCaptures(lines: readonly CrossingLines[]): void;
+   *  drop the images held, and the lines stay declared. A `reserve` makes the pool at least that
+   *  shape (sets and room), so lines declared within it later allocate nothing and leave every
+   *  state made for the pool good: a host that re-declares while it keeps restore points reserves
+   *  the most it will declare. */
+  setCrossingCaptures(lines: readonly CrossingLines[], reserve?: CrossingReserve): void;
   /** True when the player holds an entry image for `frame`: prepared, cached, or saved at a
    *  crossing. Not notified — pulled on the consumer's own schedule. */
   holdsImageAt(frame: Frames): boolean;
@@ -240,6 +247,24 @@ export interface SidPlayer {
   setFieldOffset(field: SidField, amount: number): void;
   /** Hands the field back. The player never clears an offset on its own, except on dispose. */
   clearFieldOffset(field: SidField): void;
+  /**
+   * Whether the offset, hold, multiplier and pitch calls above arm the one restoring write when
+   * they bring a field home or release a hold — see `RegisterFrame.setRestoringWrites`. On by
+   * default; a host turns it off around the calls that put a change in as if it had landed on a
+   * frame already sent, and back on after. Not saved state.
+   */
+  setRestoringWrites(armed: boolean): void;
+  /**
+   * Asks for the register frame's state, taken just before each frame the output stage shapes, in
+   * `target` (made by `createRegisterFrame().createState()`): the frame's writes in order, the
+   * shadow, and the stage that was about to shape them, which is everything a host needs to shape
+   * the same frame again under another stage. Null stops it. A tick that sends a frame the stage
+   * does not shape (a gate-off) leaves `target` as it was; `frameInputsTaken()` says which. Copies
+   * into `target` and allocates nothing; the host owns `target` and reads it between ticks.
+   */
+  keepFrameInputs(target: RegisterFrameState | null): void;
+  /** Whether the latest tick copied the frame's state into the `keepFrameInputs` target. */
+  frameInputsTaken(): boolean;
   /** Not notified — pulled on the consumer's own schedule, like `getPosition()`. Fills two
    *  caller-owned buffers (≥ SID_REGISTER_COUNT) with the registers as written and as sent;
    *  zeros when nothing is loaded. Allocates nothing. */

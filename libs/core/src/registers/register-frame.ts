@@ -319,6 +319,17 @@ export interface RegisterFrame extends SidWriteSink, Saveable<RegisterFrameState
   clearFieldOffset(field: SidField): void;
 
   /**
+   * Whether a change that brings an off-home field home or releases a hold arms the one restoring
+   * write the next frame sends. On by default, and on is how a live control behaves. Off, such a
+   * change moves the stage and arms nothing, for a change that is being put into a stage as if it
+   * had landed on an earlier frame whose restoring write was already sent: a host that reshapes
+   * frames it still holds, or puts a saved stage in step with one that did. A pending write
+   * already armed is left as it is. Not part of the saved state: a host turns it off for the
+   * calls it means and on again.
+   */
+  setRestoringWrites(armed: boolean): void;
+
+  /**
    * Holds `$D418`'s filter-mode bits at `mode` until `null`: a hold of `filterType`, so the tune's
    * own mode bits are discarded while one is held and `null` hands them back. The volume register
    * goes out every frame meanwhile, with gain still applied to its low nibble; clearing sends one
@@ -450,6 +461,8 @@ class RegisterFrameImpl implements RegisterFrame {
    *  write the standing condition can no longer produce. Without it the last composed value stands
    *  on the chip forever on a tune that never rewrites those registers. */
   private readonly restoreOnNextSnapshot = new Uint8Array(SID_FIELD_TABLE.length);
+  /** Whether a field coming home, or a hold released, arms the one-shots above: see `setRestoringWrites`. */
+  private armsRestoringWrites = true;
 
   /** The clock correction: derived, session-lifetime and invisible to the performer. Held apart from
    *  `voicePitch` so moving a pitch control can never disturb it, and so an interface can report how
@@ -548,7 +561,7 @@ class RegisterFrameImpl implements RegisterFrame {
   private setFieldOutput(index: number, multiplier: number, offset: number): void {
     const wasOffHome = this.fieldMultiplier[index] !== 1 || this.fieldOffset[index] !== 0;
     const isOffHome = multiplier !== 1 || offset !== 0;
-    if (wasOffHome && !isOffHome) {
+    if (wasOffHome && !isOffHome && this.armsRestoringWrites) {
       this.restoreOnNextSnapshot[index] = 1;
     }
     this.fieldMultiplier[index] = multiplier;
@@ -570,7 +583,7 @@ class RegisterFrameImpl implements RegisterFrame {
     const index = resolveSidField(field);
     if (index < 0 || !this.held[index]) return;
     this.held[index] = 0;
-    this.releaseOnNextSnapshot[index] = 1;
+    if (this.armsRestoringWrites) this.releaseOnNextSnapshot[index] = 1;
   }
 
   setFieldOffset(field: SidField, amount: number): void {
@@ -583,6 +596,10 @@ class RegisterFrameImpl implements RegisterFrame {
     const index = resolveSidField(field);
     if (index < 0) return;
     this.setFieldOutput(index, this.fieldMultiplier[index], 0);
+  }
+
+  setRestoringWrites(armed: boolean): void {
+    this.armsRestoringWrites = armed;
   }
 
   setFilterMode(mode: SidFilterMode | null): void {

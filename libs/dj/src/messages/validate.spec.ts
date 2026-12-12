@@ -244,6 +244,25 @@ describe('validateInbound', () => {
       'atMs',
     ],
     ['a tap-end with a field of its own', variant('tap-end', { atMs: 1 }), 'tap-end', 'atMs'],
+    ['a grid command with no grid', variant('grid', { grid: undefined }), 'grid', 'grid'],
+    [
+      'a grid command with beatFrames below 1',
+      variant('grid', { grid: { beatFrames: 0, beatOneFrame: 0 } }),
+      'grid',
+      'grid.beatFrames',
+    ],
+    [
+      'a grid command with a negative beat one',
+      variant('grid', { grid: { beatFrames: 4, beatOneFrame: -1 } }),
+      'grid',
+      'grid.beatOneFrame',
+    ],
+    [
+      'a grid command with a field of its own',
+      variant('grid', { grid: { beatFrames: 4, beatOneFrame: 0, bpm: 120 } }),
+      'grid',
+      'grid.bpm',
+    ],
     [
       'a repeated setting in a list',
       variant('load', {
@@ -324,6 +343,10 @@ describe('validateInbound', () => {
     ]) {
       expect(validateInbound(variant('flip-lock', { setting, lock: undefined })).ok).toBe(true);
     }
+  });
+
+  it('accepts a grid command that clears the grid', () => {
+    expect(validateInbound(variant('grid', { grid: null })).ok).toBe(true);
   });
 
   it('accepts exactly 256 targets', () => {

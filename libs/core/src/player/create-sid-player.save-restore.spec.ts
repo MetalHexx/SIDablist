@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EngineLog } from '../ports/log.js';
 import type { TimeSource } from '../ports/time.js';
 import { recordFromTune } from '../registers/__fixtures__/record-from-tune.js';
+import { createRegisterFrame } from '../registers/register-frame.js';
 import type { SidFrame } from '../registers/sid-frame.js';
 import { SID_REGISTER_COUNT } from '../registers/sid-constants.js';
 import type { ReplayRequest, ReplayResponse, ReplayRunner } from '../replay/replay-runner.js';
@@ -901,5 +902,79 @@ describe('restoring a saved state', () => {
 
       expect(warn).toHaveBeenCalledWith('SID player: ignoring a save with no tune loaded.');
     });
+  });
+});
+
+describe('keeping the frame inputs', () => {
+  it('copies the state each shaped frame was built from, which shapes the same frame again', async () => {
+    const rig = await Rig.playing(chordTune());
+    rig.player.setFieldOffset({ name: 'cutoff' }, 60);
+    rig.player.setVoicePitch(1, 1.25);
+    const inputs = createRegisterFrame().createState();
+    rig.player.keepFrameInputs(inputs);
+    const again = createRegisterFrame();
+
+    for (let tick = 0; tick < 5; tick++) {
+      const before = rig.sink.deliveredFrames.length;
+      rig.run(1);
+
+      expect(rig.player.frameInputsTaken()).toBe(true);
+      again.restoreFrom(inputs);
+      const sent = rig.sink.deliveredFrames[before].frame;
+      expect(writesOf(again.takeSnapshot())).toEqual(writesOf(sent));
+      expect(sent.count).toBeGreaterThan(8);
+    }
+  });
+
+  it('shapes the frame under another stage, with the restoring write a change owes', async () => {
+    const rig = await Rig.playing(chordTune());
+    rig.player.setFieldOffset({ name: 'cutoff' }, 60);
+    const inputs = createRegisterFrame().createState();
+    rig.player.keepFrameInputs(inputs);
+    rig.run(2);
+
+    const again = createRegisterFrame();
+    again.restoreFrom(inputs);
+    again.clearFieldOffset({ name: 'cutoff' });
+
+    const home = writesOf(again.takeSnapshot());
+    const live = createRegisterFrame();
+    live.restoreFrom(inputs);
+    const offset = writesOf(live.takeSnapshot());
+    expect(home).not.toEqual(offset);
+    expect(home.find(([register]) => register === 22)).toBeDefined();
+  });
+
+  it('reports nothing taken until asked, and nothing after it is stopped', async () => {
+    const rig = await Rig.playing(chordTune());
+    rig.run(1);
+    expect(rig.player.frameInputsTaken()).toBe(false);
+
+    rig.player.keepFrameInputs(createRegisterFrame().createState());
+    rig.run(1);
+    expect(rig.player.frameInputsTaken()).toBe(true);
+
+    rig.player.keepFrameInputs(null);
+    rig.run(1);
+    expect(rig.player.frameInputsTaken()).toBe(false);
+  });
+
+  it('leaves the pending restoring write alone while restoring writes are off', async () => {
+    const rig = await Rig.playing(chordTune());
+    rig.player.setFieldOffset({ name: 'cutoff' }, 60);
+    rig.run(2);
+
+    rig.player.setRestoringWrites(false);
+    rig.player.clearFieldOffset({ name: 'cutoff' });
+    rig.player.setRestoringWrites(true);
+    const before = rig.sink.deliveredFrames.length;
+    rig.run(1);
+
+    const registers = writesOf(rig.sink.deliveredFrames[before].frame).map(
+      ([register]) => register,
+    );
+    // The tune writes register 22 itself every frame (STA $D416), so it is there anyway; what a
+    // restoring write would add is register 21, which the tune never writes.
+    expect(registers).not.toContain(21);
   });
 });

@@ -52,6 +52,7 @@ export const INBOUND_SAMPLES: {
   'flip-lock': { kind: 'flip-lock', deck: 'a', setting: SETTING.VOICE_1_SYNC_HOLD, lock: true },
   tap: { kind: 'tap', deck: 'a', atMs: 2500.5 },
   'tap-end': { kind: 'tap-end', deck: 'a' },
+  grid: { kind: 'grid', deck: 'a', grid: { beatFrames: 25, beatOneFrame: 3 } },
   targets: { kind: 'targets', deck: 'a', frames: [0, 100, 164] },
   jump: {
     kind: 'jump',

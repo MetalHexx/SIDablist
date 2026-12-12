@@ -7,7 +7,7 @@ import {
   noteStarts,
 } from '@sidablist/analysis';
 import type { CrossingLines } from '@sidablist/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BUNDLED_TUNES, decodeBundledTune } from '../__fixtures__/index.js';
 import type { DeckCommand, Grid } from '../messages/commands.js';
 import type { DeckPicture } from '../messages/reports.js';
@@ -74,9 +74,9 @@ async function playing(options: Options = {}): Promise<Fixture> {
   const { deck } = rig.openDeck('a', 60);
   const captures: (readonly CrossingLines[])[] = [];
   const setCrossingCaptures = deck.player.setCrossingCaptures.bind(deck.player);
-  deck.player.setCrossingCaptures = (lines) => {
+  deck.player.setCrossingCaptures = (lines, reserve) => {
     captures.push(lines);
-    setCrossingCaptures(lines);
+    setCrossingCaptures(lines, reserve);
   };
   deck.receive({
     kind: 'load',
@@ -88,6 +88,8 @@ async function playing(options: Options = {}): Promise<Fixture> {
   });
   await rig.settle();
   rig.advance(options.playMs ?? 1500);
+  // The load's own declaration, which a spec of what a grid declares does not count.
+  captures.length = 0;
   return { rig, deck, captures };
 }
 
@@ -160,6 +162,19 @@ describe('a deck that is tapped', () => {
       { originFrame: expected?.beatOneFrame, periodFrames: 12, keep: expect.any(Number) },
     ]);
     expect(rig.warnings).toEqual([]);
+  });
+
+  it('makes no restore point again for the grid it fits', async () => {
+    const { rig, deck } = await playing();
+    const made = vi.spyOn(deck.player, 'createSavedState');
+    const slots = pictureOf(rig, deck).output?.ringSlots;
+
+    await tapPositions(rig, deck, ON_BEAT.slice(0, 4));
+    rig.advance(100);
+
+    expect(pictureOf(rig, deck).grid).not.toBeNull();
+    expect(made).not.toHaveBeenCalled();
+    expect(pictureOf(rig, deck).output?.ringSlots).toBe(slots);
   });
 
   it('marks the earlier frame a tap names, however far behind the frontier its time is', async () => {
@@ -317,6 +332,77 @@ describe('a deck that is tapped', () => {
     const { deck } = rig.openDeck('a', 60);
     expect(deck.refusal(tapAt(0))).toContain('tap');
     expect(deck.refusal({ kind: 'tap-end', deck: 'a' })).toBeNull();
+    rig.dispose();
+  });
+});
+
+describe('a grid the host gives', () => {
+  const GIVEN: Grid = { beatFrames: 12, beatOneFrame: 5 };
+  const grid = (to: Grid | null): DeckCommand => ({ kind: 'grid', deck: 'a', grid: to });
+
+  it('lands like a fit: the deck plays on it, declares its lines and reports it with no taps', async () => {
+    const { rig, deck, captures } = await playing();
+
+    await send(rig, deck, grid(GIVEN));
+    rig.advance(100);
+
+    const landed = rig.landed('grid');
+    expect(landed).toHaveLength(1);
+    expect(pictureOf(rig, deck).grid).toEqual(GIVEN);
+    expect(rig.ofKind('grid-fitted')).toEqual([
+      { kind: 'grid-fitted', deck: 'a', frame: landed[0].frame, grid: GIVEN, taps: 0 },
+    ]);
+    expect(captures).toEqual([[{ originFrame: 5, periodFrames: 12, keep: expect.any(Number) }]]);
+    expect(rig.warnings).toEqual([]);
+  });
+
+  it('makes no restore point again, however often the grid changes', async () => {
+    const { rig, deck } = await playing();
+    const made = vi.spyOn(deck.player, 'createSavedState');
+    const slots = pictureOf(rig, deck).output?.ringSlots;
+
+    await send(rig, deck, grid(GIVEN));
+    await send(rig, deck, grid({ beatFrames: 16, beatOneFrame: 0 }));
+    await send(rig, deck, grid(null));
+    await send(rig, deck, grid(GIVEN));
+
+    expect(made).not.toHaveBeenCalled();
+    expect(pictureOf(rig, deck).output?.ringSlots).toBe(slots);
+  });
+
+  it('clears the grid with null, declares no lines and reports nothing', async () => {
+    const { rig, deck, captures } = await playing({ grid: GIVEN });
+    expect(pictureOf(rig, deck).grid).toEqual(GIVEN);
+
+    await send(rig, deck, grid(null));
+    rig.advance(100);
+
+    expect(pictureOf(rig, deck).grid).toBeNull();
+    expect(rig.landed('grid')).toHaveLength(1);
+    expect(rig.ofKind('grid-fitted')).toEqual([]);
+    expect(captures.at(-1)).toEqual([]);
+  });
+
+  it('replaces a fitted grid, and the next tap fits from its run again', async () => {
+    const { rig, deck } = await playing();
+    await tapPositions(rig, deck, ON_BEAT.slice(0, 4));
+    const fitted = pictureOf(rig, deck).grid;
+    expect(fitted).not.toBeNull();
+
+    await send(rig, deck, grid(GIVEN));
+    expect(pictureOf(rig, deck).grid).toEqual(GIVEN);
+
+    await tapPositions(rig, deck, ON_BEAT.slice(4, 5));
+    rig.advance(100);
+    expect(pictureOf(rig, deck).grid).toEqual(fitted);
+    expect(rig.ofKind('grid-fitted').map((event) => event.taps)).toEqual([4, 0, 5]);
+  });
+
+  it('is a press: refused while no tune is ready', () => {
+    const rig = new Rig();
+    const { deck } = rig.openDeck('a', 60);
+    expect(deck.refusal(grid(GIVEN))).toContain('grid');
+    expect(deck.refusal(grid(null))).toContain('grid');
     rig.dispose();
   });
 });

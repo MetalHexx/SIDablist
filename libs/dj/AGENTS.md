@@ -18,7 +18,8 @@ supplies everything environmental.
 - `src/deck/` — one deck. `deck.ts` is the deck: the command log, the flush and rewind, loading, taps,
   events and the picture. Around it: `driven-clock.ts` (the engine's `FrameClock`, ticked only by the deck),
   `sink-tap.ts` (the engine's `SidSink`, mapping the output's counts onto stream frames),
-  `restore-ring.ts` (the restore points), `deck-state.ts` (`DeckState`, the package's own saved state),
+  `restore-ring.ts` (the restore points), `reshape.ts` (the frames kept beside them, and shaping the
+  held ones again when a setting that only shapes the output changes), `deck-state.ts` (`DeckState`, the package's own saved state),
   `command-log.ts` and `event-queue.ts` (preallocated, outside the saved state), `tempo.ts` (the
   tempo layers) and `settings.ts` (the settings lists, applying one setting to the engine and what a
   jump carries; the table itself lives in `messages/setting-table.ts`), `loops.ts` (`DeckLoops`:
@@ -104,10 +105,20 @@ supplies everything environmental.
 - **A halt due ahead waits until the frames before it have passed.** The engine's halt (`pause`,
   `stop`, a load's `stop()`) resets the sink, which drops everything held, so the deck renders no
   further than the frame before it and applies the halt when the sink has passed that frame.
+- **A new output with the same sink is not a switch.** `setOutput` compares the sink by identity: the
+  same sink with another lookahead or far-end clock changes only those (`retuneOutput`), taking the
+  held frames back as a rewind does and rendering them again under the new clock into a ring of the
+  new size, and never resets, ends or begins the sink, so a cartridge is sent no stop and start for
+  it. A real sink change is the switch below. A new lookahead still makes the ring again.
 - **Switching a sink while playing does not resync the far end.** A restore queues no resync and core
   has no public one, so a sink switched in while playing gets only the registers that change after
   the switch; its far end starts with an incomplete chip until the tune writes each register.
   Re-sending a playing deck's registers is left to the cutover.
+- **A load always schedules its own flush.** Other commands wait for the next wake when a rewind has
+  already run since the sink last passed a frame (`Deck.schedule`), but a load deferred that way
+  applies inside a wake, where `stop()` halts the clock and the engine's `play()` follows a wake
+  later: the new tune's first frame is due late, and a host that advances without awaiting between
+  wakes never gets it. The flush costs one more rewind, only for a load.
 - **With repeat off, the end of the tune drops the held tail.** The engine's end resets the sink, so
   the last lookahead of frames is not heard. Decks repeat by default.
 - **A ready landing is fixed outside the saved state.** The engine does not save which images are
@@ -167,14 +178,29 @@ supplies everything environmental.
   after a pause) and no catch-up skip, since both take theirs from `time.now()`; registers, values and
   frame numbers always agree. A replay sends every command ahead of its frame, so a halt landing
   ahead must drop no held frame before it.
-- **Ring memory grows with lookahead, tempo and crossing lines.** A slot holds a whole engine state,
-  one per frame the deck can hold at the fastest tempo, plus one; a ring is made off the frame path
-  and rebuilt, not grown.
-- **Crossing lines rebuild the ring.** The grid and the kept live-loop size decide which lines the
-  engine saves images at (`setCrossingCaptures`), and a restore point is only good for the lines it
-  was saved under, so declaring new ones makes the restore ring again, between ticks and after the
-  command's own engine calls (the ring is seeded with the state the command leaves). Lines already
-  declared change nothing.
+- **Ring memory grows with lookahead and tempo, and every slot carries the crossing pool.** A slot
+  holds a whole engine state, one per frame the deck can hold at the fastest tempo, plus one, and
+  that state holds every image of the engine's crossing pool: 5 of about 68 KB each (two sets of
+  lines, `CROSSING_RESERVE`, keeping 2 crossings each, and a free one), whether or not the deck has a
+  grid. A 120 ms deck holds about 14 slots, so a few MB over the 136 KB a slot's machine and loop-entry
+  images take. A ring is made off the frame path and rebuilt (a new lookahead, the tune's own rate
+  changing), not grown.
+- **A new grid keeps the ring; the crossing pool keeps its shape.** The grid and the kept live-loop
+  size decide which lines the engine saves images at (`setCrossingCaptures`), and a state saved for
+  the pool is only good for the shape it was made at, which used to be the lines, so every new grid
+  made every slot again (29–60 ms on a heavy tune at 120 ms, on the frame path). The deck now always
+  reserves the most it will ask for (`CROSSING_RESERVE` in `live-loop.ts`), so declaring any grid or
+  size is lines inside a shape that never changes: no buffer or slot is allocated, and a restore point
+  saved before the change stays valid. It restores the lines it was saved under along with the grid
+  in `DeckState`, and the tap or `grid` command that changed them lands again from the log, which is
+  how a rewind past a change plays on the same grid and frames. This is why `DeckLiveLoop` keeps no
+  note of what it declared: a restore can put the pool's lines back, so the engine's own pool says
+  what is declared, and declaring the same lines is a no-op there. A declaration outside the reserve
+  would change the shape, and `saveState` then ignores saves with a warning rather than failing.
+- **A `grid` command is a fit with no taps.** `{ kind: 'grid', grid }` goes through `Deck.setGrid`
+  as a fit does, reports a `grid-fitted` with `taps: 0` (how a host tells a shared grid from a tapped
+  one), and `null` clears the grid and reports nothing. It is a press and it leaves the output stage
+  alone (`canReshape` takes it as a tap).
 - **The grid and the tap run are saved state.** `DeckState.grid` (by reference: a load's grid and a fit
   are immutable) and the run of taps (the positions its taps marked, and how many) are in every restore
   point and both copy methods. The grid is read from there by the live looper, the gate and the picture;
@@ -185,8 +211,8 @@ supplies everything environmental.
   application, because it is a function of the whole run in force and a replay's run can differ: a
   tap landing ahead of one already applied adds a mark before it, and a cached fit would set the grid
   from the shorter run. A fit that changes the grid sets it and declares the lines after the tap's own
-  state changes, so the restore point the new ring is seeded with holds them; every fit, changed or
-  not, queues its `grid-fitted` beside the `landed`, which a rewind discards and makes again once.
+  state changes (no ring is made again); every fit, changed or not, queues its `grid-fitted` beside
+  the `landed`, which a rewind discards and makes again once.
 - **A tap's mark searches only the frames before its own landing frame.** Never the held frames a
   flush is about to re-render: searching from the newest render would mark a frame the replay, which
   sees only the frames before the landing frame, never sees, and a replay at the fixed frame would
@@ -194,10 +220,17 @@ supplies everything environmental.
 - **A tap's mark replays exactly only where due times do.** The mark is the position of the latest
   frame due at or before the tap's host time, so a replay agrees across stretches with no resume
   (`play` after a pause) and no catch-up skip, the same limit as every other due time.
-- **Each distinct fitted grid rebuilds the restore ring.** A new ring is a whole engine state per slot,
-  allocated between ticks inside the flush, never on the frame path, so memory in proportion to its
-  slots and images is made again for each grid; taps that keep fitting the same grid rebuild nothing.
-  What a rebuild costs in time on a heavy tune is measured on the bench.
+- **A fitted grid costs a declaration of lines inside the reserved pool shape, plus the tap's own
+  rewind.** The fit allocates no image and makes no restore point again; what a grid-changing tap
+  costs on the frame path is the flush that lands it (a tap is a press, so the held frames are
+  rendered again) and the declaration. The portfolio's bench times it, outside this repo
+  (`check.mjs`'s fitted-grid section in the shared `SIDABLIST-ROOT/bench`, wall time from the send
+  to the flush): the worst grid-changing tap on the heaviest test tunes was 1.7 to 2.4 ms at a 15 ms
+  lookahead (Rocks in Space Deluxe, against a 7.5 ms line) and 9 to 10 ms at 120 ms (Poranek
+  Piernika, against 60 ms). A change that makes the declaration allocate or leave the reserved
+  shape shows up there before the specs notice. The late frames a run of taps adds on the bench's
+  heavy pair at 15 ms follow that rewind and not the fit: a `nudge` of 0 at the same moments, which
+  rewinds and fits nothing, adds the same.
 - **Note starts are derived from the record, and the gate reads the engine's record.** They are made
   once when the register record's own log entry applies and kept by record identity outside
   `DeckState`, because they are a pure function of a record the engine's saved state holds. A tap
@@ -243,6 +276,48 @@ supplies everything environmental.
   lap phase and length it is worked out from, which the loop specs' shorter pass allows for. A
   landing the engine makes is read after the tick from `tune.handOffs` with number compares and
   builds nothing but the picture and the event it reports.
+- **A setting that only shapes the output lands by shaping the held frames again, not by a rewind.**
+  An offset, a hold (a release included), a coarse or fine tuning, the key and a lock change what
+  the engine's output stage does to a frame, never what the tune wrote, so `Deck.reshape` drops the
+  sink's frames from the landing frame (`replaceFrom`) and hands each back from what it was shaped
+  from (`HeldFrames`: the register frame's state just before the engine shaped it, taken through
+  `keepFrameInputs`, with the frame's number, due time and catch-up mark), under the new stage,
+  through `SinkTap.redeliver`. A mute and a voice hold are not output-only (a mute zeroes the shadow
+  control register and drops the voice's control writes, so a frame depends on the mute's history)
+  and rewind as before. Nothing is rendered, so `timing.rewinds` and `rewoundFrames` do not rise.
+- **Reshaping must reproduce the stage's one-shots exactly, and the rest of the deck must agree it
+  happened.** The first frame the engine shaped under the change takes it as the engine took it, one
+  setting at a time in the order they landed, so a field returning home or a hold released owes its
+  one restoring write there and nowhere else; every later frame, the live engine and every restore
+  point saved before the reshape take it with `setRestoringWrites(false)`, because that write has
+  gone out. Doing any of these with the write armed sends a second restoring write one frame later,
+  with no error and a straight run that differs only on a tune that does not write the register
+  itself (the bundled tunes write all 25, so only `reshape.spec.ts`'s sparse tune shows it).
+- **A restore point saved before a reshape lacks it, and a restore from one puts it back.** The
+  slots from the landing frame on hold the old stage and lists, and a real rewind lands on one of
+  them (the sink passes frames, and the next command lands later than the reshape did). Marking them
+  unusable would land that command a lookahead late, so each slot carries the count of reshapes made
+  when it was saved (`RestoreSlot.reshaped`) and `Deck.restoreFrom` applies, quietly, the later
+  reshapes (`ReshapeLog`: the settings changed and the frame they landed on) whose landing frame is
+  at or before the slot's. A log entry left to replay would not do: the slot is after its frame.
+  Slots saved after the reshape (every frame rendered since) hold it already.
+- **Only a span the settings in play never left is shaped again; any other rewinds.** `canReshape`
+  refuses when a hand-off landed since the first frame (the loop's own list took over, which
+  carried a whole list and arms its own one-shots), when an applied log entry on a later held frame
+  can change the stage or the lists (anything but a speed, nudge, speed-jump, repeat, targets,
+  capture, tap, tap-end, grid or loop-wraps), when an event or a fixed landing is queued after the
+  landing frame, when a frame is not kept (a ring just rebuilt, the first frame of a run), when no
+  held frame was shaped by the stage (all gate-offs), when a command has been applied on the frame
+  about to render (its restoring write is pending on the live engine), when the flush holds anything
+  but settings and locks landing on one frame, or when the reshape log is full. The rewind is exact
+  by construction, so every refusal costs speed and nothing else; a sweep across a jump that swaps
+  lists is one, and `reshape.spec.ts` plays it against a straight deck.
+- **Keeping the frames is on the frame path and allocates nothing.** `renderOne` opens a record
+  (`HeldFrames.open`), the engine copies its register frame into it before shaping, and the tap
+  copies what it delivered (a gate-off frame, which the stage does not shape, is handed back from
+  that copy). Records are sized with the restore ring and rebuilt with it. Reshaping itself is
+  between ticks, in the flush, and allocates only the boxed doubles of the due times it hands the
+  sink (`deck.allocation.spec.ts` allows for them).
 - **A setting's number is fixed forever.** A new setting takes the next number; an old one is never
   reused or renumbered, because a recording, a stored list and `validateInbound` all mean the number.
 - **Both settings lists are saved state.** `DeckState.mainSettings` and `loopSettings`, each the value
@@ -296,15 +371,21 @@ supplies everything environmental.
   [`src/messages/setting-table.ts`](./src/messages/setting-table.ts)
 - **Changed how a command lands, or a field the deck keeps that decides frames (`deck/deck.ts`,
   `deck/deck-state.ts`, `deck/command-log.ts`, `deck/loops.ts`, `deck/settings.ts`, `deck/hand.ts`,
-  `deck/slip.ts`, `deck/live-loop.ts`)?** The rewind must still give exactly the frames a
-  deck that ran straight gives, due times and frame numbers included. Run `deck/rewind.spec.ts` (it
-  plays the two decks against each other) and `deck/deck.spec.ts`, and `deck/deck.allocation.spec.ts`
-  for what the frame path allocates. Detail: [`src/deck/deck.ts`](./src/deck/deck.ts)
+  `deck/slip.ts`, `deck/live-loop.ts`, `deck/reshape.ts`, `deck/restore-ring.ts`,
+  `deck/sink-tap.ts`)?** The rewind, and the reshape of held frames a setting that only shapes the
+  output takes instead, must still give exactly the frames a deck that ran straight gives, due times
+  and frame numbers included. Run `deck/rewind.spec.ts` and `deck/reshape.spec.ts` (each plays the
+  two decks against each other; the reshape ones on a tune that writes little, which shows a
+  restoring write the bundled tunes hide) and `deck/deck.spec.ts`, and `deck/deck.allocation.spec.ts`
+  for what the frame path allocates and the budget a reshape keeps to. A new stage-affecting kind of
+  command or engine event that can land inside held frames joins the refusals in `Deck.canReshape`.
+  Detail: [`src/deck/deck.ts`](./src/deck/deck.ts)
 
 - **Changed what a tap marks or fits (`deck/deck.ts`'s tap path, the run in `deck/deck-state.ts`)?**
   `fitBeatGrid` reads a mark as a position on the register record's entry basis, against `noteStarts`
-  of the same record, and every fitted grid rebuilds the restore ring; a mark on another basis fits a
-  grid from nothing, or a wrong one, with no error. Run `deck/taps.spec.ts`, `deck/rewind.spec.ts`,
+  of the same record, and a grid change only declares lines inside the crossing pool's reserved
+  shape (a declaration outside it would make every saved state unusable); a mark on another basis fits
+  a grid from nothing, or a wrong one, with no error. Run `deck/taps.spec.ts`, `deck/rewind.spec.ts`,
   `proof/determinism.spec.ts` and `libs/analysis`'s `beat-grid.spec.ts`. Detail:
   [`libs/analysis/AGENTS.md`](../analysis/AGENTS.md)
 

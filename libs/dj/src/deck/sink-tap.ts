@@ -17,6 +17,11 @@ const HOLDS_NOTHING_CAPABILITIES: SinkCapabilities = {
 
 const UNKNOWN_CONSUMPTION: FarEndConsumption = { kind: 'unknown', inFlight: 0 };
 
+/** Takes a copy of each frame the engine delivers, as it passes, so the deck can shape it again. */
+export interface FrameKeeper {
+  keep(frame: SidFrame, frameNumber: Frames, dueAtMs: Milliseconds, catchUpClamped: boolean): void;
+}
+
 /**
  * The `SidSink` a deck's engine is given. It forwards every call to the deck's current output, or
  * counts and drops them when there is none (a sink that holds nothing: every frame has passed).
@@ -30,6 +35,9 @@ const UNKNOWN_CONSUMPTION: FarEndConsumption = { kind: 'unknown', inFlight: 0 };
  * tempo change takes effect from its landing frame by re-rendering, so the frames already held
  * were rightly timed at the old tempo; the engine's retime on a tempo change would re-time them
  * wrongly. It allocates nothing per frame.
+ *
+ * It hands every frame the engine delivers to the deck's keeper (when it has one) before forwarding
+ * it, and `redeliver` forwards a frame the deck shaped again, which the keeper already holds.
  */
 export class SinkTap implements SidSink {
   private target: SidSink | null = null;
@@ -37,8 +45,14 @@ export class SinkTap implements SidSink {
   private streamAtMark = 0;
   private begins = 0;
 
-  /** `streamFrame` reads the deck's stream frame: the frame the next delivery will carry. */
-  constructor(private readonly streamFrame: () => number) {}
+  /**
+   * `streamFrame` reads the deck's stream frame: the frame the next delivery will carry. `keeper`
+   * reads who keeps the frames delivered, which changes when the deck's restore ring is rebuilt.
+   */
+  constructor(
+    private readonly streamFrame: () => number,
+    private readonly keeper: () => FrameKeeper | null,
+  ) {}
 
   get capabilities(): SinkCapabilities {
     return this.target === null ? HOLDS_NOTHING_CAPABILITIES : this.target.capabilities;
@@ -71,6 +85,21 @@ export class SinkTap implements SidSink {
   }
 
   deliver(
+    frame: SidFrame,
+    frameNumber: Frames,
+    dueAtMs: Milliseconds,
+    catchUpClamped: boolean,
+  ): void {
+    this.delivered++;
+    this.keeper()?.keep(frame, frameNumber, dueAtMs, catchUpClamped);
+    this.target?.deliver(frame, frameNumber, dueAtMs, catchUpClamped);
+  }
+
+  /**
+   * Delivers a frame the deck shaped again, in place of one `replaceFrom` dropped. The keeper is
+   * not told: it holds the frame already.
+   */
+  redeliver(
     frame: SidFrame,
     frameNumber: Frames,
     dueAtMs: Milliseconds,
