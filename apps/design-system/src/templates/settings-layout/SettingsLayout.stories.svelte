@@ -13,7 +13,7 @@
 
   const SECTIONS = [
     { id: 'general', label: 'General' },
-    { id: 'audio', label: 'Audio' },
+    { id: 'advanced', label: 'Advanced' },
   ];
 </script>
 
@@ -27,11 +27,20 @@
   play={async ({ canvas, args }) => {
     const dialog = await canvas.findByRole('dialog', { name: 'Settings' });
     await expect(canvas.getByRole('navigation', { name: 'Sections' })).toBeInTheDocument();
-    await expect(canvas.getByRole('heading', { name: 'General settings' })).toBeInTheDocument();
+    const heading = canvas.getByRole('heading', { name: 'General settings' });
+    await expect(heading).toBeInTheDocument();
 
-    await userEvent.click(canvas.getByRole('button', { name: 'Audio' }));
-    await expect(canvas.getByRole('heading', { name: 'Audio settings' })).toBeInTheDocument();
-    await expect(canvas.getByRole('button', { name: 'Audio' })).toHaveAttribute(
+    const frame = Math.min(
+      parseFloat(getComputedStyle(dialog).getPropertyValue('--size-dialog-h')),
+      window.innerHeight,
+    );
+    const height = dialog.getBoundingClientRect().height;
+    await expect(height).toBeGreaterThan(frame / 2);
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Advanced' }));
+    await expect(dialog.getBoundingClientRect().height).toBe(height);
+    await expect(canvas.getByRole('heading', { name: 'Advanced settings' })).toBeInTheDocument();
+    await expect(canvas.getByRole('button', { name: 'Advanced' })).toHaveAttribute(
       'aria-current',
       'page',
     );
@@ -52,8 +61,8 @@
         />
       {/snippet}
       {#snippet page()}
-        <h3>{section === 'audio' ? 'Audio settings' : 'General settings'}</h3>
-        <TextField aria-label="Device name" value="Studio" />
+        <h3>{section === 'advanced' ? 'Advanced settings' : 'General settings'}</h3>
+        <TextField aria-label="Item name" value="Studio" />
       {/snippet}
     </SettingsLayout>
   {/snippet}

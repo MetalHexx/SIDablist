@@ -7,7 +7,7 @@
   const { Story } = defineMeta({
     title: 'Molecules/OutputLight',
     component: OutputLight,
-    args: { label: 'MIDI out', activity: 0, warning: false, onclick: fn() },
+    args: { label: 'Output', activity: 0, warning: false, onclick: fn() },
   });
 </script>
 
@@ -19,7 +19,7 @@
 <Story
   name="Idle"
   play={async ({ canvas, canvasElement }) => {
-    await expect(canvas.getByRole('button', { name: 'MIDI out' })).toBeInTheDocument();
+    await expect(canvas.getByRole('button', { name: 'Output' })).toBeInTheDocument();
     await expect(canvasElement.querySelector('[data-flash]')).toBeNull();
   }}
 />
@@ -46,7 +46,7 @@
   name="Warning"
   args={{ warning: true }}
   play={async ({ canvas, args }) => {
-    await userEvent.click(canvas.getByRole('button', { name: 'MIDI out: warning' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Output: warning' }));
     await expect(args.onclick).toHaveBeenCalledTimes(1);
   }}
 />
@@ -54,8 +54,8 @@
 <Story
   name="Warning acknowledged"
   play={async ({ canvas }) => {
-    await userEvent.click(canvas.getByRole('button', { name: 'MIDI out: warning' }));
-    await expect(canvas.getByRole('button', { name: 'MIDI out' })).toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Output: warning' }));
+    await expect(canvas.getByRole('button', { name: 'Output' })).toBeInTheDocument();
   }}
 >
   {#snippet template(args)}

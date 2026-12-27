@@ -13,7 +13,7 @@
 </script>
 
 {#snippet content()}
-  Commodore 64
+  Item one
 {/snippet}
 
 {#snippet withSwitch(args: Omit<ComponentProps<typeof ListRow>, 'children'>)}
@@ -39,7 +39,7 @@
   name="Default"
   template={plain}
   play={async ({ canvas, args }) => {
-    const select = canvas.getByRole('button', { name: 'Commodore 64' });
+    const select = canvas.getByRole('button', { name: 'Item one' });
     await expect(select).not.toHaveAttribute('aria-current');
     await userEvent.click(select);
     await expect(args.onselect).toHaveBeenCalledTimes(1);
@@ -51,7 +51,7 @@
   args={{ selected: true }}
   template={plain}
   play={async ({ canvas }) => {
-    await expect(canvas.getByRole('button', { name: 'Commodore 64' })).toHaveAttribute(
+    await expect(canvas.getByRole('button', { name: 'Item one' })).toHaveAttribute(
       'aria-current',
       'true',
     );
@@ -70,7 +70,7 @@
   args={{ disabled: true }}
   template={plain}
   play={async ({ canvas, args }) => {
-    const select = canvas.getByRole('button', { name: 'Commodore 64' });
+    const select = canvas.getByRole('button', { name: 'Item one' });
     await expect(select).toBeDisabled();
     await userEvent.click(select);
     await expect(args.onselect).not.toHaveBeenCalled();
@@ -82,7 +82,7 @@
   args={{ focusable: false }}
   template={plain}
   play={async ({ canvas }) => {
-    const select = canvas.getByRole('button', { name: 'Commodore 64' });
+    const select = canvas.getByRole('button', { name: 'Item one' });
     await expect(select).toHaveAttribute('tabindex', '-1');
     await userEvent.tab();
     await expect(select).not.toHaveFocus();

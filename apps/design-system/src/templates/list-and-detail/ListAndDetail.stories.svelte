@@ -6,14 +6,14 @@
 
   const { Story } = defineMeta({ title: 'Templates/ListAndDetail', component: ListAndDetail });
 
-  const DEVICES = [
-    { id: 'a', name: 'Commodore 64' },
-    { id: 'b', name: 'SIDKick' },
+  const ITEMS = [
+    { id: 'a', name: 'Item one' },
+    { id: 'b', name: 'Item two' },
   ];
 </script>
 
-{#snippet devices(selected: string | null)}
-  <SelectableList items={DEVICES} {selected} label="Devices">
+{#snippet items(selected: string | null)}
+  <SelectableList items={ITEMS} {selected} label="Items">
     {#snippet row(item)}
       {item.name}
     {/snippet}
@@ -21,7 +21,7 @@
 {/snippet}
 
 {#snippet detail()}
-  <section class="detail" aria-label="Device details">
+  <section class="detail" aria-label="Item details">
     <p>Details</p>
   </section>
 {/snippet}
@@ -29,8 +29,8 @@
 <Story
   name="Side by side"
   play={async ({ canvas }) => {
-    const list = canvas.getByRole('list', { name: 'Devices' }).getBoundingClientRect();
-    const detail = canvas.getByRole('region', { name: 'Device details' }).getBoundingClientRect();
+    const list = canvas.getByRole('list', { name: 'Items' }).getBoundingClientRect();
+    const detail = canvas.getByRole('region', { name: 'Item details' }).getBoundingClientRect();
     await expect(detail.left).toBeGreaterThanOrEqual(list.right);
     await expect(detail.top).toBeLessThan(list.bottom);
   }}
@@ -39,7 +39,7 @@
     <div class="stage">
       <ListAndDetail {detail}>
         {#snippet list()}
-          {@render devices('a')}
+          {@render items('a')}
         {/snippet}
       </ListAndDetail>
     </div>
@@ -49,8 +49,8 @@
 <Story
   name="Stacked at the compact size"
   play={async ({ canvas }) => {
-    const list = canvas.getByRole('list', { name: 'Devices' }).getBoundingClientRect();
-    const detail = canvas.getByRole('region', { name: 'Device details' }).getBoundingClientRect();
+    const list = canvas.getByRole('list', { name: 'Items' }).getBoundingClientRect();
+    const detail = canvas.getByRole('region', { name: 'Item details' }).getBoundingClientRect();
     await expect(detail.top).toBeGreaterThanOrEqual(list.bottom);
   }}
 >
@@ -58,7 +58,7 @@
     <div class="stage" data-compact>
       <ListAndDetail {detail}>
         {#snippet list()}
-          {@render devices('a')}
+          {@render items('a')}
         {/snippet}
       </ListAndDetail>
     </div>
@@ -68,18 +68,18 @@
 <Story
   name="Nothing selected"
   play={async ({ canvas }) => {
-    await expect(canvas.getByText('Select a device')).toBeInTheDocument();
-    await expect(canvas.queryByRole('region', { name: 'Device details' })).toBeNull();
+    await expect(canvas.getByText('Select an item')).toBeInTheDocument();
+    await expect(canvas.queryByRole('region', { name: 'Item details' })).toBeNull();
   }}
 >
   {#snippet template()}
     <div class="stage">
       <ListAndDetail>
         {#snippet list()}
-          {@render devices(null)}
+          {@render items(null)}
         {/snippet}
         {#snippet emptyDetail()}
-          <p class="empty">Select a device</p>
+          <p class="empty">Select an item</p>
         {/snippet}
       </ListAndDetail>
     </div>

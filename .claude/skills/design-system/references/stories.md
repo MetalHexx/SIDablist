@@ -45,7 +45,7 @@ A story is a page in the workbench and a test in CI. Files sit beside the compon
 - `canvas` queries the story; `userEvent`, `expect`, `fn`, `waitFor` come from `storybook/test`.
   Query by role and accessible name, as a user finds things.
 - Cover keyboard behavior (`userEvent.tab()`, `userEvent.keyboard('{Escape}')`) and the effect on the
-  DOM or on a `fn()` callback. Skip pixel snapshots and class or CSS-value assertions.
+  DOM or on a `fn()` callback. Skip pixel snapshots and class or CSS-value assertions; the one exception is a contract that lives only in CSS, such as `TopBar`'s drag region.
 - Events are synthetic: they cannot open a native `<select>` picker or arrow through it. Use
   `selectOptions` and assert focus.
 - A synthetic key press never reaches the browser's own handling, so `{Escape}` does not close a native

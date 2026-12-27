@@ -27,7 +27,7 @@
     .layout {
       display: grid;
       grid-template-columns: var(--size-settings-nav) minmax(0, 1fr);
-      flex: 1;
+      flex: 0 1 auto;
       block-size: var(--size-dialog-h);
       min-block-size: 0;
     }

@@ -101,7 +101,6 @@
   name="Main only"
   play={async ({ canvas, canvasElement }) => {
     await expect(canvas.getByRole('main')).toHaveTextContent('Workspace');
-    await expect(getComputedStyle(canvas.getByRole('main')).containerType).toBe('size');
     await expect(canvasElement.querySelector('[role="region"]')).toBeNull();
   }}
 >

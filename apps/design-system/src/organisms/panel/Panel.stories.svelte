@@ -36,6 +36,27 @@
     await expect(content).toBeVisible();
   }
 
+  /** Drags the grip by `delta` pixels along the axis; `shrunk` is the size the edge's mirroring implies. */
+  async function dragsWithinLimits(
+    canvas: Canvas,
+    onresize: unknown,
+    axis: 'clientX' | 'clientY',
+    delta: number,
+    shrunk: number,
+  ) {
+    const grip = canvas.getByRole('separator', { name: 'Resize Browser' });
+    const at = (n: number) => ({
+      [axis]: n,
+      ...(axis === 'clientX' ? { clientY: 10 } : { clientX: 10 }),
+    });
+    await userEvent.pointer([
+      { keys: '[MouseLeft>]', target: grip, coords: at(100) },
+      { coords: at(100 + delta) },
+      { keys: '[/MouseLeft]' },
+    ]);
+    await expect(onresize).toHaveBeenLastCalledWith(shrunk, true);
+  }
+
   /** Steps the size with the grip until it passes `max`, which clamps it with `final` set. */
   async function resizesWithinLimits(
     canvas: Canvas,
@@ -64,6 +85,9 @@
   let resizedLeft = $state({ open: true, size: 200 });
   let resizedRight = $state({ open: true, size: 200 });
   let resizedBottom = $state({ open: true, size: 200 });
+  let draggedLeft = $state({ open: true, size: 200 });
+  let draggedRight = $state({ open: true, size: 200 });
+  let draggedBottom = $state({ open: true, size: 200 });
 </script>
 
 {#snippet harness(args: ComponentProps<typeof Panel>, view: { open: boolean; size: number })}
@@ -99,13 +123,21 @@
   {/snippet}
 </Story>
 
-<Story name="Right" args={{ edge: 'right', title: 'Browser' }}>
+<Story
+  name="Right"
+  args={{ edge: 'right', title: 'Browser' }}
+  play={async ({ canvas }) => keepsContentMounted(canvas)}
+>
   {#snippet template(args)}
     {@render harness(args, right)}
   {/snippet}
 </Story>
 
-<Story name="Bottom" args={{ edge: 'bottom', title: 'Browser' }}>
+<Story
+  name="Bottom"
+  args={{ edge: 'bottom', title: 'Browser' }}
+  play={async ({ canvas }) => keepsContentMounted(canvas)}
+>
   {#snippet template(args)}
     {@render harness(args, bottom)}
   {/snippet}
@@ -142,7 +174,15 @@
   {/snippet}
 </Story>
 
-<Story name="Folded bottom" args={{ edge: 'bottom' }}>
+<Story
+  name="Folded bottom"
+  args={{ edge: 'bottom' }}
+  play={async ({ canvas, args }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Open Browser' }));
+    await expect(args.ontoggle).toHaveBeenCalledTimes(1);
+    await expect(canvas.getByText('Library contents')).toBeVisible();
+  }}
+>
   {#snippet template(args)}
     {@render harness(args, foldedBottom)}
   {/snippet}
@@ -177,6 +217,35 @@
 >
   {#snippet template(args)}
     {@render harness(args, resizedBottom)}
+  {/snippet}
+</Story>
+
+<Story
+  name="Drag left"
+  play={async ({ canvas, args }) => dragsWithinLimits(canvas, args.onresize, 'clientX', 40, 240)}
+>
+  {#snippet template(args)}
+    {@render harness(args, draggedLeft)}
+  {/snippet}
+</Story>
+
+<Story
+  name="Drag right"
+  args={{ edge: 'right' }}
+  play={async ({ canvas, args }) => dragsWithinLimits(canvas, args.onresize, 'clientX', 40, 160)}
+>
+  {#snippet template(args)}
+    {@render harness(args, draggedRight)}
+  {/snippet}
+</Story>
+
+<Story
+  name="Drag bottom"
+  args={{ edge: 'bottom' }}
+  play={async ({ canvas, args }) => dragsWithinLimits(canvas, args.onresize, 'clientY', 40, 160)}
+>
+  {#snippet template(args)}
+    {@render harness(args, draggedBottom)}
   {/snippet}
 </Story>
 

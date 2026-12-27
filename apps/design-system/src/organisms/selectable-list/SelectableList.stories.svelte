@@ -5,16 +5,16 @@
   import Switch from '../../atoms/switch/Switch.svelte';
   import SelectableList from './SelectableList.svelte';
 
-  interface Device {
+  interface Item {
     id: string;
     name: string;
     disabled?: boolean;
   }
 
-  const DEVICES: Device[] = [
-    { id: 'a', name: 'Commodore 64' },
-    { id: 'b', name: 'Commodore 128', disabled: true },
-    { id: 'c', name: 'SIDKick' },
+  const ITEMS: Item[] = [
+    { id: 'a', name: 'Item one' },
+    { id: 'b', name: 'Item two', disabled: true },
+    { id: 'c', name: 'Item three' },
     { id: 'd', name: 'Ultimate 64' },
   ];
 
@@ -31,24 +31,24 @@
   let off = $state<Record<string, boolean>>({ b: true });
 
   const withSwitches = $derived(
-    DEVICES.map((device) => ({ ...device, disabled: off[device.id] === true })),
+    ITEMS.map((item) => ({ ...item, disabled: off[item.id] === true })),
   );
 </script>
 
-{#snippet row(item: Device)}
+{#snippet row(item: Item)}
   {item.name}
 {/snippet}
 
 <Story
   name="Keyboard"
   play={async ({ canvas, args }) => {
-    const first = canvas.getByRole('button', { name: 'Commodore 64' });
-    await expect(canvas.getByRole('list', { name: 'Devices' })).toBeInTheDocument();
+    const first = canvas.getByRole('button', { name: 'Item one' });
+    await expect(canvas.getByRole('list', { name: 'Items' })).toBeInTheDocument();
 
     await userEvent.tab();
     await expect(first).toHaveFocus();
     await userEvent.keyboard('{ArrowDown}');
-    await expect(canvas.getByRole('button', { name: 'SIDKick' })).toHaveFocus();
+    await expect(canvas.getByRole('button', { name: 'Item three' })).toHaveFocus();
     await userEvent.keyboard('{ArrowDown}{ArrowDown}');
     await expect(canvas.getByRole('button', { name: 'Ultimate 64' })).toHaveFocus();
     await userEvent.keyboard('{Home}');
@@ -67,8 +67,8 @@
 >
   {#snippet template(args)}
     <SelectableList
-      items={DEVICES}
-      label="Devices"
+      items={ITEMS}
+      label="Items"
       onselect={args.onselect}
       bind:selected={selectedByKeys}
       {row}
@@ -85,15 +85,15 @@
     await userEvent.tab();
     await expect(canvas.getByRole('button', { name: 'After the list' })).toHaveFocus();
     await userEvent.tab({ shift: true });
-    await expect(canvas.getByRole('button', { name: 'SIDKick' })).toHaveFocus();
-    await expect(canvas.getByRole('button', { name: 'Commodore 64' })).toHaveAttribute(
+    await expect(canvas.getByRole('button', { name: 'Item three' })).toHaveFocus();
+    await expect(canvas.getByRole('button', { name: 'Item one' })).toHaveAttribute(
       'tabindex',
       '-1',
     );
   }}
 >
   {#snippet template(args)}
-    <SelectableList items={DEVICES} label="Devices" onselect={args.onselect} {row} />
+    <SelectableList items={ITEMS} label="Items" onselect={args.onselect} {row} />
     <Button variant="secondary">After the list</Button>
   {/snippet}
 </Story>
@@ -101,14 +101,14 @@
 <Story
   name="Disabled items"
   play={async ({ canvas, args }) => {
-    const disabled = canvas.getByRole('button', { name: 'Commodore 128' });
+    const disabled = canvas.getByRole('button', { name: 'Item two' });
     await expect(disabled).toBeDisabled();
     await userEvent.click(disabled);
     await expect(args.onselect).not.toHaveBeenCalled();
   }}
 >
   {#snippet template(args)}
-    <SelectableList items={DEVICES} label="Devices" onselect={args.onselect} {row} />
+    <SelectableList items={ITEMS} label="Items" onselect={args.onselect} {row} />
   {/snippet}
 </Story>
 
@@ -116,43 +116,43 @@
   name="Selected (light)"
   globals={{ theme: 'light' }}
   play={async ({ canvas }) => {
-    await expect(canvas.getByRole('button', { name: 'SIDKick' })).toHaveAttribute(
+    await expect(canvas.getByRole('button', { name: 'Item three' })).toHaveAttribute(
       'aria-current',
       'true',
     );
   }}
 >
   {#snippet template()}
-    <SelectableList items={DEVICES} label="Devices" selected="c" {row} />
+    <SelectableList items={ITEMS} label="Items" selected="c" {row} />
   {/snippet}
 </Story>
 
 <Story
   name="Rows with a trailing switch"
   play={async ({ canvas, args }) => {
-    const select = canvas.getByRole('button', { name: 'Commodore 64' });
+    const select = canvas.getByRole('button', { name: 'Item one' });
     await userEvent.tab();
     await expect(select).toHaveFocus();
     await userEvent.tab();
-    await expect(canvas.getByRole('switch', { name: 'Commodore 64 on' })).toHaveFocus();
+    await expect(canvas.getByRole('switch', { name: 'Item one on' })).toHaveFocus();
     await userEvent.tab();
-    await expect(canvas.getByRole('switch', { name: 'Commodore 128 on' })).toHaveFocus();
+    await expect(canvas.getByRole('switch', { name: 'Item two on' })).toHaveFocus();
 
-    const offDevice = canvas.getByRole('button', { name: 'Commodore 128' });
-    await expect(offDevice).toBeDisabled();
+    const offItem = canvas.getByRole('button', { name: 'Item two' });
+    await expect(offItem).toBeDisabled();
     await userEvent.keyboard(' ');
-    await expect(canvas.getByRole('switch', { name: 'Commodore 128 on' })).toHaveAttribute(
+    await expect(canvas.getByRole('switch', { name: 'Item two on' })).toHaveAttribute(
       'aria-checked',
       'true',
     );
-    await expect(offDevice).toBeEnabled();
+    await expect(offItem).toBeEnabled();
     await expect(args.onselect).not.toHaveBeenCalled();
   }}
 >
   {#snippet template(args)}
     <SelectableList
       items={withSwitches}
-      label="Devices"
+      label="Items"
       onselect={args.onselect}
       bind:selected={selectedSwitches}
       {row}

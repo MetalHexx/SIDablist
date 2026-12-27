@@ -34,7 +34,7 @@
   template={frame}
   play={async ({ canvas, args }) => {
     const bar = canvas.getByRole('button', { name: 'Open Console' });
-    await userEvent.click(bar, { pointerEventsCheck: 0 });
+    await userEvent.click(bar);
     await expect(args.onopen).toHaveBeenCalledTimes(1);
   }}
 />
