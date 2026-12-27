@@ -6,8 +6,8 @@ owns the Storybook and Vitest configuration and nothing a component looks like.
 
 ## How it works
 
-- `.storybook/main.ts` — the story glob, `../../design-system/src/**/*.stories.svelte`, and the
-  addons (`a11y`, `vitest`). Svelte CSF is built into Storybook 11's Svelte framework: there is no
+- `.storybook/main.ts` — the story globs, `../../design-system/src/**/*.stories.svelte` and
+  `../../ui/src/**/*.stories.svelte`, and the addons (`a11y`, `vitest`). Svelte CSF is built into Storybook 11's Svelte framework: there is no
   `addon-svelte-csf`, and `defineMeta` comes from `@storybook/svelte-vite`.
 - `.storybook/preview.ts` — imports the design system's `styles.css`, adds the Dark/Light `theme`
   toolbar global and applies it with the app's own `applyTheme`, and sets `a11y.test = 'error'`.

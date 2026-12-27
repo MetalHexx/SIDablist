@@ -175,6 +175,30 @@ load, subtune or set of crossing lines is refused with a warning and changes not
 [`docs/architecture.md`](./docs/architecture.md#restore-points) for what a restore does and does
 not touch.
 
+## Live SID
+
+Live SID is the desktop app built on these libraries. It plays its built-in test tune through a DJ deck
+to a TeensyROM cartridge over MIDI. It lives in `apps/`, beside the libraries, and is not published.
+
+```
+pnpm install
+pnpm dev            # the app, with hot reload
+pnpm build
+pnpm test:e2e       # the end-to-end suite, against the built app
+```
+
+`pnpm test:e2e` runs the built app, so build first.
+
+The unsigned installers come from the `installers` workflow (`.github/workflows/installers.yml`). Tagged
+`v*` releases and manual runs upload one installer per platform as a workflow artifact, and each is
+smoke-tested on its own OS. Built locally with `pnpm build` and then
+`pnpm --filter @live-sid/desktop package`, they are written to `apps/desktop/release/`.
+
+On a Linux window manager where the window buttons misbehave (the Raspberry Pi's included), start Live
+SID with `--native-frame`, or set `LIVE_SID_NATIVE_FRAME=1`. The OS then draws the title bar.
+
+The manual hardware proof for timing and packaging is in [`docs/live-sid-proof.md`](./docs/live-sid-proof.md).
+
 ## License
 
 MIT — see [`LICENSE`](./LICENSE).

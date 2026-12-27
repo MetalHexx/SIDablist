@@ -118,4 +118,7 @@ improvise the format.
   premise, why the dependency arrows point one way, the two seams, how a consumer reads core, and
   the PAL/NTSC correction. Read it before restructuring a library, adding one, or drawing a new
   boundary — not for a routine edit.
+- [`docs/live-sid-proof.md`](./docs/live-sid-proof.md) — the manual timing proof and the packaged-build
+  check for Live SID on a TeensyROM. Follow it when a change moves timing, the release path or the
+  packaging, not for a routine edit.
 - Upstream context lives in the `DJ-LIBRARY` and `ASID-DJ` planning documents outside this repo.

@@ -342,7 +342,7 @@ supplies everything environmental.
   last frame rendered before its landing frame, before any shaping; `sent` is the package's own
   shaped output and would lock against itself.
 - **A command is a press unless `Deck.refusal` lets it through.** A press is refused on a deck that is
-  empty, loading or failed. Four kinds of command pass with no phase check: `load`; the releases
+  empty, loading or failed. These kinds of command pass with no phase check: `load`; the releases
   (`voice-hold` with `held: false`, `tap-end`, `nudge` 0, `hand-lift`, `let-go`, `stop-loop`,
   `cancel-queued`); `settings`, which is a host's panic; and the moves and switches that need no tune
   (`repeat`, `targets`, `slip`, `hand-move`). Anything else is a press. A new release that is not

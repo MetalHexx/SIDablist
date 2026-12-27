@@ -98,7 +98,7 @@ SvelteKit documentation. Here's how to use the available tools effectively:
 
 ## Further reading
 
-- [`AGENTS.md`](../../AGENTS.md) � the root map.
-- [`apps/core/AGENTS.md`](../core/AGENTS.md) � the model, the key map and `ShellBridge`.
-- [`apps/design-system/AGENTS.md`](../design-system/AGENTS.md) � the components and tokens.
-- [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md) � the shell that loads this page.
+- [`AGENTS.md`](../../AGENTS.md) — the root map.
+- [`apps/core/AGENTS.md`](../core/AGENTS.md) — the model, the key map and `ShellBridge`.
+- [`apps/design-system/AGENTS.md`](../design-system/AGENTS.md) — the components and tokens.
+- [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md) — the shell that loads this page.

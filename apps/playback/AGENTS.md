@@ -7,6 +7,10 @@ activity, timing and late frames. The test tune is a tiny PSID of our own, with 
 or code, that a small 6502 driver plays as a register script, one step at a time and looping: voice
 1, voice 2, voice 3, then the filter. It sounds right on a 6581 and on an 8580.
 
+> The hardware proof that decides the late-frame line and the timing figures is
+> [`docs/live-sid-proof.md`](../../docs/live-sid-proof.md). Follow it when a change moves timing or
+> the release path, not for a routine edit.
+
 ## How it works
 
 - `src/process.ts` — the utility-process entry, exported as `./process`. Reads `process.parentPort`:
@@ -93,6 +97,11 @@ or code, that a small 6502 driver plays as a register script, one step at a time
   reply as `midiLoaded = binding && worker`; a changed reply or name is missed with no compile
   error. Update `apps/desktop/src/processes.ts`, `smoke.ts` and `mode.ts` in the same change.
   Detail: [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md).
+- **Changed `LATE_AFTER_MS` (`src/timing/timing-meter.ts`)?** The runbook defines a late frame by
+  this line, so a moved line makes a passing proof mean something else, with no compile error. Change
+  the constant and the runbook's definition together, run `pnpm --filter @live-sid/playback test` (the
+  realtime spec reads the constant), and re-run the timing proof on the TeensyROM. Detail:
+  [`docs/live-sid-proof.md`](../../docs/live-sid-proof.md).
 
 ## Commands
 
@@ -111,3 +120,5 @@ pnpm --filter @live-sid/playback typecheck
 - [`libs/node-midi/AGENTS.md`](../../libs/node-midi/AGENTS.md) — the ports, the release thread and
   the releases the meter reads.
 - [`apps/core/AGENTS.md`](../core/AGENTS.md) — `TEST_STEPS` and the message contract.
+- [`docs/live-sid-proof.md`](../../docs/live-sid-proof.md) — the timing proof and the packaged check
+  that decide the late-frame line.
