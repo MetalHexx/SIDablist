@@ -5,6 +5,8 @@
   import ShellTopBar from '../shell/ShellTopBar.svelte';
   import ViewPlaceholder from '../shell/ViewPlaceholder.svelte';
   import SettingsDialog from '../settings/SettingsDialog.svelte';
+  import DeveloperPanel from '../developer/DeveloperPanel.svelte';
+  import { busyUiWhile } from '../developer/busy-ui-while.svelte.js';
   import { createCoreState } from './core-state.svelte.js';
 
   interface Props {
@@ -21,6 +23,10 @@
   const snapshot = $derived(coreState.snapshot);
   const layout = $derived(snapshot.layout);
   // Under a shell the window shows its own background until storage has answered.
+  // Busy UI is runtime-only: it is off at every start, and off whenever Developer mode is.
+  let busy = $state(false);
+  busyUiWhile(() => busy && snapshot.settings.developerMode);
+
   const ready = $derived(bridge === undefined || snapshot.loaded);
 </script>
 
@@ -51,6 +57,15 @@
         {#each VIEWS as view (view)}
           <ViewPlaceholder {view} active={layout.view === view} />
         {/each}
+      {/snippet}
+      {#snippet developer()}
+        <DeveloperPanel
+          timing={coreState.timing}
+          {busy}
+          testing={snapshot.test !== null}
+          onbusy={(on) => (busy = on)}
+          oninject={() => core.injectLateFrame()}
+        />
       {/snippet}
     </ShellPanels>
     <SettingsDialog

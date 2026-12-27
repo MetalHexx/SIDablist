@@ -3,6 +3,7 @@ import { mount } from 'svelte';
 import { createAppCore } from '@live-sid/core';
 import App from './app/App.svelte';
 import { bridge, receivePorts } from './app/bridge.js';
+import { installDevHook } from './app/dev-hook.js';
 import { syncChrome } from './app/chrome.js';
 import { installKeyboard } from './app/keyboard.js';
 import { suppressWebBehaviors } from './app/native-feel.js';
@@ -24,6 +25,7 @@ receivePorts(core);
 installKeyboard(core, bridge);
 suppressWebBehaviors();
 syncChrome(core, bridge);
+installDevHook(core, bridge);
 
 const target = document.getElementById('app');
 if (target === null) throw new Error('index.html has no #app element');

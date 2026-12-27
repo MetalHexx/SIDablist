@@ -23,3 +23,18 @@ export const MISSING_DEVICE_SEED = {
     },
   ],
 };
+
+/** One switched-on device on an output the fake system has. */
+export const TEENSY_SEED = {
+  devices: [
+    {
+      id: 'teensy',
+      output: 'TeensyROM MIDI',
+      name: 'TeensyROM MIDI',
+      type: null,
+      clock: 'pal',
+      chips: ['6581'],
+      on: true,
+    },
+  ],
+};

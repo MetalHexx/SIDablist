@@ -15,14 +15,15 @@ runs, so the operator and you see the same window. Start your own only when noth
 
 Every script is plain Node, run from the repo root, and prints a short summary.
 
-| You need                             | Do                                                                                          |
-| ------------------------------------ | ------------------------------------------------------------------------------------------- |
-| The app running                      | `node .claude/skills/dev-app/scripts/start.mjs` (reuses a running app, else starts one)     |
-| To know if it runs, and its ports    | `node .claude/skills/dev-app/scripts/status.mjs`                                            |
-| A screenshot                         | `node .claude/skills/dev-app/scripts/screenshot.mjs [--out <file>]` (prints the PNG path)   |
-| To drive or inspect the UI           | [`references/attach.md`](./references/attach.md) (Playwright or DevTools MCP on port 9222)  |
-| To attach to playback or storage     | [`references/processes.md`](./references/processes.md) (inspectors on 9230 and 9231)        |
-| Recent logs, by source or by pattern | `node .claude/skills/dev-app/scripts/logs.mjs [--source playback] [--grep re] [--lines 50]` |
+| You need                             | Do                                                                                                                    |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| The app running                      | `node .claude/skills/dev-app/scripts/start.mjs` (reuses a running app, else starts one)                               |
+| To know if it runs, and its ports    | `node .claude/skills/dev-app/scripts/status.mjs`                                                                      |
+| A screenshot                         | `node .claude/skills/dev-app/scripts/screenshot.mjs [--out <file>]` (prints the PNG path)                             |
+| Playback's timing numbers            | `node .claude/skills/dev-app/scripts/timing.mjs` (one line of JSON; [`references/timing.md`](./references/timing.md)) |
+| To drive or inspect the UI           | [`references/attach.md`](./references/attach.md) (Playwright or DevTools MCP on port 9222)                            |
+| To attach to playback or storage     | [`references/processes.md`](./references/processes.md) (inspectors on 9230 and 9231)                                  |
+| Recent logs, by source or by pattern | `node .claude/skills/dev-app/scripts/logs.mjs [--source playback] [--grep re] [--lines 50]`                           |
 
 Log sources are `main`, `ui` (the renderer's console), `playback`, `storage`, and the loop's own
 `vite`, `electron` and `tsc:<package>`.

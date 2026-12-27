@@ -14,6 +14,8 @@
     onresize: (panel: PanelId, size: number, final: boolean) => void;
     top: Snippet;
     main: Snippet;
+    /** The Developer panel's content. */
+    developer?: Snippet;
   }
 
   let {
@@ -26,10 +28,17 @@
     onresize,
     top,
     main,
+    developer,
   }: Props = $props();
 </script>
 
-{#snippet dock(panel: PanelId, edge: 'left' | 'bottom' | 'right', title: string, open: boolean)}
+{#snippet dock(
+  panel: PanelId,
+  edge: 'left' | 'bottom' | 'right',
+  title: string,
+  open: boolean,
+  content?: Snippet,
+)}
   <Panel
     {edge}
     {title}
@@ -39,7 +48,9 @@
     max={PANEL_LIMITS[panel].max}
     ontoggle={() => ontoggle(panel)}
     onresize={(size, final) => onresize(panel, size, final)}
-  />
+  >
+    {@render content?.()}
+  </Panel>
 {/snippet}
 
 <AppShell {top} {main}>
@@ -51,7 +62,7 @@
   {/snippet}
   {#snippet right()}
     {#if developerMode}
-      {@render dock('developer', 'right', 'Developer', developerOpen)}
+      {@render dock('developer', 'right', 'Developer', developerOpen, developer)}
     {/if}
   {/snippet}
 </AppShell>
