@@ -14,7 +14,7 @@ describe('createTimingMeter', () => {
 
   it('measures a steady run as no jitter, no late frames and no drift', () => {
     const meter = createTimingMeter();
-    for (let i = 0; i < 10; i++) expect(meter.record(1000 + i * 20, 1000 + i * 20 + 1)).toBe(false);
+    for (let i = 0; i < 10; i++) expect(meter.record(1000 + i * 20, 1000 + i * 20)).toBe(false);
     expect(meter.snapshot()).toEqual({
       jitterMs: 0,
       worstGapMs: 20,
@@ -35,19 +35,46 @@ describe('createTimingMeter', () => {
 
   it('counts a release later than the line past its timestamp, and only that', () => {
     const meter = createTimingMeter({ lateAfterMs: 5 });
-    expect(meter.record(100, 105)).toBe(false);
-    expect(meter.record(120, 125.5)).toBe(true);
-    expect(meter.record(140, 190)).toBe(true);
+    expect(meter.record(100, 100)).toBe(false);
+    expect(meter.record(120, 125)).toBe(false);
+    expect(meter.record(140, 145.5)).toBe(true);
+    expect(meter.record(160, 210)).toBe(true);
     expect(meter.snapshot().lateFrames).toBe(2);
   });
 
-  it('takes drift as the latest lateness minus the first', () => {
+  it('takes drift as the latest lateness above the lowest seen, and it settles back', () => {
     const meter = createTimingMeter();
-    meter.record(100, 102);
-    meter.record(120, 127);
+    meter.record(100, 100);
+    meter.record(120, 122);
     meter.record(140, 149);
-    expect(meter.snapshot().driftMs).toBe(7);
-    expect(meter.snapshot().released).toBe(3);
+    expect(meter.snapshot().driftMs).toBe(9);
+    meter.record(160, 163);
+    expect(meter.snapshot().driftMs).toBe(3);
+    meter.record(180, 180);
+    expect(meter.snapshot().driftMs).toBe(0);
+    expect(meter.snapshot().released).toBe(5);
+  });
+
+  it('does not measure the frames due before its first release: the deck’s start', () => {
+    const meter = createTimingMeter();
+    // A deck's first frames fall due before its first wake renders them, so they are released together, late.
+    expect(meter.record(25, 56)).toBe(false);
+    expect(meter.record(45, 56.5)).toBe(false);
+    expect(meter.snapshot()).toMatchObject({ lateFrames: 0, driftMs: 0, released: 2 });
+
+    for (let i = 0; i < 5; i++) expect(meter.record(65 + i * 20, 65.1 + i * 20)).toBe(false);
+    const snapshot = meter.snapshot();
+    expect(snapshot.lateFrames).toBe(0);
+    expect(snapshot.driftMs).toBeCloseTo(0, 6);
+    expect(snapshot.worstGapMs).toBeCloseTo(20, 6);
+    expect(snapshot.released).toBe(7);
+  });
+
+  it('measures a frame due at the very moment of the first release, and every one after', () => {
+    const meter = createTimingMeter({ lateAfterMs: 5 });
+    expect(meter.record(100, 100)).toBe(false);
+    expect(meter.record(120, 160)).toBe(true);
+    expect(meter.snapshot()).toMatchObject({ lateFrames: 1, driftMs: 40, worstGapMs: 60 });
   });
 
   it('starts afresh after reset', () => {

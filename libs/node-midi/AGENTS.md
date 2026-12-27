@@ -72,10 +72,10 @@ The public surface is `src/index.ts`.
   (`apps/playback`) read those releases and the sink's schedule-ahead rests on them, so a shifted
   meaning plays wrong with no compile error. Run this package's specs and the probe, then
   `pnpm --filter @live-sid/playback test`. Detail: [`apps/playback/AGENTS.md`](../../apps/playback/AGENTS.md).
-- **Changed the backend list (`MidiBackendChoice`, `loadNativeBinding`) or how a failed output is
+- **Changed the backends (`WorkerBackend` in `release/protocol.ts`, `loadNativeBinding`) or how a failed output is
   handled (`onFailure`, `listingFailed`)?** The packaged desktop build (`apps/desktop`, not yet
   landed) ships the native module and picks the backend, and a host treats a failed output as
-  missing: a changed list or failure path leaves an installed app with no output or a crash on a
+  missing: a changed backend or failure path leaves an installed app with no output or a crash on a
   machine without MIDI. When `apps/desktop` lands, its packaging check belongs here too.
 - **Moved or renamed `release/release.worker.ts` or `release/release-loop.ts`?** The default
   `workerUrl` in `midi-system.ts`, the two specs that start a thread and `scripts/probe.mjs` all

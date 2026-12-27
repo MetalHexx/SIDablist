@@ -3,7 +3,6 @@ export {
   createFakeMidiSystem,
   type FakeMidiSystem,
   type FakeOutput,
-  type MidiBackendChoice,
   type MidiSystem,
   type MidiSystemOptions,
 } from './midi-system.js';

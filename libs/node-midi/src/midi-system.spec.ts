@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EngineLog, TimeSource } from '@sidablist/core';
 import { milliseconds } from '@sidablist/core';
@@ -16,6 +17,7 @@ function recordingLog(): { log: EngineLog; errors: string[] } {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('listing outputs', () => {
@@ -158,15 +160,51 @@ describe('opening an output', () => {
   });
 });
 
-describe("the machine's own outputs", () => {
-  it('lists without opening anything and without throwing, whether or not the machine has MIDI', () => {
-    const system = createMidiSystem();
+describe('listing opens no output', () => {
+  it('asks the source for no backend, whether listing, watching or failing to list', () => {
+    vi.useFakeTimers();
+    let failing = false;
+    const backendFor = vi.fn(() => ({ kind: 'native' }) as const);
+    const system = createSystemOver({
+      list: () => {
+        if (failing) throw new Error('gone');
+        return ['A', 'B'];
+      },
+      backendFor,
+    });
 
-    const outputs = system.listOutputs();
+    system.listOutputs();
+    const stop = system.watchOutputs(() => undefined);
+    failing = true;
+    vi.advanceTimersByTime(3_000);
+    stop();
 
-    expect(Array.isArray(outputs)).toBe(true);
-    if (system.listingFailed) expect(outputs).toEqual([]);
+    // A backend is what a release thread opens an output from, and only `open` asks for one.
+    expect(backendFor).not.toHaveBeenCalled();
   });
+
+  it.skipIf(!loadNativeBinding().loaded)(
+    "lists the machine's outputs without opening one through the binding",
+    () => {
+      const { Output } = createRequire(import.meta.url)(
+        '@julusian/midi',
+      ) as typeof import('@julusian/midi');
+      const opened = [
+        vi.spyOn(Output.prototype, 'openPort'),
+        vi.spyOn(Output.prototype, 'openPortByName'),
+        vi.spyOn(Output.prototype, 'openVirtualPort'),
+      ];
+      const system = createMidiSystem();
+
+      const outputs = system.listOutputs();
+      const stop = system.watchOutputs(() => undefined);
+      stop();
+
+      expect(Array.isArray(outputs)).toBe(true);
+      if (system.listingFailed) expect(outputs).toEqual([]);
+      for (const spy of opened) expect(spy).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('the native binding', () => {

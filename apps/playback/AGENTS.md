@@ -24,8 +24,9 @@ or code, that a small 6502 driver plays as a register script, one step at a time
 - `src/runtime/` — `createNodeTime`, `createNodeWake` (a self-correcting `setTimeout` loop), `stall`
   (a busy spin) and the interval-timer type.
 - `src/testing/doubles.ts` — spec-only: fake time, a manual wake and timers, an in-memory
-  `MidiSystem` whose ports only record. node-midi's own fake backend runs a real release thread on
-  real time and belongs to end-to-end runs.
+  `MidiSystem` whose ports only record and honour `cancelPending` (a packet not yet released is
+  withdrawn, as the real port does). node-midi's own fake backend runs a real release thread on
+  real time and belongs to `src/host.realtime.spec.ts`.
 - `src/test-tune/` — `driver.ts` (the driver's bytes at `$1000`, with a commented listing),
   `script.ts` (the register script and its encoder to two-byte entries: `(register, value)`,
   `($FE, n)` wait, `($FF, 0)` restart) and `test-tune.ts` (`buildTestTune`, the step frames and
@@ -40,7 +41,10 @@ or code, that a small 6502 driver plays as a register script, one step at a time
 - Every device, typed or not, plays through the same ASID-over-MIDI path.
 - Specs run the tune through core's real `createC64Machine` and the host through the real `createDj`
   and the real ASID sink; do not fake either. Only the MIDI system, the time, the wake and the
-  timers are doubles.
+  timers are doubles, except in `host.realtime.spec.ts`, which uses none: the real release thread
+  over node-midi's fake output, the real clock, wake and timers. It is the only spec that sees the
+  port's clock conversion and the deck's start-up through the host, so it runs on real time with
+  bounds that leave room for a busy machine.
 - Relative imports carry `.js` extensions; specs sit beside the module as `*.spec.ts`.
 
 ## Hazards
@@ -59,8 +63,14 @@ or code, that a small 6502 driver plays as a register script, one step at a time
 - **The meter's figures differ from core's, on purpose.** Jitter and worst gap are core's
   `ClockStats` arithmetic over the gaps between releases. Late frames and drift are measured at the
   port's release: a late frame is a release later than `LATE_AFTER_MS` past its own timestamp, and
-  drift is the latest release's lateness minus the first's. Core counts late callbacks (gaps past a
-  threshold) and drift as measured minus nominal elapsed time. What reaches the chip is the release.
+  drift is the latest release's lateness above the lowest seen. Core counts late callbacks (gaps
+  past a threshold) and drift as measured minus nominal elapsed time. What reaches the chip is the
+  release.
+- **A deck's start is not measured.** A deck makes its first frame due the moment its clock starts
+  and renders it on its next wake, so the first release comes after the frames due before it. The
+  meter skips those (a frame due before the stream's first release could not have been on time),
+  counting them only in `released`. Drift never anchors on a first reading: any single startup
+  outlier would otherwise sit in it for the whole run.
 - **Inject late frame holds the deck's thread** for `LOOKAHEAD_MS + SCHEDULE_AHEAD_MS + 2` frames of
   the device clock, so at least one frame is rendered after its moment and released late.
 - **Device types are the only home of a make.** Nothing else in the app names TeensyROM.

@@ -71,7 +71,8 @@ export interface SentPacket {
 
 /**
  * Spec-only. A port that records what it is sent. A scheduled packet is "released" at its
- * timestamp, or at the moment it was sent if that has already passed, as a release thread would.
+ * timestamp, or at the moment it was sent if that has already passed, as a release thread would;
+ * `cancelPending` withdraws the ones not yet released, so they never count as sent.
  */
 export class DoublePort implements NodeMidiPort {
   readonly portId: string;
@@ -80,7 +81,7 @@ export class DoublePort implements NodeMidiPort {
   readonly dropped = 0;
   readonly sent: SentPacket[] = [];
   closed = false;
-  private releases: { timestampMs: number; releasedAtMs: number }[] = [];
+  private releases: { packet: SentPacket; timestampMs: number; releasedAtMs: number }[] = [];
 
   constructor(
     readonly name: string,
@@ -92,21 +93,32 @@ export class DoublePort implements NodeMidiPort {
 
   send(bytes: Uint8Array, timestampMs?: number): void {
     if (this.closed) return;
-    this.sent.push({ bytes: Array.from(bytes), timestampMs });
+    const packet: SentPacket = { bytes: Array.from(bytes), timestampMs };
+    this.sent.push(packet);
     if (timestampMs !== undefined) {
-      this.releases.push({ timestampMs, releasedAtMs: Math.max(timestampMs, this.time.now()) });
+      this.releases.push({
+        packet,
+        timestampMs,
+        releasedAtMs: Math.max(timestampMs, this.time.now()),
+      });
     }
   }
 
   cancelPending(): boolean {
-    return false;
+    const now = this.time.now();
+    const withdrawn = this.releases.filter((release) => release.releasedAtMs > now);
+    if (withdrawn.length === 0) return false;
+    this.releases = this.releases.filter((release) => release.releasedAtMs <= now);
+    for (const { packet } of withdrawn) this.sent.splice(this.sent.indexOf(packet), 1);
+    return true;
   }
 
   drainReleases(onRelease: (timestampMs: number, releasedAtMs: number) => void): number {
-    const drained = this.releases;
-    this.releases = [];
-    for (const release of drained) onRelease(release.timestampMs, release.releasedAtMs);
-    return drained.length;
+    const now = this.time.now();
+    const released = this.releases.filter((release) => release.releasedAtMs <= now);
+    this.releases = this.releases.filter((release) => release.releasedAtMs > now);
+    for (const release of released) onRelease(release.timestampMs, release.releasedAtMs);
+    return released.length;
   }
 
   close(): Promise<void> {

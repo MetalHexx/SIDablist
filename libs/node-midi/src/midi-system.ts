@@ -10,9 +10,6 @@ export interface FakeOutput {
   readonly inUse?: boolean;
 }
 
-export type MidiBackendChoice =
-  { readonly kind: 'native' } | { readonly kind: 'fake'; readonly outputs: readonly FakeOutput[] };
-
 export interface MidiSystem {
   /** The outputs the machine has now. Opens nothing, and never throws: a failing listing reads as none. */
   listOutputs(): readonly string[];

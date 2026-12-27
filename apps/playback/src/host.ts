@@ -90,6 +90,11 @@ export function createPlaybackHost(deps: PlaybackHostDeps): PlaybackHost {
       case 'inject-late-frame':
         runner.injectLateFrame();
         break;
+      default: {
+        // A new inbound kind in `apps/core` fails to compile here instead of being ignored.
+        const unhandled: never = message;
+        void unhandled;
+      }
     }
   };
 
