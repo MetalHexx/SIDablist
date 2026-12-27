@@ -77,6 +77,61 @@ export default tseslint.config(
     },
   },
   {
+    // The app sits beside the library, never inside it: a library does not know any app package.
+    // Libraries restrict no other import, so this is the only `no-restricted-imports` they carry.
+    files: ['libs/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [{ group: ['@live-sid/*'], message: 'the library never knows the app' }],
+        },
+      ],
+    },
+  },
+  {
+    // An app reaches a library only through the package's public exports.
+    files: ['apps/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@sidablist/*/src', '@sidablist/*/src/**'],
+              message: "reach a library through each package's public exports, not its source",
+            },
+            {
+              group: ['@sidablist/*/dist', '@sidablist/*/dist/**'],
+              message:
+                "reach a library through each package's public exports, not its build output",
+            },
+            {
+              group: ['**/libs/**'],
+              message: "reach a library through each package's public exports, not by path",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // The framework-free app packages touch no browser global: the shell or the UI passes in what
+    // they need. Repeat the names rather than rely on merging, as above.
+    files: ['apps/core/**/*.ts', 'apps/playback/**/*.ts', 'apps/storage/**/*.ts'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        { name: 'window', message: 'app core takes environment through an injected port' },
+        { name: 'document', message: 'app core takes environment through an injected port' },
+        { name: 'navigator', message: 'app core takes environment through an injected port' },
+        { name: 'localStorage', message: 'storage is a process behind a message link' },
+        { name: 'sessionStorage', message: 'storage is a process behind a message link' },
+        { name: 'indexedDB', message: 'storage is a process behind a message link' },
+      ],
+    },
+  },
+  {
     files: ['libs/core/src/vendor/**/*.ts'],
     rules: stylisticRulesOff,
   },

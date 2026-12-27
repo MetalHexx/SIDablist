@@ -1,5 +1,6 @@
 # CI. Two required checks gate every pull request:
-#   - verify: install, lint, typecheck, test, build, then publint and attw --pack per package.
+#   - verify: install, lint, typecheck, test, build, then publint and attw --pack per library
+#     (libs/* only: app packages are private and not published).
 #   - core-isolated: builds and tests libs/core from a copy outside the workspace, with npm and
 #     nothing else installed — the executable form of core's zero-runtime-dependency rule.
 #
@@ -50,13 +51,14 @@ jobs:
       - name: Test
         run: pnpm run test
 
+      # App packages (apps/*) are private and not published, so the publish checks cover libs/* only.
       - name: Lint package publish contents (publint)
-        run: pnpm -r exec publint run .
+        run: pnpm -r --filter "./libs/*" exec publint run .
 
       - name: Check published types (attw)
         # esm-only: these packages are ESM-only by design, so the CJS-facing checks
         # (node10, node16-from-CJS) that "strict" applies are not relevant here.
-        run: pnpm -r exec attw --pack . --profile esm-only
+        run: pnpm -r --filter "./libs/*" exec attw --pack . --profile esm-only
 
   core-isolated:
     name: core (isolated)

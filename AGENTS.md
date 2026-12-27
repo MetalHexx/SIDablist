@@ -2,7 +2,7 @@
 
 Framework-free TypeScript libraries for driving real SID hardware from a host: a timeline engine
 that runs a `.sid` tune's own 6502 code and streams the register writes it makes, plus the sinks
-that put those writes on a wire.
+that put those writes on a wire. `apps/` holds Live SID, the desktop app, beside the libraries.
 
 The premise, because it explains every boundary below: a SID tune is not audio, it is a small 6502
 program that writes to twenty-five registers fifty times a second. We run that program and watch
@@ -19,6 +19,7 @@ Filled in as libraries land — a module missing from this table is a module no 
 | `libs/analysis` | Turns a scanned tune's register stream into its persisted `TuneIndexRecord` — the detectors, plus the scan ladder that decides how deep to scan — and the frame arithmetic over a beat grid, the loop-editing math and BPM.                                                                 | [`libs/analysis/AGENTS.md`](./libs/analysis/AGENTS.md) |
 | `libs/tunes`    | The DJ's knowledge of a tune: identity, reference, `Playable`, named loop markers, sets and tune memory with the rules that edit them, the `TuneStore`/`TuneIndexer`/`LoopPositionsStore`/`SetStore`/`TuneMemoryStore` ports a host supplies, and the index-once-per-hash-and-subtune rule. | [`libs/tunes/AGENTS.md`](./libs/tunes/AGENTS.md)       |
 | `libs/dj`       | The DJ logic over a deck's playhead: decks, loops, cues, slip, the live looper, the hand, tune-shaping (the numbered settings: offsets, holds, mutes, pitch and locks) and rewind, speaking industry DJ terms and knowing no application.                                                   | [`libs/dj/AGENTS.md`](./libs/dj/AGENTS.md)             |
+| `apps/core`     | Live SID's framework-free core: the model, the key map, the layout and device rules, the device-type interface and the message contract between the UI and the playback and storage processes.                                                                                              | [`apps/core/AGENTS.md`](./apps/core/AGENTS.md)         |
 
 ## Invariants
 
@@ -42,6 +43,12 @@ that quietly assumes a browser cannot run under Node, under Electron, or in a te
 Sinks and analysis depend on `core`. `core` depends on none of them and does not know they exist.
 That is why they are separate packages rather than folders in one — a reverse import is a circular
 dependency the package manager rejects, not a convention someone has to remember.
+
+### The app sits beside the library, never inside it
+
+An app uses a library only through its package exports: never `src/`, never `dist/`, never a path
+into `libs/`. Nothing of the app goes into `libs/`, and libraries never import `@live-sid/*`. App
+packages are private and excluded from the publish checks. Lint enforces the imports.
 
 ### The hot path does not allocate
 
