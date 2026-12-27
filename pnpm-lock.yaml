@@ -35,6 +35,9 @@ importers:
       lint-staged:
         specifier: ^17.5.0
         version: 17.5.0
+      playwright:
+        specifier: ^1.66.0
+        version: 1.66.1
       postcss-html:
         specifier: ^2.0.1
         version: 2.0.1(postcss@8.5.35)

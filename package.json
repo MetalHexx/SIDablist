@@ -4,6 +4,7 @@
   "private": true,
   "packageManager": "pnpm@10.11.0",
   "scripts": {
+    "dev": "pnpm --filter @live-sid/desktop dev",
     "build": "pnpm -r run build",
     "test": "pnpm -r run test",
     "test:ui": "pnpm -r run test:ui",
@@ -24,6 +25,7 @@
     "eslint-plugin-svelte": "^3.24.1",
     "husky": "^9.1.7",
     "lint-staged": "^17.5.0",
+    "playwright": "^1.66.0",
     "postcss-html": "^2.0.1",
     "prettier": "^3.9.6",
     "prettier-plugin-svelte": "^4.2.0",

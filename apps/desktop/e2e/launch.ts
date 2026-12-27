@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright';
+import { findAppPage, isAppPage } from '../tooling/app-page.mjs';
 
 /** The `electron` package, required from Node, is the path to the Electron binary. */
 const executablePath: string = createRequire(import.meta.url)('electron');
@@ -92,8 +93,7 @@ export interface LaunchedApp {
 }
 
 async function firstAppPage(app: ElectronApplication): Promise<Page> {
-  const isApp = (page: Page): boolean => !page.url().startsWith('devtools://');
-  return app.windows().find(isApp) ?? app.waitForEvent('window', { predicate: isApp });
+  return findAppPage(app.windows()) ?? app.waitForEvent('window', { predicate: isAppPage });
 }
 
 async function closeQuietly(app: ElectronApplication): Promise<void> {

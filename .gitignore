@@ -6,3 +6,4 @@ coverage/
 .DS_Store
 storybook-static/
 storybook.lock
+.dev-app/

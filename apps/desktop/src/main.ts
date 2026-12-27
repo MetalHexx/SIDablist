@@ -102,15 +102,22 @@ async function run(): Promise<void> {
 
   const userData = app.getPath('userData');
   mkdirSync(userData, { recursive: true });
+  const storageEntry = entryOf('@live-sid/storage/process');
+  const playbackEntry = entryOf('@live-sid/playback/process');
+  // Only under the development loop (`pnpm dev`): a rebuilt process is forked again.
+  const reloadDir = (entry: string): string | undefined =>
+    mode.devServerUrl === null ? undefined : dirname(entry);
   const storage = startUtility({
     name: 'storage',
-    entry: entryOf('@live-sid/storage/process'),
+    entry: storageEntry,
+    reloadDir: reloadDir(storageEntry),
     env: utilityEnv(mode, process.env, { LIVE_SID_DB: join(userData, 'live-sid.db') }),
     execArgv: utilityExecArgv(mode, 'storage'),
   });
   const playback = startUtility({
     name: 'playback',
-    entry: entryOf('@live-sid/playback/process'),
+    entry: playbackEntry,
+    reloadDir: reloadDir(playbackEntry),
     env: utilityEnv(mode, process.env),
     execArgv: utilityExecArgv(mode, 'playback'),
   });

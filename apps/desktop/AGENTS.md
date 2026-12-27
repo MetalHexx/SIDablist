@@ -14,6 +14,8 @@ process talk directly.
   environment and `--inspect` flags a utility process starts with.
 - `src/processes.ts` — one utility process kept alive (re-forked at most once per 5 s), and the
   channels main hands out to it.
+- `src/dev-reload.ts` — development only, under `pnpm dev`: re-forks playback or storage when its build
+  output changes, through `Utility.restart`; the fork listeners hand the page a new channel.
 - `src/storage-client.ts` — main's own link to storage: the first load (2 s, then defaults) and the
   window-bounds saves. Reopened with `connect()` at startup and after every storage fork.
 - `src/window.ts`, `src/bounds.ts` — the window, and the pure placement and tolerance rules.
@@ -23,6 +25,12 @@ process talk directly.
 - `src/menu.ts`, `src/theme.ts`, `src/log.ts`, `src/smoke.ts`.
 - `src/preload.cts` — the page's `window.liveSid`, a `ShellBridge` from `@live-sid/core`. It builds
   to `dist/preload.cjs`.
+- `scripts/dev.mjs` — `pnpm dev`: `tsc --watch` for main and the processes, Vite for the UI, Electron
+  restarted when `dist/` changes; writes `.dev-app/state.json` and `dev.log` (see `.claude/skills/dev-app`).
+  Library packages (`libs/*`) are built by `pnpm build`, not watched; neither is `apps/core`'s output for
+  the processes' sake: a core edit reaches playback and storage after their next restart.
+- `tooling/` — `app-page.mjs` (finds the app's window among Playwright pages; used by `e2e/` and the
+  skill) and `log-filter.mjs`.
 - `e2e/` — Playwright driven by Vitest (`pnpm test:e2e`); `launch.ts` is the one way to start the app.
 
 ## Conventions
@@ -114,6 +122,7 @@ pnpm --filter @live-sid/desktop test
 pnpm --filter @live-sid/desktop typecheck
 pnpm --filter @live-sid/desktop test:e2e
 pnpm --filter @live-sid/desktop start
+pnpm dev
 ```
 
 `test:e2e` and `start` run the built app: build first. To run Electron from a launcher on a window

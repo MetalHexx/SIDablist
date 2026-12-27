@@ -87,6 +87,7 @@ and states that it has been modified — so nobody attributes our bugs upstream.
 
 ```
 pnpm install
+pnpm dev        # Live SID with HMR and restarts; start or reuse it via .claude/skills/dev-app
 pnpm build
 pnpm test
 pnpm lint

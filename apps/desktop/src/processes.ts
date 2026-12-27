@@ -4,6 +4,7 @@ import {
   type MessagePortMain,
   type UtilityProcess,
 } from 'electron';
+import { watchForReload } from './dev-reload.js';
 import { mainError, mainLog, relayOutput } from './log.js';
 import type { UtilityName } from './mode.js';
 
@@ -16,6 +17,8 @@ export interface UtilityOptions {
   readonly entry: string;
   readonly env: NodeJS.ProcessEnv;
   readonly execArgv: readonly string[];
+  /** Development only: a folder whose changes re-fork the process (its build output). */
+  readonly reloadDir?: string | undefined;
 }
 
 /** One utility process, kept alive. Main hands out channels to it and never carries their traffic. */
@@ -31,6 +34,11 @@ export interface Utility {
   onMessage(listener: (message: unknown) => void): () => void;
   /** Runs after each re-fork, so whoever held a channel to the old process can open a new one. */
   onFork(listener: () => void): () => void;
+  /**
+   * Shuts the current process down, forks a new one and runs the fork listeners, so a channel
+   * holder opens a new channel. A deliberate restart, not a crash: it waits for no interval.
+   */
+  restart(timeoutMs: number): Promise<void>;
   /** Asks the process to shut down, waits for it to exit, and kills it after `timeoutMs`. */
   stop(timeoutMs: number): Promise<void>;
 }
@@ -43,6 +51,9 @@ export function startUtility(options: UtilityOptions): Utility {
   let lastForkAt = 0;
   let reforkTimer: NodeJS.Timeout | null = null;
   let stopping = false;
+  let unwatch: (() => void) | null = null;
+  /** Processes shut down on purpose by `restart`: their exit is not a crash. */
+  const retired = new WeakSet<UtilityProcess>();
 
   function fork(): void {
     lastForkAt = Date.now();
@@ -53,6 +64,7 @@ export function startUtility(options: UtilityOptions): Utility {
       env: options.env,
     });
     child = proc;
+    proc.once('spawn', () => mainLog(`${name} started (pid ${proc.pid})`));
     relayOutput(proc.stdout, name, (line) => console.log(line));
     relayOutput(proc.stderr, name, (line) => console.error(line));
     proc.on('message', (message) => {
@@ -60,7 +72,7 @@ export function startUtility(options: UtilityOptions): Utility {
     });
     proc.on('exit', (code) => {
       if (child === proc) child = null;
-      if (stopping) return;
+      if (stopping || retired.has(proc)) return;
       mainError(`${name} exited unexpectedly (code ${code})`);
       scheduleRefork();
     });
@@ -74,13 +86,32 @@ export function startUtility(options: UtilityOptions): Utility {
       if (stopping) return;
       mainLog(`restarting ${name}`);
       fork();
-      for (const listener of [...forkListeners]) listener();
+      notifyFork();
     }, wait);
+  }
+
+  function notifyFork(): void {
+    for (const listener of [...forkListeners]) listener();
+  }
+
+  function shutDown(proc: UtilityProcess, timeoutMs: number): Promise<void> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        mainError(`${name} did not exit in ${timeoutMs} ms: killing it`);
+        proc.kill();
+        resolve();
+      }, timeoutMs);
+      proc.once('exit', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      proc.postMessage({ kind: 'shutdown' });
+    });
   }
 
   fork();
 
-  return {
+  const utility: Utility = {
     name,
     openChannel() {
       if (child === null) return null;
@@ -99,23 +130,31 @@ export function startUtility(options: UtilityOptions): Utility {
       forkListeners.add(listener);
       return () => forkListeners.delete(listener);
     },
+    async restart(timeoutMs) {
+      if (stopping) return;
+      if (reforkTimer !== null) {
+        clearTimeout(reforkTimer);
+        reforkTimer = null;
+      }
+      const old = child;
+      if (old !== null) {
+        retired.add(old);
+        await shutDown(old, timeoutMs);
+      }
+      if (stopping) return;
+      mainLog(`restarting ${name}`);
+      fork();
+      notifyFork();
+    },
     stop(timeoutMs) {
       stopping = true;
+      unwatch?.();
       if (reforkTimer !== null) clearTimeout(reforkTimer);
       const proc = child;
-      if (proc === null) return Promise.resolve();
-      return new Promise((resolve) => {
-        const timer = setTimeout(() => {
-          mainError(`${name} did not exit in ${timeoutMs} ms: killing it`);
-          proc.kill();
-          resolve();
-        }, timeoutMs);
-        proc.once('exit', () => {
-          clearTimeout(timer);
-          resolve();
-        });
-        proc.postMessage({ kind: 'shutdown' });
-      });
+      return proc === null ? Promise.resolve() : shutDown(proc, timeoutMs);
     },
   };
+
+  if (options.reloadDir !== undefined) unwatch = watchForReload(utility, options.reloadDir);
+  return utility;
 }
