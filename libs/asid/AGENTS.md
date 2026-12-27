@@ -80,6 +80,11 @@ DOM type.
   `libs/dj` rewinds a deck on those counts and runs one spec against this sink, so a deck can redo
   or lose frames on the wire with no compile error. Run `pnpm --filter @sidablist/dj test`, which
   includes `src/proof/asid-sink.spec.ts`. Detail: [`libs/dj/AGENTS.md`](../dj/AGENTS.md).
+- **Changed the `MidiOutputPort` contract (`sink/midi-output-port.ts`): `send`'s rule that bytes are
+  valid only during the call, `cancelPending`'s return, or `supportsCancel`?** `libs/node-midi`'s
+  port implements it for Node, behind a release thread, so a changed meaning compiles there and
+  plays wrong. Update its port and run `pnpm --filter @sidablist/node-midi test`. Detail:
+  [`libs/node-midi/AGENTS.md`](../node-midi/AGENTS.md).
 
 ## Commands
 

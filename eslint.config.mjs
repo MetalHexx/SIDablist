@@ -27,7 +27,12 @@ export default tseslint.config(
     },
   },
   {
-    files: ['libs/core/**/*.ts', 'libs/analysis/**/*.ts', 'libs/tunes/**/*.ts'],
+    files: [
+      'libs/core/**/*.ts',
+      'libs/analysis/**/*.ts',
+      'libs/tunes/**/*.ts',
+      'libs/node-midi/**/*.ts',
+    ],
     rules: {
       'no-restricted-globals': [
         'error',

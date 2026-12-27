@@ -646,6 +646,12 @@ rate` specs in `player/create-sid-player.spec.ts` catch it.
   lands its commands through these, and a change that moves them leaves a deck whose rewound frames
   differ from straight play, with no compile error. Run `pnpm --filter @sidablist/dj test`, whose
   rewind-exactness spec catches it. Detail: [`libs/dj/AGENTS.md`](../dj/AGENTS.md).
+- **Changed `TimeSource` or `EngineLog` (`ports/time.ts`, `ports/log.ts`)?** `libs/node-midi`'s port
+  options take both: `NodeMidiPortOptions.time` is the timeline every `send` timestamp is on, and a
+  full lane or a failing listing is reported to the log. A changed meaning of `now()` shifts every
+  release by a constant its own readings cannot show. Update its options and run
+  `pnpm --filter @sidablist/node-midi test`, whose integration spec checks releases against the
+  caller's `time.now()`. Detail: [`libs/node-midi/AGENTS.md`](../node-midi/AGENTS.md).
 
 ## Commands
 
