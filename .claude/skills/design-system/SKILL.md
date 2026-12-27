@@ -51,7 +51,8 @@ The package's `AGENTS.md` says what it owns and what bites; this says how to bui
 ## Checks
 
 ```
-pnpm --filter @live-sid/storybook test       # every story, in Chromium, with axe
+pnpm --filter @live-sid/storybook test       # every story, in Chromium, with axe in Dark
+pnpm --filter @live-sid/design-system test   # theme contrast, every theme
 pnpm --filter @live-sid/design-system typecheck
 pnpm lint
 ```
