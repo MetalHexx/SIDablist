@@ -23,7 +23,7 @@ file and its schema; it owns no opinion about what a valid record is.
 
 ## Hazards
 
-- **Shutdown order is main's job.** Storage handles each save as it arrives and keeps no queue, and
+- **Shutdown order is main's job** (`apps/desktop`'s quit sequence). Storage handles each save as it arrives and keeps no queue, and
   messages on different links have no order between them. Main must send `shutdown` only after its
   own window save and the renderer's flush were both answered `saved`; sending it earlier loses
   saves silently.
@@ -40,9 +40,10 @@ file and its schema; it owns no opinion about what a valid record is.
   raw snapshot through `normalizeSnapshot` and writes `StoredPatch`; a shape storage no longer
   round-trips loads as defaults in core with no compile error. Add a migration, keep old rows
   readable, and run core's tests and storage's. Detail: [`apps/core/AGENTS.md`](../core/AGENTS.md).
-- **Changed the process's environment inputs or its `connect`/`shutdown` messages?** The Electron
-  shell forks this process and speaks those messages; a mismatch leaves the app with no storage.
-  Update the shell's side in the same change.
+- **Changed the process's environment inputs or its `connect`/`shutdown` messages?** `apps/desktop`
+  forks this process and speaks those messages, and holds the shutdown order described above; a
+  mismatch leaves the app with no storage. Update `apps/desktop/src/processes.ts` and `main.ts` in
+  the same change. Detail: [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md).
 
 ## Commands
 

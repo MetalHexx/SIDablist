@@ -52,13 +52,21 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
   record (`Settings`, `Device`, `Layout`, `WindowState`, `StoredSnapshot`)?** `apps/storage`'s
   handler reads and writes those shapes, and what it already wrote to disk is read back through
   `normalizeSnapshot`, so a renamed field loads as its default with no compile error. Update the
-  handler, keep `normalizeSnapshot` tolerant of the old shape, and run core's tests and storage's. Detail: [`apps/storage/AGENTS.md`](../storage/AGENTS.md).
+  handler, keep `normalizeSnapshot` tolerant of the old shape, and run core's tests and storage's.
+  `apps/desktop` reads the first snapshot through `normalizeSnapshot` and saves `window` through
+  `StoredPatch`, so update its `storage-client.ts` and `window.ts` too. Detail:
+  [`apps/storage/AGENTS.md`](../storage/AGENTS.md).
 
 - **Changed a playback message (`PlaybackInbound`, `PlaybackOutbound`, `DeviceStateEntry`,
   `TimingSnapshot`) or `DeviceType`?** `apps/playback`'s host speaks those shapes to every linked
   UI and builds its device types from `DeviceType`, so a renamed field compiles in the host and
   then plays wrong or goes unseen by the UI. Update the host and run
   `pnpm --filter @live-sid/playback test`. Detail: [`apps/playback/AGENTS.md`](../playback/AGENTS.md).
+
+- **Changed `ShellBridge`?** `apps/desktop/src/preload.cts` implements it and the UI calls it through
+  `window.liveSid`; a renamed member compiles in the preload and breaks the page, or the reverse
+  when the UI is written against a stale type. Update the preload and rebuild core before
+  `apps/desktop`. Detail: [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md).
 
 ## Commands
 

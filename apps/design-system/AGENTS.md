@@ -92,8 +92,9 @@ SvelteKit documentation. Here's how to use the available tools effectively:
   mix fails `parseTheme` when the module loads, so the whole kit fails to import rather than render
   a wrong color.
 - Electron needs hex, which is why `window` takes plain palette names. The package root re-exports
-  `.svelte` files, so compiled Electron main reads `./theming`, `./themes/*.json`,
-  `./tokens/*.json` and never `.`.
+  `.svelte` files and `./theming` is TypeScript source that needs the DOM, so compiled Electron main
+  (`apps/desktop`) reads only `./themes/*.json` and `./tokens/*.json` (`palette.json` and
+  `sizes.json`) and does its own tiny lookup. It never imports `.` or `./theming`.
 
 ## When a change here ripples
 
@@ -112,6 +113,12 @@ SvelteKit documentation. Here's how to use the available tools effectively:
   render unstyled or vanish. Run `pnpm --filter @live-sid/storybook test`.
 - **Changed a theme color?** Story tests run axe in the Dark theme and in Light stories; a contrast
   failure fails CI. Check the pairs in both themes.
+
+- **Changed a theme's `window` block, added a theme file, or changed `topBarHeightPx` in
+  `sizes.json`?** `apps/desktop/src/theme.ts` imports each theme's JSON by name and reads
+  `topBarHeightPx` for the window's first height, so a new theme falls back to Dark's window colors
+  until it is listed there, and a new height must still equal `--size-titlebar`. Detail:
+  [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md).
 
 ## Commands
 

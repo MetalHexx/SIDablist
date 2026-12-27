@@ -91,7 +91,8 @@ or code, that a small 6502 driver plays as a register script, one step at a time
 - **Changed the `./process` entry, its messages (`connect`, `smoke`, `shutdown`) or the env names
   `LIVE_SID_MODE` and `LIVE_SID_FAKE_MIDI`?** `apps/desktop` forks this process and reads the smoke
   reply as `midiLoaded = binding && worker`; a changed reply or name is missed with no compile
-  error. The edge is written when `apps/desktop` lands.
+  error. Update `apps/desktop/src/processes.ts`, `smoke.ts` and `mode.ts` in the same change.
+  Detail: [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md).
 
 ## Commands
 
