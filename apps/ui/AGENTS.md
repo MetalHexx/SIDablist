@@ -13,8 +13,10 @@ holds no model of its own: core is the authority, and persistence is a process b
   delivers as `{ liveSidPort }` window messages.
 - `src/app/core-state.svelte.ts` is the runes adapter. `snapshot` is `$state.raw`; `activity` and
   `timing` are separate, so the high-rate streams never re-render the app.
-- `src/shell/` and `src/settings/` are presentational compositions: props and callbacks, never core.
-  Each has stories, run by `apps/storybook`.
+- `src/shell/`, `src/settings/` and `src/developer/` are presentational compositions: props and callbacks,
+  never core. Each has stories, run by `apps/storybook`.
+- `src/app/dev-hook.ts` puts `globalThis.__liveSidDev` (`snapshot()`, `timing()`) on the page, only when
+  the shell reports `production === false`; `.claude/skills/dev-app/scripts/timing.mjs` reads it.
 
 ## Conventions
 
@@ -52,6 +54,8 @@ holds no model of its own: core is the authority, and persistence is a process b
   [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md).
 - **Changed what `dist/` holds or its base?** Main serves `dist/index.html` over `app://`; the build
   is relative (`base: './'`) and its CSS is extracted to files.
+- **Renamed `__liveSidDev` or its `timing()`?** `.claude/skills/dev-app/scripts/timing.mjs` reads them
+  from the running page and breaks with no compile error.
 - **Changed the top bar's height, or the theme's `window` colors?** Main reads the same data for the
   first paint; `chrome.ts` must keep sending the same values. Detail:
   [`apps/design-system/AGENTS.md`](../design-system/AGENTS.md).

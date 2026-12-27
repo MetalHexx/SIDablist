@@ -73,7 +73,9 @@
   </FormRow>
   <FormRow label="Output" for={`${uid}-output`}>
     {#snippet control()}
-      <Readout value={device.output} label="Output" />
+      <div id={`${uid}-output`} class="anchor">
+        <Readout value={device.output} label="Output" />
+      </div>
     {/snippet}
   </FormRow>
   <FormRow label="Type" for={`${uid}-type`}>
@@ -88,33 +90,43 @@
   </FormRow>
   <FormRow label="Clock" for={`${uid}-clock`}>
     {#snippet control()}
-      <SegmentedControl
-        label="Clock"
-        options={CLOCK_OPTIONS}
-        value={device.clock}
-        onchange={setClock}
-      />
+      <div id={`${uid}-clock`} class="anchor">
+        <SegmentedControl
+          label="Clock"
+          options={CLOCK_OPTIONS}
+          value={device.clock}
+          onchange={setClock}
+        />
+      </div>
     {/snippet}
   </FormRow>
   <FormRow label="Chips" for={`${uid}-chips`}>
     {#snippet control()}
-      <ChipList chips={device.chips} onchange={setChips} />
+      <div id={`${uid}-chips`} class="anchor">
+        <ChipList chips={device.chips} onchange={setChips} />
+      </div>
     {/snippet}
   </FormRow>
   <FormRow label="Test" for={`${uid}-test`}>
     {#snippet control()}
-      <Button variant="secondary" disabled={testDisabled} onclick={() => ontest(!testing)}>
-        {testing ? 'Stop' : 'Test'}
-      </Button>
-      {#if testing}
-        <StepIndicator steps={TEST_STEPS} current={test?.step ?? null} />
-      {/if}
+      <div id={`${uid}-test`} class="anchor">
+        <Button variant="secondary" disabled={testDisabled} onclick={() => ontest(!testing)}>
+          {testing ? 'Stop' : 'Test'}
+        </Button>
+        {#if testing}
+          <StepIndicator steps={TEST_STEPS} current={test?.step ?? null} />
+        {/if}
+      </div>
     {/snippet}
   </FormRow>
 </div>
 
 <style>
   @layer components {
+    .anchor {
+      display: contents;
+    }
+
     .details {
       display: flex;
       flex-direction: column;

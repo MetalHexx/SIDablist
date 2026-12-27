@@ -46,10 +46,10 @@ describe('devices settings', () => {
   it('lists every output the system reports and the missing device', async () => {
     const { page } = launched;
     const items = page.getByRole('list', { name: 'Devices' }).getByRole('listitem');
-    await expect(items.count()).resolves.toBe(4);
     for (const output of ['TeensyROM MIDI', '2- TeensyROM MIDI', 'loopMIDI Port', 'USBSID-Pico']) {
       await row(page, output).waitFor();
     }
+    expect(await items.count()).toBe(4);
     expect(await outputSwitch(page, 'TeensyROM MIDI').getAttribute('aria-checked')).toBe('false');
     expect(await outputSwitch(page, 'USBSID-Pico').getAttribute('aria-checked')).toBe('true');
   });

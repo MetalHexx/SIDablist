@@ -3,7 +3,7 @@
   import { expect, fn, userEvent } from 'storybook/test';
   import DeveloperPanel from './DeveloperPanel.svelte';
 
-  const TIMING = { jitterMs: 0.42, worstGapMs: 3.5, lateFrames: 0, driftMs: -0.12, released: 480 };
+  const TIMING = { jitterMs: 0.42, worstGapMs: 3.5, lateFrames: 0, driftMs: 0.12, released: 480 };
 
   const { Story } = defineMeta({
     title: 'Developer/DeveloperPanel',
@@ -28,7 +28,7 @@
     await expect(canvas.getByRole('status', { name: 'Jitter' })).toHaveTextContent('0.42ms');
     await expect(canvas.getByRole('status', { name: 'Worst gap' })).toHaveTextContent('3.50ms');
     await expect(canvas.getByRole('status', { name: 'Late frames' })).toHaveTextContent('0');
-    await expect(canvas.getByRole('status', { name: 'Drift' })).toHaveTextContent('-0.12ms');
+    await expect(canvas.getByRole('status', { name: 'Drift' })).toHaveTextContent('0.12ms');
     await expect(canvas.queryByText('Warning')).toBeNull();
     await userEvent.click(canvas.getByRole('button', { name: 'Inject late frame' }));
     await expect(args.oninject).toHaveBeenCalledTimes(1);

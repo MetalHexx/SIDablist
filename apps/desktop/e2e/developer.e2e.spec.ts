@@ -27,22 +27,33 @@ async function developAndTest(page: Page): Promise<void> {
   await developerPanel(page).waitFor();
 }
 
-/** Counts the output light's flashes from now on: each activity burst alternates `data-flash`. */
-const countFlashes = (page: Page): Promise<void> =>
+/** Records the renderer's long tasks from now on, the longest of them in `longest`. */
+const watchLongTasks = (page: Page): Promise<void> =>
   page.evaluate(() => {
-    const seen = globalThis as { flashes?: number };
-    seen.flashes = 0;
-    new MutationObserver((records) => {
-      seen.flashes = (seen.flashes ?? 0) + records.length;
-    }).observe(document.body, {
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['data-flash'],
-    });
+    const seen = globalThis as { longest?: number };
+    seen.longest = 0;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries())
+        seen.longest = Math.max(seen.longest ?? 0, entry.duration);
+    }).observe({ entryTypes: ['longtask'] });
   });
 
-const flashes = (page: Page): Promise<number> =>
-  page.evaluate(() => (globalThis as { flashes?: number }).flashes ?? 0);
+const longestTask = (page: Page): Promise<number> =>
+  page.evaluate(() => (globalThis as { longest?: number }).longest ?? 0);
+
+const resetLongTasks = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    (globalThis as { longest?: number }).longest = 0;
+  });
+
+/** How many packets playback has released since the test started. */
+const released = (page: Page): Promise<number> =>
+  page.evaluate(
+    () =>
+      (
+        globalThis as { __liveSidDev?: { timing(): { released: number } | null } }
+      ).__liveSidDev?.timing()?.released ?? 0,
+  );
 
 describe('developer panel', () => {
   let launched: LaunchedApp;
@@ -85,20 +96,24 @@ describe('developer panel', () => {
     expect(await page.locator('[data-warning]').count()).toBe(0);
   });
 
-  it('keeps activity flowing while Busy UI holds the renderer', async () => {
+  it('holds the renderer while Busy UI is on, and frames keep flowing', async () => {
     const { page } = launched;
     await expect
       .poll(() => readout(page, 'Jitter').textContent(), { timeout: 15_000 })
       .not.toContain('—');
-    await countFlashes(page);
+    await watchLongTasks(page);
+    const releasedBefore = await released(page);
 
     await page.getByRole('switch', { name: 'Busy UI' }).click();
-    await page.waitForTimeout(3000);
-    expect(await flashes(page)).toBeGreaterThan(0);
-    expect(
-      await developerPanel(page).getByRole('button', { name: 'Inject late frame' }).isEnabled(),
-    ).toBe(true);
+    await expect.poll(() => longestTask(page), { timeout: 5000 }).toBeGreaterThanOrEqual(200);
+    await page.waitForTimeout(2000);
+    expect(await released(page)).toBeGreaterThan(releasedBefore);
+    expect(await readout(page, 'Late frames').textContent()).toBe('0');
 
     await page.getByRole('switch', { name: 'Busy UI' }).click();
+    await page.waitForTimeout(1000);
+    await resetLongTasks(page);
+    await page.waitForTimeout(2000);
+    expect(await longestTask(page)).toBe(0);
   });
 });

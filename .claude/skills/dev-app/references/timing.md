@@ -6,16 +6,16 @@ It prints `null` until a test has played: start one from Settings, Devices, Test
 must be on to see the Developer panel).
 
 ```json
-{ "jitterMs": 0.42, "worstGapMs": 3.5, "lateFrames": 0, "driftMs": -0.12, "released": 480 }
+{ "jitterMs": 0.42, "worstGapMs": 3.5, "lateFrames": 0, "driftMs": 0.12, "released": 480 }
 ```
 
-| Field        | Meaning                                                     |
-| ------------ | ----------------------------------------------------------- |
-| `jitterMs`   | The standard deviation of the gaps between releases.        |
-| `worstGapMs` | The longest gap between releases.                           |
-| `lateFrames` | Releases more than 5 ms past their moment.                  |
-| `driftMs`    | The latest lateness minus the first.                        |
-| `released`   | How many packets have been released since the test started. |
+| Field        | Meaning                                                                     |
+| ------------ | --------------------------------------------------------------------------- |
+| `jitterMs`   | The standard deviation of the gaps between releases.                        |
+| `worstGapMs` | The longest gap between releases.                                           |
+| `lateFrames` | Releases more than 5 ms past their moment.                                  |
+| `driftMs`    | The latest release's lateness minus the lowest seen since the test started. |
+| `released`   | How many packets have been released since the test started.                 |
 
 `__liveSidDev.snapshot()` returns core's snapshot the same way.
 

@@ -22,11 +22,11 @@
 
   const snapshot = $derived(coreState.snapshot);
   const layout = $derived(snapshot.layout);
-  // Under a shell the window shows its own background until storage has answered.
   // Busy UI is runtime-only: it is off at every start, and off whenever Developer mode is.
   let busy = $state(false);
   busyUiWhile(() => busy && snapshot.settings.developerMode);
 
+  // Under a shell the window shows its own background until storage has answered.
   const ready = $derived(bridge === undefined || snapshot.loaded);
 </script>
 

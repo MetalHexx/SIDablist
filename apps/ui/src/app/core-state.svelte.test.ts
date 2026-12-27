@@ -19,12 +19,14 @@ function newCore(): AppCore {
 }
 
 /** Counts how many listeners the adapter holds on core, through core's own subscribe methods. */
-function counting(core: AppCore): { core: AppCore; held: () => number } {
+function counting(core: AppCore): { core: AppCore; held: () => number; attached: () => number } {
   let held = 0;
+  let attached = 0;
   const hold =
     <A extends unknown[]>(attach: (...args: A) => () => void) =>
     (...args: A) => {
       held++;
+      attached++;
       const release = attach(...args);
       return () => {
         held--;
@@ -39,6 +41,7 @@ function counting(core: AppCore): { core: AppCore; held: () => number } {
       onTiming: hold(core.onTiming),
     },
     held: () => held,
+    attached: () => attached,
   };
 }
 
@@ -102,6 +105,21 @@ describe('createCoreState', () => {
       core.closeSettings();
       core.openSettings();
       expect(core.getSnapshot().selectedDevice).toBe('d1');
+    });
+    cleanup();
+  });
+
+  it('subscribes once however often the snapshot changes', () => {
+    const { core, held, attached } = counting(newCore());
+    const cleanup = $effect.root(() => {
+      createCoreState(core);
+      flushSync();
+      core.showSettingsPage('devices');
+      flushSync();
+      core.setView('dj');
+      flushSync();
+      expect(attached()).toBe(3);
+      expect(held()).toBe(3);
     });
     cleanup();
   });

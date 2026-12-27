@@ -19,9 +19,10 @@ export function createCoreState(core: AppCore): CoreState {
 
   /** Takes the new snapshot. Settings opened with nothing selected select the first switched-on device. */
   function take() {
-    snapshot = core.getSnapshot();
-    if (!snapshot.settingsOpen || snapshot.selectedDevice !== null) return;
-    const first = snapshot.entries.find((entry) => entry.device?.on === true)?.device;
+    const next = core.getSnapshot();
+    snapshot = next;
+    if (!next.settingsOpen || next.selectedDevice !== null) return;
+    const first = next.entries.find((entry) => entry.device?.on === true)?.device;
     if (first !== undefined && first !== null) core.selectDevice(first.id);
   }
 
