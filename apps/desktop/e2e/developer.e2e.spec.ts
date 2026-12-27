@@ -17,7 +17,7 @@ async function developAndTest(page: Page): Promise<void> {
   await page.keyboard.press(`${MOD}+Comma`);
   const sections = page.getByRole('navigation', { name: 'Settings sections' });
   await sections.getByText('Developer').click();
-  await page.getByRole('switch', { name: 'Developer mode' }).click();
+  await page.getByRole('switch', { name: 'Dev Mode' }).click();
   await sections.getByText('Devices').click();
   const test = page.getByRole('button', { name: 'Test', exact: true });
   await expect.poll(() => test.isDisabled()).toBe(false);

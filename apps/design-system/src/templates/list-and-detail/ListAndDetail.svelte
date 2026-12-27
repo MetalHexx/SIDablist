@@ -35,7 +35,11 @@
 
     .layout {
       display: grid;
-      grid-template-columns: minmax(var(--size-list-min), var(--size-list-max)) minmax(0, 1fr);
+
+      /* The list gives up width first, so the detail keeps its own while there is room for both. */
+      grid-template-columns:
+        minmax(var(--size-list-min), var(--size-list-max))
+        minmax(min(var(--size-detail-min), 100% - var(--size-list-min)), 1fr);
       block-size: 100%;
     }
 
@@ -53,7 +57,9 @@
     @container (width < 480px) {
       .layout {
         grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: auto minmax(0, 1fr);
+
+        /* A long list scrolls in its share; left at its own height it would leave the detail none. */
+        grid-template-rows: fit-content(40%) minmax(0, 1fr);
       }
 
       .list {

@@ -30,13 +30,16 @@ export interface Theme {
 }
 
 const PALETTE: Readonly<Record<string, string>> = paletteData;
-const HEX = /^#[0-9a-f]{6}$/i;
+/** Six digits, or eight where the last two are the alpha. */
+const HEX = /^#(?:[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
 export const SEMANTIC_COLOR_TOKENS: readonly string[] = [
   'background',
   'foreground',
   'card',
   'card-foreground',
+  'view',
+  'view-muted-foreground',
   'popover',
   'popover-foreground',
   'primary',
@@ -218,6 +221,7 @@ export function themeCss(theme: Theme): string {
     :root {
       --border: var(--input);
       --muted-foreground: var(--foreground);
+      --view-muted-foreground: var(--foreground);
     }
   }
 }

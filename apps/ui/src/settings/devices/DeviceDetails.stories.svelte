@@ -42,7 +42,7 @@
     await expect(args.onupdate).toHaveBeenLastCalledWith({ type: 'teensyrom' });
     await userEvent.click(canvas.getByRole('radio', { name: 'NTSC' }));
     await expect(args.onupdate).toHaveBeenLastCalledWith({ clock: 'ntsc' });
-    await userEvent.click(canvas.getByRole('button', { name: 'Add chip' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Add SID' }));
     await expect(args.onupdate).toHaveBeenLastCalledWith({ chips: ['6581', '6581'] });
 
     const test = canvas.getByRole('button', { name: 'Test' });

@@ -5,7 +5,11 @@ describe('windowColorsFor', () => {
   it('resolves each theme the design system ships to hex colors', () => {
     for (const id of ['dark', 'light']) {
       const colors = windowColorsFor(id);
-      for (const color of Object.values(colors)) expect(color).toMatch(/^#[0-9a-f]{6}$/i);
+      const hex = /^#[0-9a-f]{6}$/i;
+      expect(colors.background).toMatch(hex);
+      expect(colors.symbol).toMatch(hex);
+      // The window buttons sit on the top bar, so their own background is see-through.
+      expect(colors.overlay).toBe('#00000000');
     }
   });
 

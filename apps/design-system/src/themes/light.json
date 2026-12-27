@@ -7,6 +7,8 @@
     "foreground": "zinc-950",
     "card": "zinc-50",
     "card-foreground": "zinc-950",
+    "view": "zinc-300",
+    "view-muted-foreground": "zinc-600",
     "popover": "white",
     "popover-foreground": "zinc-950",
     "primary": "zinc-900",
@@ -132,7 +134,7 @@
   },
   "window": {
     "background": "zinc-50",
-    "overlay": "zinc-50",
+    "overlay": "clear",
     "symbol": "zinc-600"
   }
 }

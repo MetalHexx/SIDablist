@@ -20,7 +20,6 @@
       data-state={stateOf(index)}
       aria-current={index === current ? 'step' : undefined}
     >
-      <span class="marker">{index + 1}</span>
       {step}
     </li>
   {/each}
@@ -28,46 +27,37 @@
 
 <style>
   @layer components {
+    /* Equal columns on one line, each with its progress bar above the label. */
     .steps {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--space-5);
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: minmax(0, 1fr);
+      gap: var(--space-2);
+      inline-size: 100%;
+      max-inline-size: var(--size-field-max);
       list-style: none;
     }
 
+    /* The bar is a border, so forced-colors mode still draws it. */
     .step {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--space-2);
+      min-inline-size: 0;
+      overflow: hidden;
+      padding-block-start: var(--space-2);
+      border-block-start: var(--size-step-bar) solid var(--input);
       color: var(--muted-foreground);
-      font-size: var(--text-body);
+      font-size: var(--text-caption);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .step[data-state='done'] {
+      border-color: var(--muted-foreground);
     }
 
     .step[data-state='current'] {
+      border-color: var(--foreground);
       color: var(--foreground);
       font-weight: var(--weight-strong);
-    }
-
-    .marker {
-      display: inline-grid;
-      place-items: center;
-      inline-size: var(--size-badge);
-      block-size: var(--size-badge);
-      border: var(--size-line) solid var(--input);
-      border-radius: 50%;
-      font-size: var(--text-caption);
-      font-variant-numeric: tabular-nums;
-    }
-
-    .step[data-state='done'] .marker {
-      background: var(--secondary);
-      color: var(--secondary-foreground);
-    }
-
-    .step[data-state='current'] .marker {
-      border-color: var(--primary);
-      background: var(--primary);
-      color: var(--primary-foreground);
     }
   }
 </style>

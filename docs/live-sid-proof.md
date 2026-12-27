@@ -34,7 +34,7 @@ pnpm build
 ## Procedure 1: the timing proof
 
 1. Start Live SID with `pnpm dev`, or launch the packaged build (procedure 2).
-2. Open Settings, go to Developer, and turn Developer mode on. The Developer panel appears.
+2. Open Settings, go to Developer, and turn Dev Mode on. The Developer panel appears.
 3. Switch on the TeensyROM's output in the device list. It should show Available. In-use means
    another program holds the output; missing means it is not connected.
 4. In the device's details, set the clock and the chip to the machine's: PAL or NTSC, and 6581 or 8580.

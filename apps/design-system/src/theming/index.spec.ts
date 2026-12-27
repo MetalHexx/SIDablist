@@ -16,6 +16,8 @@ import dark from '../themes/dark.json' with { type: 'json' };
 import palette from '../tokens/palette.json' with { type: 'json' };
 
 const HEX = /^#[0-9a-f]{6}$/i;
+/** The overlay is see-through, so its hex carries an alpha of zero. */
+const CLEAR = '#00000000';
 
 describe('themes', () => {
   it('lists dark first, as the default', () => {
@@ -36,7 +38,7 @@ describe('themes', () => {
     (_id, theme) => {
       const colors = windowColors(theme);
       expect(colors.background).toMatch(HEX);
-      expect(colors.overlay).toMatch(HEX);
+      expect(colors.overlay).toBe(CLEAR);
       expect(colors.symbol).toMatch(HEX);
     },
   );

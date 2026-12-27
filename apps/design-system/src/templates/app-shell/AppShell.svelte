@@ -60,6 +60,7 @@
       min-inline-size: 0;
       min-block-size: 0;
       overflow: hidden;
+      background: var(--view);
     }
   }
 </style>

@@ -13,9 +13,9 @@
 <Story
   name="One chip"
   play={async ({ canvas, args }) => {
-    await expect(canvas.getByRole('button', { name: 'Remove chip 1' })).toBeDisabled();
+    await expect(canvas.queryByRole('button', { name: 'Remove SID 1' })).toBeNull();
     await expect(canvas.getByRole('radio', { name: '6581' })).toBeChecked();
-    await userEvent.click(canvas.getByRole('button', { name: 'Add chip' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Add SID' }));
     await expect(args.onchange).toHaveBeenLastCalledWith(['6581', '6581']);
   }}
 />
@@ -24,9 +24,9 @@
   name="Two chips"
   args={{ chips: ['6581', '8580'] }}
   play={async ({ canvas, args }) => {
-    const second = canvas.getByRole('radiogroup', { name: 'Chip 2 model' });
+    const second = canvas.getByRole('radiogroup', { name: 'SID 2 model' });
     await expect(second.querySelector('[aria-checked="true"]')).toHaveTextContent('8580');
-    await userEvent.click(canvas.getByRole('button', { name: 'Remove chip 1' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Remove SID 1' }));
     await expect(args.onchange).toHaveBeenLastCalledWith(['8580']);
     await userEvent.click(canvas.getAllByRole('radio', { name: '8580' })[0]);
     await expect(args.onchange).toHaveBeenLastCalledWith(['8580', '8580']);
@@ -37,7 +37,7 @@
   name="Three chips"
   args={{ chips: ['6581', '8580', '6581'] }}
   play={async ({ canvas }) => {
-    await expect(canvas.getByRole('button', { name: 'Add chip' })).toBeDisabled();
-    await expect(canvas.getByRole('button', { name: 'Remove chip 3' })).toBeEnabled();
+    await expect(canvas.queryByRole('button', { name: 'Add SID' })).toBeNull();
+    await expect(canvas.getByRole('button', { name: 'Remove SID 3' })).toBeEnabled();
   }}
 />

@@ -9,19 +9,21 @@
   let { developerMode, ondeveloper }: Props = $props();
 </script>
 
-<h3 class="heading">Developer</h3>
-<FormRow label="Developer mode" for="settings-developer-mode">
-  {#snippet control()}
-    <Switch id="settings-developer-mode" checked={developerMode} onchange={ondeveloper} />
-  {/snippet}
-</FormRow>
+<div class="rows">
+  <FormRow label="Dev Mode" for="settings-developer-mode">
+    {#snippet control()}
+      <Switch id="settings-developer-mode" checked={developerMode} onchange={ondeveloper} />
+    {/snippet}
+  </FormRow>
+</div>
 
 <style>
   @layer components {
-    .heading {
-      margin-block-end: var(--space-5);
-      font-size: var(--text-title);
-      font-weight: var(--weight-strong);
+    .rows {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-4);
+      padding-block-start: var(--space-5);
     }
   }
 </style>

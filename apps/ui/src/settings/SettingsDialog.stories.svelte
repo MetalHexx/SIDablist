@@ -67,7 +67,7 @@
   args={{ page: 'developer' }}
   play={async ({ canvas, args }) => {
     await canvas.findByRole('dialog', { name: 'Settings' });
-    const mode = canvas.getByRole('switch', { name: 'Developer mode' });
+    const mode = canvas.getByRole('switch', { name: 'Dev Mode' });
     await expect(mode).not.toBeChecked();
     await userEvent.click(mode);
     await expect(args.ondeveloper).toHaveBeenCalledWith(true);

@@ -14,6 +14,9 @@
   name="None current"
   play={async ({ canvas, canvasElement }) => {
     await expect(canvas.getAllByRole('listitem')).toHaveLength(3);
+    // The browser indents a list by default; the global reset takes that back.
+    const list = canvasElement.querySelector('ol') as HTMLOListElement;
+    await expect(getComputedStyle(list).paddingInlineStart).toBe('0px');
     await expect(canvasElement.querySelector('[aria-current]')).toBeNull();
   }}
 />

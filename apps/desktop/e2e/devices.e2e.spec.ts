@@ -81,15 +81,15 @@ describe('devices settings', () => {
     await page.keyboard.press('Enter');
     await row(page, 'TeensyROM MIDI').getByText('Left rack').waitFor();
     await page.getByRole('radio', { name: 'NTSC' }).click();
-    await page.getByRole('button', { name: 'Add chip' }).click();
+    await page.getByRole('button', { name: 'Add SID' }).click();
     await page
-      .getByRole('radiogroup', { name: 'Chip 2 model' })
+      .getByRole('radiogroup', { name: 'SID 2 model' })
       .getByRole('radio', { name: '8580' })
       .click();
     await expect
       .poll(() =>
         page
-          .getByRole('radiogroup', { name: 'Chip 2 model' })
+          .getByRole('radiogroup', { name: 'SID 2 model' })
           .getByRole('radio', { name: '8580' })
           .getAttribute('aria-checked'),
       )
@@ -104,13 +104,13 @@ describe('devices settings', () => {
     expect(await after.getByRole('radio', { name: 'NTSC' }).getAttribute('aria-checked')).toBe(
       'true',
     );
-    const second = after.getByRole('radiogroup', { name: 'Chip 2 model' });
+    const second = after.getByRole('radiogroup', { name: 'SID 2 model' });
     expect(await second.getByRole('radio', { name: '8580' }).getAttribute('aria-checked')).toBe(
       'true',
     );
     expect(
       await after
-        .getByRole('radiogroup', { name: 'Chip 1 model' })
+        .getByRole('radiogroup', { name: 'SID 1 model' })
         .getByRole('radio', { name: '6581' })
         .getAttribute('aria-checked'),
     ).toBe('true');

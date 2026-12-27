@@ -23,7 +23,7 @@
     }
 
     .name {
-      color: var(--muted-foreground);
+      color: var(--view-muted-foreground);
       font-size: var(--text-title);
     }
   }

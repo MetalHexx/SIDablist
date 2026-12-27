@@ -98,6 +98,7 @@
   --size-list-head: 36px;
   --size-nav-item: 28px;
   --size-badge: 18px;
+  --size-step-bar: 4px;
   --size-dot: 6px;
   --size-lamp: 8px;
   --size-lamp-sm: 6px;
@@ -112,6 +113,7 @@
   --size-settings-nav: 180px;
   --size-list-min: 220px;
   --size-list-max: 340px;
+  --size-detail-min: 300px;
   --size-dialog-w: 900px;
   --size-dialog-h: 600px;
   --size-dialog-head: 46px;

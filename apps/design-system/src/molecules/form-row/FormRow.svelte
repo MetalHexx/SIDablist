@@ -39,16 +39,21 @@
       max-inline-size: var(--size-form-max);
     }
 
+    /* The label and the first line of the control share one control-height line. */
     .name {
-      padding-block-start: var(--space-2);
+      display: flex;
+      align-items: center;
+      min-block-size: var(--size-control);
     }
 
     .field {
       display: flex;
       flex-direction: column;
+      justify-content: center;
       align-items: flex-start;
       gap: var(--space-2);
       min-inline-size: 0;
+      min-block-size: var(--size-control);
     }
 
     .description {

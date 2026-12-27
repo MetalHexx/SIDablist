@@ -100,13 +100,7 @@
       </div>
     {/snippet}
   </FormRow>
-  <FormRow label="Chips" for={`${uid}-chips`}>
-    {#snippet control()}
-      <div id={`${uid}-chips`} class="anchor">
-        <ChipList chips={device.chips} onchange={setChips} />
-      </div>
-    {/snippet}
-  </FormRow>
+  <ChipList chips={device.chips} onchange={setChips} />
   <FormRow label="Test" for={`${uid}-test`}>
     {#snippet control()}
       <div id={`${uid}-test`} class="anchor">

@@ -122,9 +122,21 @@
       overflow: auto;
     }
 
+    /* The grip takes no layout space: it lies over the panel's border line, at its full grab width. */
     .grip {
+      position: relative;
+      z-index: 1;
       display: flex;
       flex: none;
+    }
+
+    .panel[data-edge='left'] .grip,
+    .panel[data-edge='right'] .grip {
+      margin-inline: calc(var(--size-grip) / -2);
+    }
+
+    .panel[data-edge='bottom'] .grip {
+      margin-block: calc(var(--size-grip) / -2);
     }
 
     .panel[data-edge='left'] .grip {

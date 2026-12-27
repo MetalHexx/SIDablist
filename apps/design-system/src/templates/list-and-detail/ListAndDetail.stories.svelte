@@ -10,6 +10,8 @@
     { id: 'a', name: 'Item one' },
     { id: 'b', name: 'Item two' },
   ];
+
+  const MANY = Array.from({ length: 30 }, (_, i) => ({ id: `${i}`, name: `Item ${i + 1}` }));
 </script>
 
 {#snippet items(selected: string | null)}
@@ -59,6 +61,31 @@
       <ListAndDetail {detail}>
         {#snippet list()}
           {@render items('a')}
+        {/snippet}
+      </ListAndDetail>
+    </div>
+  {/snippet}
+</Story>
+
+<Story
+  name="Stacked with a long list"
+  play={async ({ canvas }) => {
+    const layout = canvas.getByRole('list', { name: 'Items' }).closest('.layout') as HTMLElement;
+    const [list, slot] = [...layout.children] as HTMLElement[];
+    // The list scrolls inside its share; the detail always gets the larger one.
+    await expect(slot.clientHeight).toBeGreaterThan(list.clientHeight);
+    await expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+  }}
+>
+  {#snippet template()}
+    <div class="stage" data-compact>
+      <ListAndDetail {detail}>
+        {#snippet list()}
+          <SelectableList items={MANY} selected="0" label="Items">
+            {#snippet row(item)}
+              {item.name}
+            {/snippet}
+          </SelectableList>
         {/snippet}
       </ListAndDetail>
     </div>

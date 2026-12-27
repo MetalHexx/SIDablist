@@ -13,7 +13,7 @@
 <Story
   name="Active"
   play={async ({ canvas }) => {
-    await expect(canvas.getByRole('region', { name: 'Session View' })).toBeVisible();
+    await expect(canvas.getByRole('region', { name: 'Session' })).toBeVisible();
   }}
 />
 

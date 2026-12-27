@@ -59,8 +59,10 @@
   @layer components {
     .dialog {
       inline-size: var(--size-dialog-w);
-      max-inline-size: calc(100% - var(--space-8));
-      max-block-size: calc(100% - var(--space-8));
+
+      /* A centered dialog this small stays clear of the title bar, by the same margin on every side. */
+      max-inline-size: calc(100% - 2 * var(--size-titlebar) - var(--space-8));
+      max-block-size: calc(100% - 2 * var(--size-titlebar) - var(--space-8));
       padding: 0;
       border: var(--size-line) solid var(--border);
       border-radius: var(--radius-xl);

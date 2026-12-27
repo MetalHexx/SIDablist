@@ -21,24 +21,31 @@
   }
 </script>
 
-<h3 class="heading">Look &amp; Feel</h3>
-<FormRow label="Theme" for="settings-theme">
-  {#snippet control()}
-    <Select id="settings-theme" options={THEME_OPTIONS} value={theme} onchange={ontheme} />
-  {/snippet}
-</FormRow>
-<FormRow label="Zoom" for="settings-zoom">
-  {#snippet control()}
-    <Select id="settings-zoom" options={ZOOM_OPTIONS} value={String(zoom)} onchange={chooseZoom} />
-  {/snippet}
-</FormRow>
+<div class="rows">
+  <FormRow label="Theme" for="settings-theme">
+    {#snippet control()}
+      <Select id="settings-theme" options={THEME_OPTIONS} value={theme} onchange={ontheme} />
+    {/snippet}
+  </FormRow>
+  <FormRow label="Zoom" for="settings-zoom">
+    {#snippet control()}
+      <Select
+        id="settings-zoom"
+        options={ZOOM_OPTIONS}
+        value={String(zoom)}
+        onchange={chooseZoom}
+      />
+    {/snippet}
+  </FormRow>
+</div>
 
 <style>
   @layer components {
-    .heading {
-      margin-block-end: var(--space-5);
-      font-size: var(--text-title);
-      font-weight: var(--weight-strong);
+    .rows {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-4);
+      padding-block-start: var(--space-5);
     }
   }
 </style>

@@ -16,6 +16,7 @@
   let closedByButton = $state(false);
   let withFooter = $state(true);
   let clickedOutside = $state(true);
+  let oversized = $state(true);
 </script>
 
 {#snippet body()}
@@ -100,10 +101,35 @@
   {/snippet}
 </Story>
 
+<Story
+  name="Too tall for the window"
+  play={async ({ canvas }) => {
+    const dialog = await canvas.findByRole('dialog', { name: 'Settings' });
+    const view = dialog.ownerDocument.documentElement;
+    const titlebar = parseFloat(getComputedStyle(view).getPropertyValue('--size-titlebar'));
+    const box = dialog.getBoundingClientRect();
+    await expect(box.top).toBeGreaterThan(titlebar);
+    await expect(view.clientHeight - box.bottom).toBeGreaterThan(titlebar);
+    await expect(box.left).toBeGreaterThan(titlebar);
+    await expect(view.clientWidth - box.right).toBeGreaterThan(titlebar);
+  }}
+>
+  {#snippet template(args)}
+    <Dialog title={args.title} onclose={args.onclose} bind:open={oversized}>
+      <div class="tall">{@render body()}</div>
+    </Dialog>
+  {/snippet}
+</Story>
+
 <style>
   @layer components {
     .body {
       padding: var(--space-5);
+    }
+
+    .tall {
+      flex: none;
+      block-size: calc(2 * var(--size-dialog-h));
     }
   }
 </style>
