@@ -652,6 +652,7 @@ rate` specs in `player/create-sid-player.spec.ts` catch it.
   release by a constant its own readings cannot show. Update its options and run
   `pnpm --filter @sidablist/node-midi test`, whose integration spec checks releases against the
   caller's `time.now()`. Detail: [`libs/node-midi/AGENTS.md`](../node-midi/AGENTS.md).
+- **Changed `parseSidFile`, `createC64Machine` or `createClockStats`?** `apps/playback`'s test tune is a PSID played on the real machine, and its timing meter reads clock stats; a change that shifts what they report breaks the tune's steps or the meter with no compile error. Run `pnpm --filter @live-sid/playback test`. Detail: [`apps/playback/AGENTS.md`](../../apps/playback/AGENTS.md).
 
 ## Commands
 

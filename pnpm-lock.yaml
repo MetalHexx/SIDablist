@@ -51,6 +51,25 @@ importers:
         specifier: ^5.0.0
         version: 5.0.0(@types/node@24.19.5)(@vitest/ui@5.0.0)(vite@8.2.2(@types/node@24.19.5)(yaml@2.9.0))
 
+  apps/playback:
+    dependencies:
+      '@live-sid/core':
+        specifier: workspace:*
+        version: link:../core
+      '@sidablist/core':
+        specifier: workspace:*
+        version: link:../../libs/core
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^5.0.0
+        version: 5.0.0(@types/node@24.19.5)(@vitest/ui@5.0.0)(vite@8.2.2(@types/node@24.19.5)(yaml@2.9.0))
+
   apps/storage:
     dependencies:
       '@live-sid/core':
