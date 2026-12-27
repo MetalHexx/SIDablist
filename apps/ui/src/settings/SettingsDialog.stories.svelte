@@ -75,9 +75,8 @@
 />
 
 <Story
-  name="Light theme"
+  name="Light theme chosen"
   args={{ page: 'look', theme: 'light' }}
-  globals={{ theme: 'light' }}
   play={async ({ canvas }) => {
     await canvas.findByRole('dialog', { name: 'Settings' });
     await expect(canvas.getByRole('combobox', { name: 'Theme' })).toHaveValue('light');

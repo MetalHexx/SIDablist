@@ -44,5 +44,3 @@
     await expect(canvas.getByRole('listitem', { current: 'step' })).toHaveTextContent('Compare');
   }}
 />
-
-<Story name="Second (light)" globals={{ theme: 'light' }} args={{ current: 1 }} />

@@ -79,5 +79,3 @@
     await expect(canvas.getByRole('radio', { name: 'Tree' })).toBeChecked();
   }}
 />
-
-<Story name="Small (light)" globals={{ theme: 'light' }} args={{ size: 'sm' }} />

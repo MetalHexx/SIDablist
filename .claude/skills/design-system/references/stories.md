@@ -33,8 +33,9 @@ A story is a page in the workbench and a test in CI. Files sit beside the compon
 
 - `defineMeta` comes from `@storybook/svelte-vite`; Svelte CSF is built in, and the separate addon
   refuses to load.
-- One `<Story>` per state. A component that takes children renders them in a `template` snippet; a
-  shared snippet at the top of the file serves several stories (`template={all}`).
+- One `<Story>` per variant and per state, never a gallery of them in one. A component that takes
+  children renders them in a `template` snippet; a shared snippet at the top of the file serves
+  several stories (`template={frame}`), each setting its own variant or state in `args`.
 - `title` is `Atoms/<Name>`, `Molecules/<Name>`, `Organisms/<Name>` or `Templates/<Name>`, matching the
   level. Files sit in `src/components/<level>/<name>/`.
 - Stories take their styles from the design system only. No `<style>` for looks; a layout helper must
@@ -61,7 +62,9 @@ A story is a page in the workbench and a test in CI. Files sit beside the compon
 ## The accessibility check
 
 `preview.ts` sets `parameters.a11y.test = 'error'`, so any axe violation fails the story's test,
-including color contrast. The suite runs in the Dark theme, the toolbar default. Where color carries
-meaning (Badge, Lamp, Switch), add a story with `globals={{ theme: 'light' }}` so Light is checked
-too. Do not turn the check off for a story to make it pass; fix the component. A control that needs a
-name from outside (a `TextField`) gets `aria-label` in the story's args or a `Label`.
+including color contrast. The suite runs in the Dark theme, the toolbar default, and in no other:
+no story sets a theme (no `globals={{ theme }}`, no "(light)" copy), since the toolbar switches
+every story. Theme readability is tested once, in `src/styling/theming/index.spec.ts`, on the pairs
+listed under Contrast in `tokens.md`. Do not turn the check off for a story to make it pass; fix the
+component. A control that needs a name from outside (a `TextField`) gets `aria-label` in the story's
+args or a `Label`.

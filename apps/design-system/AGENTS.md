@@ -112,8 +112,9 @@ SvelteKit documentation. Here's how to use the available tools effectively:
   (`apps/storybook`) reads all three: its preview applies themes through `applyTheme` and imports
   `styles.css`, and its story glob matches `*.stories.svelte`. Nothing fails to compile; stories
   render unstyled or vanish. Run `pnpm --filter @live-sid/storybook test`.
-- **Changed a theme color?** Story tests run axe in the Dark theme and in Light stories; a contrast
-  failure fails CI. Check the pairs in both themes.
+- **Changed a theme color?** A contrast failure fails CI: `src/styling/theming/index.spec.ts` checks
+  the text pairs it lists in every theme, and story tests run axe in Dark only. A pair the spec does
+  not list goes untested in Light: add it there, or check it with the workbench's theme toolbar.
 
 - **Changed a theme's `window` block, added a theme file, or changed `topBarHeightPx` in
   `sizes.json`?** `apps/desktop/src/theme.ts` imports each theme's JSON by name and reads

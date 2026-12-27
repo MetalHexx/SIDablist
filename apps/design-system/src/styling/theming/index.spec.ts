@@ -19,6 +19,37 @@ const HEX = /^#[0-9a-f]{6}$/i;
 /** The overlay is see-through, so its hex carries an alpha of zero. */
 const CLEAR = '#00000000';
 
+/** Each text token with a surface it is read on. */
+const TEXT_PAIRS: readonly (readonly [text: string, surface: string])[] = [
+  ...['card', 'popover', 'primary', 'secondary', 'accent', 'destructive'].map(
+    (surface) => [`${surface}-foreground`, surface] as const,
+  ),
+  ...['background', 'accent', 'titlebar'].map((surface) => ['foreground', surface] as const),
+  ...['background', 'card', 'popover', 'accent', 'titlebar'].map(
+    (surface) => ['muted-foreground', surface] as const,
+  ),
+  ['view-muted-foreground', 'view'],
+];
+
+/**
+ * WCAG relative luminance of one theme color. Only an opaque hex has one: a missing or see-through
+ * color throws, so a pair that cannot be measured fails instead of passing.
+ */
+function luminance(colors: Readonly<Record<string, string>>, token: string): number {
+  const color = colors[token];
+  if (!HEX.test(color)) throw new Error(`cannot measure "${token}": ${color}`);
+  const [r, g, b] = [1, 3, 5].map((at) => {
+    const channel = Number.parseInt(color.slice(at, at + 2), 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrast(colors: Readonly<Record<string, string>>, text: string, surface: string): number {
+  const [dim, bright] = [luminance(colors, text), luminance(colors, surface)].sort((a, b) => a - b);
+  return (bright + 0.05) / (dim + 0.05);
+}
+
 describe('themes', () => {
   it('lists dark first, as the default', () => {
     expect(THEMES[0].id).toBe('dark');
@@ -104,6 +135,27 @@ describe('readThemeColors', () => {
     for (const value of Object.values(colors))
       expect(value).toMatch(/^(#[0-9a-f]{6}|rgba\(.+\))$/i);
   });
+});
+
+describe('theme contrast', () => {
+  it('measures black on white as 21 and refuses what it cannot measure', () => {
+    const colors = { black: '#000000', white: '#ffffff', veil: 'rgba(0, 0, 0, 0.4)' };
+    expect(contrast(colors, 'black', 'white')).toBeCloseTo(21);
+    expect(() => contrast(colors, 'veil', 'white')).toThrow(/cannot measure "veil"/);
+    expect(() => contrast(colors, 'white', 'gone')).toThrow(/cannot measure "gone"/);
+  });
+
+  it.each(THEMES.map((theme) => [theme.id, theme] as const))(
+    '%s keeps text at 4.5:1 or better on its surfaces',
+    (_id, theme) => {
+      const colors = readThemeColors(theme);
+      const unreadable = TEXT_PAIRS.flatMap(([text, surface]) => {
+        const ratio = contrast(colors, text, surface);
+        return ratio >= 4.5 ? [] : [`${text} on ${surface}: ${ratio.toFixed(2)}`];
+      });
+      expect(unreadable).toEqual([]);
+    },
+  );
 });
 
 describe('applyTheme', () => {

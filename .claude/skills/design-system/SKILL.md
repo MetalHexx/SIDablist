@@ -39,8 +39,12 @@ The package's `AGENTS.md` says what it owns and what bites; this says how to bui
 - **Drag regions live only in `TopBar`.** `-webkit-app-region` is set there and nowhere else; no other
   component makes part of the window draggable.
 - **Every component has stories covering its states**, with `play` for interaction and keyboard
-  behavior, and they pass the accessibility check in the Dark theme (and Light, where color carries
-  meaning). No story means no test.
+  behavior, and they pass the accessibility check in the Dark theme. No story means no test.
+- **One story per variant and per state.** Never show several variants or states of a component in
+  one story. A sheet of the icon set is a catalogue, not variants, and a list whose rows are in
+  different states is one state of that list.
+- **No story sets a theme.** No `globals={{ theme }}` and no "(light)" copy: the toolbar switches
+  every story, and theme readability is tested once, in `src/styling/theming/index.spec.ts`.
 - **Run `svelte-autofixer` on every `.svelte` file** until it reports nothing; `pnpm lint` fails
   otherwise. Svelte 5 runes only; callback props and snippets, not events and slots.
 

@@ -113,8 +113,7 @@
 </Story>
 
 <Story
-  name="Selected (light)"
-  globals={{ theme: 'light' }}
+  name="Selected"
   play={async ({ canvas }) => {
     await expect(canvas.getByRole('button', { name: 'Item three' })).toHaveAttribute(
       'aria-current',

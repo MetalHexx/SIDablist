@@ -18,8 +18,9 @@ owns the Storybook and Vitest configuration and nothing a component looks like.
 ## Conventions
 
 - No workbench CSS dresses a component: the preview loads the design system's styles and nothing else.
-- The suite runs with the toolbar's default theme (Dark). A component where color carries meaning
-  also gets a story with `globals={{ theme: 'light' }}`.
+- The suite runs with the toolbar's default theme (Dark). No story sets a theme: no
+  `globals={{ theme }}` and no "(light)" copy, since the toolbar switches every story. Theme
+  contrast is tested in the design system, in `src/styling/theming/index.spec.ts`.
 - How to write a story, and the rules a component follows: the `design-system` skill
   ([`.claude/skills/design-system/SKILL.md`](../../.claude/skills/design-system/SKILL.md)).
 
@@ -41,7 +42,9 @@ owns the Storybook and Vitest configuration and nothing a component looks like.
   preview and the story glob read them: stories render unstyled or are not found, with no compile
   error. Run `pnpm --filter @live-sid/storybook test`.
 - **Changed the story glob?** Keep one glob per source (`apps/design-system`, `apps/ui`).
-- **Changed a theme token?** An axe contrast failure in either theme fails the story that shows it.
+- **Changed a theme token?** The story run checks contrast in Dark only, so a green run says nothing
+  about Light. Run `pnpm --filter @live-sid/design-system test` too: its theme spec checks the text
+  pairs it lists in every theme.
 
 ## Commands
 

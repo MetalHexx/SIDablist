@@ -32,4 +32,10 @@
   }}
 />
 
+<Story name="Primary" args={{ variant: 'default', icon: 'chevron-right', label: 'Next' }} />
+
+<Story name="Secondary" args={{ variant: 'secondary', icon: 'chevron-left', label: 'Previous' }} />
+
 <Story name="Outline" args={{ variant: 'outline', icon: 'plus', label: 'Add' }} />
+
+<Story name="Destructive" args={{ variant: 'destructive', icon: 'close', label: 'Remove' }} />

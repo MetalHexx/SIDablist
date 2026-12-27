@@ -55,7 +55,3 @@
     await expect(args.onchange).not.toHaveBeenCalled();
   }}
 />
-
-<Story name="On (light)" globals={{ theme: 'light' }} args={{ checked: true }} />
-
-<Story name="Off (light)" globals={{ theme: 'light' }} args={{ checked: false }} />

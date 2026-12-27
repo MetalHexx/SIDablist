@@ -16,7 +16,7 @@
     "secondary": "zinc-100",
     "secondary-foreground": "zinc-900",
     "muted": "zinc-100",
-    "muted-foreground": "zinc-500",
+    "muted-foreground": "zinc-600",
     "accent": "zinc-100",
     "accent-foreground": "zinc-900",
     "destructive": "red-600",

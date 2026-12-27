@@ -62,5 +62,3 @@
     <OutputLight {...args} {warning} onclick={() => (warning = false)} />
   {/snippet}
 </Story>
-
-<Story name="Warning (light)" globals={{ theme: 'light' }} args={{ warning: true }} />

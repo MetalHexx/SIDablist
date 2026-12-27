@@ -113,12 +113,3 @@
     await expect(canvas.getByText('No MIDI outputs found.')).toBeInTheDocument();
   }}
 />
-
-<Story
-  name="Light theme"
-  args={{ selected: 'a' }}
-  globals={{ theme: 'light' }}
-  play={async ({ canvas }) => {
-    await expect(rowOf(canvas, 'USBSID-Pico').getByText('Missing')).toBeInTheDocument();
-  }}
-/>

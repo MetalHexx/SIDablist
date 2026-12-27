@@ -26,5 +26,3 @@
     await expect(canvas.getByRole('status', { name: 'Buffer' })).toHaveTextContent('480ms');
   }}
 />
-
-<Story name="Warning (light)" globals={{ theme: 'light' }} args={{ tone: 'warning' }} />

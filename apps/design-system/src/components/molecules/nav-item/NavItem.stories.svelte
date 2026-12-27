@@ -31,8 +31,6 @@
   }}
 />
 
-<Story name="Current (light)" globals={{ theme: 'light' }} args={{ current: true }} />
-
 <Story
   name="Focus"
   play={async ({ canvas }) => {

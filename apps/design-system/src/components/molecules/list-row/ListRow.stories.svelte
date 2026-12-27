@@ -59,13 +59,6 @@
 />
 
 <Story
-  name="Selected (light)"
-  globals={{ theme: 'light' }}
-  args={{ selected: true }}
-  template={plain}
-/>
-
-<Story
   name="Disabled"
   args={{ disabled: true }}
   template={plain}

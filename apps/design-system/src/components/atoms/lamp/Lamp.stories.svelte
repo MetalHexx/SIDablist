@@ -9,25 +9,22 @@
   });
 </script>
 
-{#snippet all()}
-  <div>
-    <Lamp state="off" label="Off" />
-    <Lamp state="ok" label="Ready" />
-    <Lamp state="playing" label="Playing" />
-    <Lamp state="warning" label="Late" />
-    <Lamp state="missing" label="Missing" />
-    <Lamp state="destructive" label="Failed" />
-  </div>
-{/snippet}
+<Story name="Off" args={{ state: 'off', label: 'Off' }} />
+
+<Story name="Ok" args={{ state: 'ok', label: 'Ready' }} />
 
 <Story
-  name="States"
-  template={all}
+  name="Playing"
+  args={{ state: 'playing', label: 'Playing' }}
   play={async ({ canvas }) => {
     await expect(canvas.getByText('Playing')).toBeInTheDocument();
   }}
 />
 
-<Story name="States (light)" globals={{ theme: 'light' }} template={all} />
+<Story name="Warning" args={{ state: 'warning', label: 'Late' }} />
+
+<Story name="Missing" args={{ state: 'missing', label: 'Missing' }} />
+
+<Story name="Destructive" args={{ state: 'destructive', label: 'Failed' }} />
 
 <Story name="Pulsing" args={{ state: 'playing', label: 'Playing', pulse: true }} />
