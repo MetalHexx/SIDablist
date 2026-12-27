@@ -1,5 +1,7 @@
+import { themeById, windowColors } from '@live-sid/design-system/theming';
 import type { ElectronApplication, Locator, Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { TOP_BAR_HEIGHT_PX } from '../src/theme.js';
 import { launchApp, type LaunchedApp } from './launch.js';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -35,6 +37,41 @@ const zoomFactor = (app: ElectronApplication): Promise<number> =>
 
 const near = (value: number | undefined, expected: number): boolean =>
   Math.abs((value ?? Number.NaN) - expected) <= 2;
+
+const backgroundColor = (app: ElectronApplication): Promise<string> =>
+  app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.getBackgroundColor() ?? '');
+
+/** Records every `setTitleBarOverlay` call on the window, so a test can read the last one. */
+const recordOverlay = (app: ElectronApplication): Promise<void> =>
+  app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0];
+    if (window === undefined) return;
+    const calls: unknown[] = [];
+    const original = window.setTitleBarOverlay.bind(window);
+    window.setTitleBarOverlay = (options) => {
+      calls.push(options);
+      original(options);
+    };
+    (globalThis as { overlayCalls?: unknown[] }).overlayCalls = calls;
+  });
+
+const lastOverlay = (app: ElectronApplication): Promise<{ color: string; height: number } | null> =>
+  app.evaluate(() => {
+    const calls = (globalThis as { overlayCalls?: { color: string; height: number }[] })
+      .overlayCalls;
+    return calls?.at(-1) ?? null;
+  });
+
+/** The live-sid utility processes: their pids, by name, from Electron's own process list. */
+const utilityPids = (app: ElectronApplication): Promise<Record<string, number>> =>
+  app.evaluate(({ app: electronApp }) => {
+    const pids: Record<string, number> = {};
+    for (const metric of electronApp.getAppMetrics()) {
+      const name = metric.name ?? '';
+      if (metric.type === 'Utility' && name.startsWith('live-sid-')) pids[name] = metric.pid;
+    }
+    return pids;
+  });
 
 const contentBounds = (app: ElectronApplication) =>
   app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.getContentBounds());
@@ -254,5 +291,59 @@ describe('shell', () => {
     await launched.restart();
     await ready(launched.page);
     await expect.poll(() => zoomFactor(launched.app)).toBeCloseTo(1.25, 5);
+  });
+
+  it('paints the window and the overlay to follow the theme and the zoom level', async () => {
+    const { page, app } = launched;
+    const dark = themeById('dark');
+    const light = themeById('light');
+    expect((await backgroundColor(app)).toLowerCase()).toBe(windowColors(dark).background);
+
+    if (process.platform !== 'darwin') await recordOverlay(app);
+    await page.keyboard.press(`${MOD}+Equal`);
+    await page.keyboard.press(`${MOD}+Comma`);
+    await page.getByRole('button', { name: 'Look & Feel' }).click();
+    await page.getByRole('combobox', { name: 'Theme' }).selectOption(light.id);
+    await expect
+      .poll(async () => (await backgroundColor(app)).toLowerCase())
+      .toBe(windowColors(light).background);
+
+    if (process.platform === 'darwin') return;
+    await expect
+      .poll(async () => (await lastOverlay(app))?.color.toLowerCase())
+      .toBe(windowColors(light).overlay);
+    expect((await lastOverlay(app))?.height).toBe(Math.round((TOP_BAR_HEIGHT_PX * 110) / 100));
+  });
+
+  it('keeps the page and the saved layout through a re-fork of every utility process', async () => {
+    const { page, app } = launched;
+    const before = await utilityPids(app);
+    expect(Object.keys(before).sort()).toEqual(['live-sid-playback', 'live-sid-storage']);
+    const origin = await page.evaluate(() => performance.timeOrigin);
+
+    await app.evaluate((_electron, pids) => {
+      for (const pid of pids) process.kill(pid);
+    }, Object.values(before));
+    await expect
+      .poll(
+        async () => {
+          const now = await utilityPids(app);
+          return Object.keys(before).every(
+            (name) => now[name] !== undefined && now[name] !== before[name],
+          );
+        },
+        { timeout: 30_000, interval: 500 },
+      )
+      .toBe(true);
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(origin);
+
+    await page.keyboard.press(`${MOD}+Alt+KeyB`);
+    await expect.poll(() => isOpen(panel(page, 'Browser'))).toBe(false);
+    await page.getByRole('radio', { name: 'DJ View' }).click();
+    await launched.restart();
+    await ready(launched.page);
+    expect(await currentView(launched.page)).toBe('DJ View');
+    await launched.page.getByRole('radio', { name: 'Session View' }).click();
+    expect(await isOpen(panel(launched.page, 'Browser'))).toBe(false);
   });
 });

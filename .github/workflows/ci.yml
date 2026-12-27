@@ -66,9 +66,7 @@ jobs:
       - name: Allow Electron's sandbox on the runner
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      - name: Build the UI
-        run: pnpm --filter @live-sid/ui build
-
+      # Electron loads the UI that "Build before validating" built.
       - name: End-to-end
         run: xvfb-run -a pnpm --filter @live-sid/desktop test:e2e
 

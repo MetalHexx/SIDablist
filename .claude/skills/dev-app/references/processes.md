@@ -10,5 +10,5 @@ on 9231**, on `127.0.0.1`. `status.mjs` reports both.
   operator's running app unless asked.
 
 Editing a process's source rebuilds it, and the app re-forks that process: the inspector closes and
-reopens on the same port, so re-attach after an edit. `logs.mjs --source playback --grep started`
-shows each fork's pid.
+reopens on the same port, so re-attach after an edit. `logs.mjs --source main --grep "playback started"`
+shows each fork's pid (main writes those lines, not the process).
