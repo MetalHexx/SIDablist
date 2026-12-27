@@ -20,6 +20,7 @@ Filled in as libraries land — a module missing from this table is a module no 
 | `libs/tunes`    | The DJ's knowledge of a tune: identity, reference, `Playable`, named loop markers, sets and tune memory with the rules that edit them, the `TuneStore`/`TuneIndexer`/`LoopPositionsStore`/`SetStore`/`TuneMemoryStore` ports a host supplies, and the index-once-per-hash-and-subtune rule. | [`libs/tunes/AGENTS.md`](./libs/tunes/AGENTS.md)       |
 | `libs/dj`       | The DJ logic over a deck's playhead: decks, loops, cues, slip, the live looper, the hand, tune-shaping (the numbered settings: offsets, holds, mutes, pitch and locks) and rewind, speaking industry DJ terms and knowing no application.                                                   | [`libs/dj/AGENTS.md`](./libs/dj/AGENTS.md)             |
 | `apps/core`     | Live SID's framework-free core: the model, the key map, the layout and device rules, the device-type interface and the message contract between the UI and the playback and storage processes.                                                                                              | [`apps/core/AGENTS.md`](./apps/core/AGENTS.md)         |
+| `apps/storage`  | Live SID's storage process: settings, devices, layout and window state in a `node:sqlite` database, served to the app core over message links.                                                                                                                                              | [`apps/storage/AGENTS.md`](./apps/storage/AGENTS.md)   |
 
 ## Invariants
 
