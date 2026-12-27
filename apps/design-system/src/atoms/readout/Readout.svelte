@@ -1,7 +1,7 @@
 <script lang="ts">
   interface Props {
     value: string | number;
-    unit?: string;
+    unit?: string | undefined;
     /** Names the value for assistive technology. */
     label?: string;
   }

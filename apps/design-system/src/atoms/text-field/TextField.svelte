@@ -3,7 +3,14 @@
 
   interface Props extends Pick<
     HTMLInputAttributes,
-    'id' | 'placeholder' | 'disabled' | 'oninput' | 'onchange' | 'aria-label' | 'aria-labelledby'
+    | 'id'
+    | 'placeholder'
+    | 'disabled'
+    | 'oninput'
+    | 'onchange'
+    | 'aria-label'
+    | 'aria-labelledby'
+    | 'aria-describedby'
   > {
     value?: string;
     invalid?: boolean;
