@@ -1,0 +1,100 @@
+# ui (Live SID)
+
+Live SID's renderer: a Svelte 5 app over the framework-free app core (`@live-sid/core`) and the
+design system's components. It owns the shell (top bar, three view placeholders, the Browser, Track
+Strip and Developer panels), the key map's wiring, theming and zoom, and the settings dialog. It
+holds no model of its own: core is the authority, and persistence is a process behind a message link.
+
+## How it works
+
+- `src/main.ts` creates the core, wires the bridge, the keyboard, the chrome and the native-feel
+  suppression, and mounts `App`. `src/app/App.svelte` is the only file that touches core.
+- `src/app/bridge.ts` reads `window.liveSid` (declared there once) and receives the ports the shell
+  delivers as `{ liveSidPort }` window messages.
+- `src/app/core-state.svelte.ts` is the runes adapter. `snapshot` is `$state.raw`; `activity` and
+  `timing` are separate, so the high-rate streams never re-render the app.
+- `src/shell/` and `src/settings/` are presentational compositions: props and callbacks, never core.
+  Each has stories, run by `apps/storybook`.
+
+## Conventions
+
+- **Compositions never import the core object**, only its types, constants and pure rules. `App.svelte`
+  maps snapshot to props and callbacks to core calls.
+- **The renderer persists nothing.** `localStorage`, `sessionStorage` and `indexedDB` are lint errors.
+- **Escape belongs to the settings dialog.** `keyboard.ts` removes every Escape binding from the key map
+  it resolves against; the dialog's native `cancel` closes settings. A picker or tooltip open inside
+  consumes its own Escape first.
+- **Svelte 5 runes, and nothing older**, and the design system's component conventions: callback
+  props, snippets, no inline `style` attribute, every rule in `@layer components`, semantic tokens only.
+  The `design-system` skill holds the rules; `svelte-autofixer` must report nothing on every `.svelte`
+  file (`pnpm lint` runs it).
+- Relative imports carry `.js` for `.ts` and `.svelte` for components.
+
+## Hazards
+
+- **Under a shell, nothing renders and no theme is applied until storage has answered.** The window
+  shows the background main read from the stored theme until then; applying the default theme first
+  would flash it. With no bridge (a browser, Storybook) the app renders defaults at once.
+- **Core ignores saves before it has loaded.** A key press before `loaded` is overwritten by the load.
+- **Runes in a Node test need the client build.** `vitest.environment.ts` makes tests transform as the
+  client; without it `$effect.root` silently runs nothing and a test passes without asserting.
+- **The page's CSP is `style-src 'self'`.** Themes arrive through a constructable stylesheet and a
+  changing value as a custom property; an inline `<style>` or `style` attribute is blocked.
+
+## When a change here ripples
+
+- **Moved or renamed a story file, or changed the `*.stories.svelte` naming?** The workbench's glob
+  (`apps/storybook/.storybook/main.ts`) finds them: stories vanish with no error. Run
+  `pnpm --filter @live-sid/storybook test`.
+- **Changed the `{ liveSidPort }` window message, or how `setChrome` and `setZoomFactor` are used?**
+  The preload posts that message and main applies the chrome (`apps/desktop`); a mismatch leaves
+  the page with no storage or a window of the wrong color, and nothing fails to compile. Detail:
+  [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md).
+- **Changed what `dist/` holds or its base?** Main serves `dist/index.html` over `app://`; the build
+  is relative (`base: './'`) and its CSS is extracted to files.
+- **Changed the top bar's height, or the theme's `window` colors?** Main reads the same data for the
+  first paint; `chrome.ts` must keep sending the same values. Detail:
+  [`apps/design-system/AGENTS.md`](../design-system/AGENTS.md).
+
+## Commands
+
+```
+pnpm --filter @live-sid/ui dev
+pnpm --filter @live-sid/ui build
+pnpm --filter @live-sid/ui test
+pnpm --filter @live-sid/ui typecheck
+pnpm --filter @live-sid/desktop test:e2e
+```
+
+`test:e2e` runs the built app: build `@live-sid/ui` and `@live-sid/desktop` first.
+
+## Svelte's instructions block
+
+From Svelte's MCP documentation (<https://github.com/sveltejs/ai-tools>, MIT). The server is
+configured by the root `.mcp.json`.
+
+You are able to use the Svelte MCP server, where you have access to comprehensive Svelte 5 and
+SvelteKit documentation. Here's how to use the available tools effectively:
+
+### Available Svelte MCP Tools
+
+1. **list-sections**: use this FIRST to discover all available documentation sections. It returns a
+   structured list with titles, use_cases, and paths. When asked about Svelte or SvelteKit topics,
+   ALWAYS use this tool at the start of the chat to find relevant sections.
+2. **get-documentation**: retrieves full documentation content for specific sections. Accepts single
+   or multiple sections. After calling the list-sections tool, you MUST analyze the returned
+   documentation sections (especially the use_cases field) and then use the get-documentation tool
+   to fetch ALL documentation sections that are relevant for the user's task.
+3. **svelte-autofixer**: analyzes Svelte code and returns issues and suggestions. You MUST use this
+   tool whenever writing Svelte code before sending it to the user. Keep calling it until no issues
+   or suggestions are returned.
+4. **playground-link**: generates a Svelte Playground link with the provided code. After completing
+   the code, ask the user if they want a playground link. Only call this tool after user
+   confirmation and NEVER if code was written to files in their project.
+
+## Further reading
+
+- [`AGENTS.md`](../../AGENTS.md) � the root map.
+- [`apps/core/AGENTS.md`](../core/AGENTS.md) � the model, the key map and `ShellBridge`.
+- [`apps/design-system/AGENTS.md`](../design-system/AGENTS.md) � the components and tokens.
+- [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md) � the shell that loads this page.

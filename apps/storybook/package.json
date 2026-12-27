@@ -5,6 +5,7 @@
   "type": "module",
   "devDependencies": {
     "@live-sid/design-system": "workspace:*",
+    "@live-sid/ui": "workspace:*",
     "@storybook/addon-a11y": "^11.1.0",
     "@storybook/addon-vitest": "^11.1.0",
     "@storybook/svelte-vite": "^11.1.0",

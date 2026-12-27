@@ -1,0 +1,258 @@
+import type { ElectronApplication, Locator, Page } from 'playwright';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { launchApp, type LaunchedApp } from './launch.js';
+
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+const VIEW_LABELS = ['Session View', 'Arrangement View', 'DJ View'] as const;
+
+/** The shell is rendered once storage has answered, so every key press after this is kept. */
+async function ready(page: Page): Promise<void> {
+  await page.getByRole('radiogroup', { name: 'View' }).waitFor();
+}
+
+async function currentView(page: Page): Promise<string | undefined> {
+  for (const label of VIEW_LABELS) {
+    const checked = await page.getByRole('radio', { name: label }).getAttribute('aria-checked');
+    if (checked === 'true') return label;
+  }
+  return undefined;
+}
+
+const panel = (page: Page, name: string): Locator => page.getByRole('region', { name });
+const isOpen = (region: Locator): Promise<boolean> =>
+  region.evaluate((element) => element.hasAttribute('data-open'));
+const gripValue = async (page: Page, name: string): Promise<number> =>
+  Number(
+    await page.getByRole('separator', { name: `Resize ${name}` }).getAttribute('aria-valuenow'),
+  );
+const sizeOf = async (region: Locator, axis: 'width' | 'height'): Promise<number> =>
+  Math.round((await region.boundingBox())?.[axis] ?? 0);
+
+const zoomFactor = (app: ElectronApplication): Promise<number> =>
+  app.evaluate(
+    ({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.getZoomFactor() ?? 0,
+  );
+
+const near = (value: number | undefined, expected: number): boolean =>
+  Math.abs((value ?? Number.NaN) - expected) <= 2;
+
+const contentBounds = (app: ElectronApplication) =>
+  app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.getContentBounds());
+
+/** Drags a resize grip by a distance along its axis, in steps so the page sees the motion. */
+async function dragGrip(page: Page, name: string, dx: number, dy: number): Promise<void> {
+  const box = await page.getByRole('separator', { name: `Resize ${name}` }).boundingBox();
+  if (box === null) throw new Error(`no grip for ${name}`);
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y + dy, { steps: 8 });
+  await page.mouse.up();
+}
+
+describe('shell', () => {
+  let launched: LaunchedApp;
+  beforeEach(async () => {
+    launched = await launchApp();
+    await ready(launched.page);
+  });
+  afterEach(async () => {
+    await launched.close();
+  });
+
+  it('opens on Session View and steps through the views with Tab and Shift+Tab', async () => {
+    const { page } = launched;
+    expect(await currentView(page)).toBe('Session View');
+    await page.keyboard.press('Tab');
+    expect(await currentView(page)).toBe('Arrangement View');
+    await page.keyboard.press('Tab');
+    expect(await currentView(page)).toBe('DJ View');
+    await page.keyboard.press('Tab');
+    expect(await currentView(page)).toBe('Session View');
+    await page.keyboard.press('Shift+Tab');
+    expect(await currentView(page)).toBe('DJ View');
+  });
+
+  it('leaves Tab to focus while a text field has focus or settings is open', async () => {
+    const { page } = launched;
+    await page.evaluate(() => {
+      const field = document.createElement('input');
+      field.setAttribute('aria-label', 'Probe');
+      document.body.append(field);
+      field.focus();
+    });
+    await page.keyboard.press('Tab');
+    expect(await currentView(page)).toBe('Session View');
+    await page.evaluate(() => document.querySelector('input[aria-label="Probe"]')?.remove());
+
+    await page.keyboard.press(`${MOD}+Comma`);
+    await page.getByRole('dialog', { name: 'Settings' }).waitFor();
+    await page.keyboard.press('Tab');
+    expect(await currentView(page)).toBe('Session View');
+  });
+
+  it('folds and opens the Browser and the Track Strip, and a folded bar opens its panel', async () => {
+    const { page } = launched;
+    const browser = panel(page, 'Browser');
+    const strip = panel(page, 'Track Strip');
+    expect(await isOpen(browser)).toBe(true);
+    expect(await isOpen(strip)).toBe(true);
+
+    await page.keyboard.press(`${MOD}+Alt+KeyB`);
+    await expect.poll(() => isOpen(browser)).toBe(false);
+    await page.keyboard.press(`${MOD}+Alt+KeyB`);
+    await expect.poll(() => isOpen(browser)).toBe(true);
+
+    await page.keyboard.press(`${MOD}+Alt+KeyL`);
+    await expect.poll(() => isOpen(strip)).toBe(false);
+    await page.getByRole('button', { name: 'Open Track Strip' }).click();
+    await expect.poll(() => isOpen(strip)).toBe(true);
+  });
+
+  it('resizes a panel by dragging its grip, within the limits', async () => {
+    const { page } = launched;
+    const start = await gripValue(page, 'Browser');
+    await dragGrip(page, 'Browser', 60, 0);
+    await expect.poll(() => gripValue(page, 'Browser')).toBe(start + 60);
+    await dragGrip(page, 'Browser', 2000, 0);
+    await expect.poll(() => gripValue(page, 'Browser')).toBe(480);
+    await dragGrip(page, 'Browser', -2000, 0);
+    await expect.poll(() => gripValue(page, 'Browser')).toBe(180);
+  });
+
+  it('brings back the view, every panel and every size after a restart', async () => {
+    const { page } = launched;
+    await page.getByRole('radio', { name: 'Arrangement View' }).click();
+    await page.keyboard.press(`${MOD}+Alt+KeyL`);
+    await expect.poll(() => isOpen(panel(page, 'Track Strip'))).toBe(false);
+
+    await page.keyboard.press(`${MOD}+Comma`);
+    await page.getByRole('button', { name: 'Developer' }).click();
+    await page.getByRole('switch', { name: 'Developer mode' }).click();
+    await page.getByRole('button', { name: 'Close' }).click();
+    await expect.poll(() => isOpen(panel(page, 'Developer'))).toBe(true);
+
+    await page.getByRole('radio', { name: 'Session View' }).click();
+    await dragGrip(page, 'Browser', 40, 0);
+    await dragGrip(page, 'Developer', -30, 0);
+    await expect.poll(() => gripValue(page, 'Browser')).toBe(248 + 40);
+    const developer = await sizeOf(panel(page, 'Developer'), 'width');
+    expect(developer).toBeGreaterThan(264);
+
+    await page.getByRole('radio', { name: 'Arrangement View' }).click();
+    await expect.poll(() => isOpen(panel(page, 'Browser'))).toBe(false);
+    await page.getByRole('radio', { name: 'DJ View' }).click();
+    await page.getByRole('radio', { name: 'Arrangement View' }).click();
+
+    await launched.restart();
+    const after = launched.page;
+    await ready(after);
+    expect(await currentView(after)).toBe('Arrangement View');
+    expect(await isOpen(panel(after, 'Track Strip'))).toBe(false);
+    expect(await isOpen(panel(after, 'Browser'))).toBe(false);
+    expect(await isOpen(panel(after, 'Developer'))).toBe(true);
+    expect(await sizeOf(panel(after, 'Developer'), 'width')).toBe(developer);
+    await after.getByRole('radio', { name: 'Session View' }).click();
+    expect(await gripValue(after, 'Browser')).toBe(248 + 40);
+  });
+
+  it('opens settings with the shortcut and closes them with Escape', async () => {
+    const { page } = launched;
+    const dialog = page.getByRole('dialog', { name: 'Settings' });
+    await page.keyboard.press(`${MOD}+Comma`);
+    await dialog.waitFor();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+  });
+
+  it('closes only the picker when Escape reaches an open theme Select', async () => {
+    const { page } = launched;
+    const dialog = page.getByRole('dialog', { name: 'Settings' });
+    await page.keyboard.press(`${MOD}+Comma`);
+    await dialog.waitFor();
+    await page.getByRole('button', { name: 'Look & Feel' }).click();
+    const theme = page.getByRole('combobox', { name: 'Theme' });
+    await theme.click();
+    await expect.poll(() => theme.evaluate((select) => select.matches(':open'))).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => theme.evaluate((select) => select.matches(':open'))).toBe(false);
+    expect(await dialog.isVisible()).toBe(true);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+  });
+
+  it('shows the Developer panel once Developer mode is on', async () => {
+    const { page } = launched;
+    expect(await panel(page, 'Developer').count()).toBe(0);
+    await page.keyboard.press(`${MOD}+Comma`);
+    await page.getByRole('button', { name: 'Developer' }).click();
+    await page.getByRole('switch', { name: 'Developer mode' }).click();
+    await page.keyboard.press('Escape');
+    await panel(page, 'Developer').waitFor();
+  });
+
+  it('restores the window bounds after a restart', async () => {
+    const target = { x: 120, y: 90, width: 1010, height: 720 };
+    await launched.app.evaluate(({ BrowserWindow }, bounds) => {
+      BrowserWindow.getAllWindows()[0]?.setContentBounds(bounds);
+    }, target);
+    await expect
+      .poll(async () => near((await contentBounds(launched.app))?.width, target.width))
+      .toBe(true);
+    await launched.restart();
+    await ready(launched.page);
+    const bounds = await contentBounds(launched.app);
+    expect(near(bounds?.width, target.width)).toBe(true);
+    expect(near(bounds?.height, target.height)).toBe(true);
+    expect(near(bounds?.x, target.x)).toBe(true);
+    expect(near(bounds?.y, target.y)).toBe(true);
+  });
+
+  it('saves when the window itself is closed, as the close button does', async () => {
+    const { page, app } = launched;
+    const target = { x: 140, y: 100, width: 1020, height: 710 };
+    await app.evaluate(({ BrowserWindow }, bounds) => {
+      BrowserWindow.getAllWindows()[0]?.setContentBounds(bounds);
+    }, target);
+    await expect.poll(async () => near((await contentBounds(app))?.width, target.width)).toBe(true);
+    await page.keyboard.press(`${MOD}+Alt+KeyB`);
+    await expect.poll(() => isOpen(panel(page, 'Browser'))).toBe(false);
+    await page.getByRole('radio', { name: 'DJ View' }).click();
+
+    const closed = app.waitForEvent('close');
+    await app
+      .evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close())
+      .catch(() => undefined);
+    await closed;
+
+    await launched.restart();
+    const after = launched.page;
+    await ready(after);
+    expect(await currentView(after)).toBe('DJ View');
+    await after.getByRole('radio', { name: 'Session View' }).click();
+    expect(await isOpen(panel(after, 'Browser'))).toBe(false);
+    const bounds = await contentBounds(launched.app);
+    expect(near(bounds?.width, target.width)).toBe(true);
+    expect(near(bounds?.height, target.height)).toBe(true);
+  });
+
+  it('steps the zoom with Ctrl+= and Ctrl+-, resets it with Ctrl+0, and keeps it across a restart', async () => {
+    const { page, app } = launched;
+    expect(await zoomFactor(app)).toBeCloseTo(1, 5);
+    await page.keyboard.press(`${MOD}+Equal`);
+    await expect.poll(() => zoomFactor(app)).toBeCloseTo(1.1, 5);
+    await page.keyboard.press(`${MOD}+Minus`);
+    await page.keyboard.press(`${MOD}+Minus`);
+    await expect.poll(() => zoomFactor(app)).toBeCloseTo(0.9, 5);
+    await page.keyboard.press(`${MOD}+Digit0`);
+    await expect.poll(() => zoomFactor(app)).toBeCloseTo(1, 5);
+
+    await page.keyboard.press(`${MOD}+Equal`);
+    await page.keyboard.press(`${MOD}+Equal`);
+    await expect.poll(() => zoomFactor(app)).toBeCloseTo(1.25, 5);
+    await launched.restart();
+    await ready(launched.page);
+    await expect.poll(() => zoomFactor(launched.app)).toBeCloseTo(1.25, 5);
+  });
+});

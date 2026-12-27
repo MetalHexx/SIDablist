@@ -9,7 +9,8 @@
     "@live-sid/core": "workspace:*",
     "@live-sid/design-system": "workspace:*",
     "@live-sid/playback": "workspace:*",
-    "@live-sid/storage": "workspace:*"
+    "@live-sid/storage": "workspace:*",
+    "@live-sid/ui": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

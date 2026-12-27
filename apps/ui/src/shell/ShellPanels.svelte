@@ -1,0 +1,57 @@
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import { PANEL_LIMITS, type PanelId } from '@live-sid/core';
+  import { AppShell, Panel } from '@live-sid/design-system';
+
+  interface Props {
+    browserOpen: boolean;
+    stripOpen: boolean;
+    developerOpen: boolean;
+    /** Developer mode: the Developer panel exists only while it is on. */
+    developerMode: boolean;
+    sizes: Readonly<Record<PanelId, number>>;
+    ontoggle: (panel: PanelId) => void;
+    onresize: (panel: PanelId, size: number, final: boolean) => void;
+    top: Snippet;
+    main: Snippet;
+  }
+
+  let {
+    browserOpen,
+    stripOpen,
+    developerOpen,
+    developerMode,
+    sizes,
+    ontoggle,
+    onresize,
+    top,
+    main,
+  }: Props = $props();
+</script>
+
+{#snippet dock(panel: PanelId, edge: 'left' | 'bottom' | 'right', title: string, open: boolean)}
+  <Panel
+    {edge}
+    {title}
+    {open}
+    size={sizes[panel]}
+    min={PANEL_LIMITS[panel].min}
+    max={PANEL_LIMITS[panel].max}
+    ontoggle={() => ontoggle(panel)}
+    onresize={(size, final) => onresize(panel, size, final)}
+  />
+{/snippet}
+
+<AppShell {top} {main}>
+  {#snippet left()}
+    {@render dock('browser', 'left', 'Browser', browserOpen)}
+  {/snippet}
+  {#snippet bottom()}
+    {@render dock('strip', 'bottom', 'Track Strip', stripOpen)}
+  {/snippet}
+  {#snippet right()}
+    {#if developerMode}
+      {@render dock('developer', 'right', 'Developer', developerOpen)}
+    {/if}
+  {/snippet}
+</AppShell>

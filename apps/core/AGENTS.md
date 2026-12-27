@@ -68,6 +68,11 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
   when the UI is written against a stale type. Update the preload and rebuild core before
   `apps/desktop`. Detail: [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md).
 
+- **Changed `AppSnapshot` or `AppCore`?** `apps/ui` renders the snapshot by identity and calls every
+  method; a renamed field or method compiles here and breaks the renderer, or the reverse when the UI
+  is written against a stale type. Rebuild core, then run `pnpm --filter @live-sid/ui typecheck` and
+  `test`. Detail: [`apps/ui/AGENTS.md`](../ui/AGENTS.md).
+
 ## Commands
 
 ```

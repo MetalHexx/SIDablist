@@ -7,6 +7,7 @@
     "build": "pnpm -r run build",
     "test": "pnpm -r run test",
     "test:ui": "pnpm -r run test:ui",
+    "test:e2e": "pnpm --filter @live-sid/desktop test:e2e",
     "lint": "eslint . && stylelint \"apps/**/*.{css,svelte}\" && node scripts/svelte-autofix-check.mjs",
     "typecheck": "pnpm -r run typecheck",
     "format": "prettier --write .",

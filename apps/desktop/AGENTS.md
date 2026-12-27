@@ -89,6 +89,11 @@ process talk directly.
   (`live-sid:chrome`, `live-sid:flush`, `live-sid:flushed`, `live-sid:action`, `live-sid:port`) are
   strings shared by `preload.cts` and `main.ts`, so renaming one compiles and silently breaks the
   other. Detail: [`apps/core/AGENTS.md`](../core/AGENTS.md).
+- **Changed a port message (`{ liveSidPort }`), the `live-sid:chrome` IPC or `ShellBridge`?**
+  `apps/ui`'s `bridge.ts` receives the ports and calls the bridge, and `chrome.ts` sends the colors
+  and height main validates in `chrome.ts` here; a mismatch compiles on both sides and fails in the
+  running app. Update `apps/ui` in the same change and run `pnpm --filter @live-sid/desktop test:e2e`.
+  Detail: [`apps/ui/AGENTS.md`](../ui/AGENTS.md).
 - **Changed a theme's `window` block, added a theme file, or changed `topBarHeightPx` in
   `apps/design-system`?** `theme.ts` lists the theme files it imports, so a new theme falls back to
   Dark's window colors until it is added there; the first window height is

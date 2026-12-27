@@ -1,6 +1,6 @@
 # storybook (Live SID)
 
-The workbench for the design system: every story under `apps/design-system` is both a page to look at
+The workbench for the design system and the UI: every story under `apps/design-system` and `apps/ui` is both a page to look at
 and a test that runs in headless Chromium with its `play` function and the accessibility check. It
 owns the Storybook and Vitest configuration and nothing a component looks like.
 
@@ -40,7 +40,7 @@ owns the Storybook and Vitest configuration and nothing a component looks like.
 - **Changed `applyTheme`, the `styles.css` export or story file naming in `apps/design-system`?** The
   preview and the story glob read them: stories render unstyled or are not found, with no compile
   error. Run `pnpm --filter @live-sid/storybook test`.
-- **Changed the story glob?** `apps/ui` stories join it in a later phase; keep one glob per source.
+- **Changed the story glob?** Keep one glob per source (`apps/design-system`, `apps/ui`).
 - **Changed a theme token?** An axe contrast failure in either theme fails the story that shows it.
 
 ## Commands

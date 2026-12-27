@@ -1,0 +1,27 @@
+{
+  "name": "@live-sid/ui",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@live-sid/core": "workspace:*",
+    "@live-sid/design-system": "workspace:*"
+  },
+  "devDependencies": {
+    "@storybook/svelte-vite": "^11.1.0",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@types/node": "^24.0.0",
+    "storybook": "^11.1.0",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.6",
+    "vitest": "^5.0.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run"
+  }
+}

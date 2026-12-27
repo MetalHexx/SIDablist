@@ -1,5 +1,5 @@
 # CI. Two required checks gate every pull request:
-#   - verify: install, lint, typecheck, test, build, then publint and attw --pack per library
+#   - verify: install, lint, typecheck, test, the end-to-end suite, build, then publint and attw --pack per library
 #     (libs/* only: app packages are private and not published).
 #   - core-isolated: builds and tests libs/core from a copy outside the workspace, with npm and
 #     nothing else installed — the executable form of core's zero-runtime-dependency rule.
@@ -54,6 +54,23 @@ jobs:
 
       - name: Test
         run: pnpm run test
+
+      # The end-to-end suite launches the real app: Electron loads the built UI, and the smoke spec's
+      # native MIDI binding needs libasound.
+      - name: Install the audio library for the native MIDI binding
+        run: sudo apt-get install -y libasound2t64
+
+      # Ubuntu 24.04 runners restrict unprivileged user namespaces, so Electron's sandbox aborts at
+      # launch from node_modules. This relaxes the runner only: the app keeps `sandbox: true`, and no
+      # `--no-sandbox` is ever added to it.
+      - name: Allow Electron's sandbox on the runner
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Build the UI
+        run: pnpm --filter @live-sid/ui build
+
+      - name: End-to-end
+        run: xvfb-run -a pnpm --filter @live-sid/desktop test:e2e
 
       # App packages (apps/*) are private and not published, so the publish checks cover libs/* only.
       - name: Lint package publish contents (publint)

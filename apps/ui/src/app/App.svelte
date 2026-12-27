@@ -1,0 +1,79 @@
+<script lang="ts">
+  import type { AppCore, ShellBridge } from '@live-sid/core';
+  import { VIEWS, browserShowing, stripShowing } from '@live-sid/core';
+  import ShellPanels from '../shell/ShellPanels.svelte';
+  import ShellTopBar from '../shell/ShellTopBar.svelte';
+  import ViewPlaceholder from '../shell/ViewPlaceholder.svelte';
+  import SettingsDialog from '../settings/SettingsDialog.svelte';
+  import { createCoreState } from './core-state.svelte.js';
+
+  interface Props {
+    core: AppCore;
+    bridge: ShellBridge | undefined;
+  }
+
+  let { core, bridge }: Props = $props();
+
+  // `core` is fixed for the life of the app, so one adapter serves it.
+  // svelte-ignore state_referenced_locally
+  const coreState = createCoreState(core);
+
+  const snapshot = $derived(coreState.snapshot);
+  const layout = $derived(snapshot.layout);
+  // Under a shell the window shows its own background until storage has answered.
+  const ready = $derived(bridge === undefined || snapshot.loaded);
+</script>
+
+{#if ready}
+  <div class="app">
+    <ShellPanels
+      browserOpen={browserShowing(layout)}
+      stripOpen={stripShowing(layout)}
+      developerOpen={layout.developer}
+      developerMode={snapshot.settings.developerMode}
+      sizes={layout.sizes}
+      ontoggle={(panel) => core.togglePanel(panel)}
+      onresize={(panel, size, final) => core.resizePanel(panel, size, final)}
+    >
+      {#snippet top()}
+        <ShellTopBar
+          view={layout.view}
+          platform={bridge?.platform ?? 'windows'}
+          frame={bridge?.frame ?? 'custom'}
+          activity={coreState.activity}
+          warning={snapshot.lateWarning}
+          onview={(view) => core.setView(view)}
+          onacknowledge={() => core.acknowledgeLateFrame()}
+          onsettings={() => core.openSettings()}
+        />
+      {/snippet}
+      {#snippet main()}
+        {#each VIEWS as view (view)}
+          <ViewPlaceholder {view} active={layout.view === view} />
+        {/each}
+      {/snippet}
+    </ShellPanels>
+    <SettingsDialog
+      open={snapshot.settingsOpen}
+      page={snapshot.settingsPage}
+      theme={snapshot.settings.theme}
+      zoom={snapshot.settings.zoom}
+      developerMode={snapshot.settings.developerMode}
+      onclose={() => core.closeSettings()}
+      onpage={(page) => core.showSettingsPage(page)}
+      ontheme={(id) => core.setTheme(id)}
+      onzoom={(level) => core.setZoom(level)}
+      ondeveloper={(on) => core.setDeveloperMode(on)}
+    />
+  </div>
+{/if}
+
+<style>
+  @layer components {
+    .app {
+      inline-size: 100%;
+      block-size: 100vh;
+      overflow: hidden;
+    }
+  }
+</style>

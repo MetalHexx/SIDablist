@@ -24,6 +24,7 @@ Filled in as libraries land — a module missing from this table is a module no 
 | `apps/storage`       | Live SID's storage process: settings, devices, layout and window state in a `node:sqlite` database, served to the app core over message links.                                                                                                                                              | [`apps/storage/AGENTS.md`](./apps/storage/AGENTS.md)             |
 | `apps/playback`      | Live SID's playback process: owns the MIDI devices, plays the built-in test tune through a DJ deck over ASID, and reports activity, timing and late frames.                                                                                                                                 | [`apps/playback/AGENTS.md`](./apps/playback/AGENTS.md)           |
 | `apps/desktop`       | Live SID's thin Electron main: the VS Code-style window, the playback and storage utility processes and the ports between them and the page, security, window state, the minimal macOS menu and the smoke check. Never in the path between the UI and either process.                       | [`apps/desktop/AGENTS.md`](./apps/desktop/AGENTS.md)             |
+| `apps/ui`            | Live SID's renderer: the Svelte 5 shell over the app core, with the top bar, the three views and the Browser, Track Strip and Developer panels, the key map, theming and zoom, and the settings dialog.                                                                                     | [`apps/ui/AGENTS.md`](./apps/ui/AGENTS.md)                       |
 | `apps/design-system` | A generic component kit that knows nothing of the app: the two-tier tokens, themes as data, the closed global style set in cascade layers, the stylelint rules that keep components on tokens, and the Svelte components built on them.                                                     | [`apps/design-system/AGENTS.md`](./apps/design-system/AGENTS.md) |
 | `apps/storybook`     | The design system's workbench: Storybook with every story also run as a test in headless Chromium, with its `play` function and the accessibility check, in the Dark theme and in Light stories.                                                                                            | [`apps/storybook/AGENTS.md`](./apps/storybook/AGENTS.md)         |
 
@@ -90,6 +91,7 @@ pnpm build
 pnpm test
 pnpm lint
 pnpm typecheck
+pnpm test:e2e
 ```
 
 ## Commits
