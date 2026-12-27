@@ -3,3 +3,5 @@ node_modules
 dist
 coverage
 .claude/skills/svelte-core-bestpractices/
+apps/desktop/bundle
+apps/desktop/release

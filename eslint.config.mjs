@@ -15,7 +15,7 @@ const stylisticRulesOff = Object.fromEntries(
 
 export default tseslint.config(
   {
-    ignores: ['**/dist/**', '**/coverage/**'],
+    ignores: ['**/dist/**', '**/coverage/**', 'apps/desktop/bundle/**', 'apps/desktop/release/**'],
   },
   {
     files: ['**/*.ts'],

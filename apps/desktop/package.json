@@ -3,18 +3,23 @@
   "version": "0.0.0",
   "private": true,
   "productName": "Live SID",
+  "description": "Live SID: a DJ instrument for SID hardware over MIDI",
+  "homepage": "https://github.com/MetalHexx/SIDablist",
   "type": "module",
   "main": "dist/main.js",
   "dependencies": {
+    "@julusian/midi": "~3.9.0"
+  },
+  "devDependencies": {
     "@live-sid/core": "workspace:*",
     "@live-sid/design-system": "workspace:*",
     "@live-sid/playback": "workspace:*",
     "@live-sid/storage": "workspace:*",
-    "@live-sid/ui": "workspace:*"
-  },
-  "devDependencies": {
+    "@live-sid/ui": "workspace:*",
     "@types/node": "^24.0.0",
     "electron": "~45.8.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
     "playwright": "^1.66.0",
     "typescript": "^6.0.3",
     "vitest": "^5.0.0"
@@ -25,6 +30,8 @@
     "test": "vitest run",
     "test:e2e": "vitest run -c vitest.e2e.config.ts",
     "start": "electron .",
-    "dev": "node scripts/dev.mjs"
+    "dev": "node scripts/dev.mjs",
+    "bundle": "node scripts/bundle.mjs",
+    "package": "node scripts/bundle.mjs && electron-builder --config electron-builder.config.mjs"
   }
 }

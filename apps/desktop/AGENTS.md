@@ -29,6 +29,13 @@ process talk directly.
   restarted when `dist/` changes; writes `.dev-app/state.json` and `dev.log` (see `.claude/skills/dev-app`).
   Library packages (`libs/*`) are built by `pnpm build`, not watched; neither is `apps/core`'s output for
   the processes' sake: a core edit reaches playback and storage after their next restart.
+- `scripts/bundle.mjs` — `pnpm --filter @live-sid/desktop bundle`: esbuild bundles main, the preload,
+  playback, storage and the MIDI release worker into `bundle/` (gitignored) and copies the UI's
+  `dist/` to `bundle/ui`. It bundles the packages' compiled output, resolved by package name, so
+  `pnpm build` comes first.
+- `electron-builder.config.mjs` — the unsigned installers from `bundle/`, written to `release/`
+  (gitignored) by `pnpm --filter @live-sid/desktop package`; `build/` holds the placeholder icons.
+  `.github/workflows/installers.yml` builds each platform's installer on its own OS and smokes it.
 - `tooling/` — `app-page.mjs` (finds the app's window among Playwright pages; used by `e2e/` and the
   skill) and `log-filter.mjs`.
 - `e2e/` — Playwright driven by Vitest (`pnpm test:e2e`); `launch.ts` is the one way to start the app.
@@ -83,6 +90,47 @@ process talk directly.
 - **`@live-sid/ui` must resolve as `@live-sid/ui/package.json`** (no `exports` field hiding it) and
   build to `dist/index.html`. Without it main logs an error and leaves the window empty.
 
+### Packaging
+
+- **In the bundle, main finds its siblings beside itself.** `bundle.mjs` defines `LIVE_SID_BUNDLED` as
+  `true`, and `main.ts` then takes `playback.js`, `storage.js`, `ui/` and (as ever) `preload.cjs` from
+  its own folder instead of by package name. Run from `dist/` the name is undeclared and the package
+  names are used, so a development run never takes the bundled path.
+- **The release worker's place is fixed by node-midi.** Playback inlines node-midi, so its
+  `new URL('./release/release.worker.js', import.meta.url)` points at `bundle/release/release.worker.js`
+  and `bundle.mjs` emits the worker there. Nothing but the packaged smoke notices a mistake: every
+  port then fails to open. That is why `midiLoaded` is `binding && worker`, where `worker` is playback
+  opening and closing a real release thread.
+- **`@julusian/midi` is the only production dependency; every `@live-sid/*` is a dev dependency.** The
+  bundle inlines the workspace packages, and electron-builder ships each production dependency with
+  its whole tree, so a workspace package left in `dependencies` puts `@sidablist/*` and what they
+  pull in into the installer. The binding stays external because it loads a `.node` file. It is
+  declared here because the app ships it, not because the app imports it: `libs/node-midi` is its one
+  consumer, and the range here (`~3.9.0`) must equal that package's.
+- **electron-builder's own collector copes with pnpm's layout; nothing is staged.** Checked by
+  listing `app.asar` and `app.asar.unpacked`: `node_modules` holds `@julusian/midi`, `pkg-prebuilds`
+  and `tslib` and nothing else. If a newer electron-builder or pnpm breaks that, stage a flat
+  `node_modules` in `bundle.mjs` (`pnpm deploy --prod --legacy`, or a copy) and point `files` at it.
+- **The binding is unpacked and each package carries one prebuild.** `asarUnpack` keeps the module on
+  disk, and a `files` exclusion keeps `prebuilds/midi-${platform}-${arch}` only. `${platform}` is the
+  build host's, so every installer is built on its own OS (CI does). Keep every exclusion in the
+  top-level `files`: a platform's own `files` made only of exclusions makes electron-builder add
+  `**/*` and the whole package folder ships.
+- **Give the architecture without `--`:** `pnpm --filter @live-sid/desktop package --arm64`. pnpm 10
+  passes `--` to the script literally, electron-builder then reads `--arm64` as a positional
+  argument, and the build quietly uses the configured default.
+- **The fuses are part of the product.** `runAsNode`, `NODE_OPTIONS` and `--inspect` are off, and
+  asar integrity and loading only from the archive are on, so nothing in the app can fork the
+  executable as Node (the processes are utility processes) or load code from outside `app.asar`.
+  Read them back with `npx @electron/fuses read --app <executable>`.
+- **The installers are unsigned.** Windows shows SmartScreen. macOS is ad-hoc signed (`identity: '-'`,
+  hardened runtime off, which Apple Silicon needs to run it at all) and Gatekeeper still objects to a
+  downloaded copy. `deb.depends` replaces electron-builder's default list, so that list is repeated
+  with ALSA (`libasound2 | libasound2t64`) added.
+- **A packaged smoke uses the real `userData`,** because `LIVE_SID_USER_DATA` is ignored once
+  packaged, and takes the single-instance lock: quit a running Live SID before running
+  `release/win-unpacked/live-sid.exe --smoke=<file>`.
+
 ## When a change here ripples
 
 - **Changed the `./process` entry of `apps/playback` or `apps/storage`, a message it answers
@@ -110,9 +158,14 @@ process talk directly.
 - **Added a place the window loads from, or a page the UI links to?** The content security policy and
   the navigation guard allow the `app://` origin only (and the development server in development).
   Widen them in `protocol.ts`, deliberately.
-- **Changed how the app is packaged or bundled?** The forked entries, the preload path and the UI's
-  `dist/` are resolved by package name from this package's location. The edge is written when
-  packaging lands.
+- **Changed how the app is packaged or bundled, a process entry's name, or where the UI builds?**
+  `bundle.mjs` names the entries, `main.ts` (`entryOf`, `resolveUiRoot`) names the bundled files and
+  `installers.yml` names the `release/` folders it smokes. Run `pnpm build`, then
+  `pnpm --filter @live-sid/desktop package` and the unpacked app's `--smoke`: all four flags true.
+- **Moved the release worker, or changed `@julusian/midi`'s range in `libs/node-midi`?**
+  `bundle.mjs` reads the worker from node-midi's compiled folder and emits it where node-midi's
+  `workerUrl` default points, and this package's `@julusian/midi` range must equal node-midi's.
+  Detail: [`libs/node-midi/AGENTS.md`](../../libs/node-midi/AGENTS.md).
 
 ## Commands
 
@@ -122,6 +175,7 @@ pnpm --filter @live-sid/desktop test
 pnpm --filter @live-sid/desktop typecheck
 pnpm --filter @live-sid/desktop test:e2e
 pnpm --filter @live-sid/desktop start
+pnpm --filter @live-sid/desktop package [--x64 | --arm64]   # after pnpm build; installers in release/
 pnpm dev
 ```
 
@@ -136,3 +190,5 @@ manager where the overlay misbehaves (the Raspberry Pi's included), pass `--nati
 - [`apps/playback/AGENTS.md`](../playback/AGENTS.md), [`apps/storage/AGENTS.md`](../storage/AGENTS.md) —
   the processes this one forks.
 - [`apps/design-system/AGENTS.md`](../design-system/AGENTS.md) — the theme JSON and sizes read here.
+- [`libs/node-midi/AGENTS.md`](../../libs/node-midi/AGENTS.md) — the release worker file and the
+  binding this package ships.

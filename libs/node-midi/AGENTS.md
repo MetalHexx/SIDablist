@@ -41,7 +41,13 @@ The public surface is `src/index.ts`.
 - **The release thread is a separate compiled file**, `release/release.worker.js`, resolved with
   `new URL('./release/release.worker.js', import.meta.url)` from the module that spawns it. A bundler
   must emit it as its own entry beside that module; inlined into a bundle, the URL points nowhere
-  and every open rejects.
+  and every open rejects. The desktop bundle does so: `apps/desktop/scripts/bundle.mjs` emits it at
+  `release/release.worker.js` beside the bundled playback.
+- **`@julusian/midi` is shipped by `apps/desktop`, at this package's range.** The installer carries
+  the binding as a desktop production dependency, and that range (`~3.9.0`) must equal the one in
+  this `package.json`. The binding stays external to the bundle and loads from `app.asar.unpacked`,
+  which is why `backends/native.ts` resolves it with `createRequire(import.meta.url)`: from the
+  bundle's folder that reaches the app's `node_modules`.
 - **A worker thread inherits its host's `execArgv`.** A host started with `--input-type` (as under
   `node -e` with that flag) has its release thread refused.
 - **Bytes are copied at `send`.** The sink reuses the buffer behind them, so nothing here keeps a
@@ -73,14 +79,18 @@ The public surface is `src/index.ts`.
   meaning plays wrong with no compile error. Run this package's specs and the probe, then
   `pnpm --filter @live-sid/playback test`. Detail: [`apps/playback/AGENTS.md`](../../apps/playback/AGENTS.md).
 - **Changed the backends (`WorkerBackend` in `release/protocol.ts`, `loadNativeBinding`) or how a failed output is
-  handled (`onFailure`, `listingFailed`)?** The packaged desktop build (`apps/desktop`, not yet
-  landed) ships the native module and picks the backend, and a host treats a failed output as
-  missing: a changed backend or failure path leaves an installed app with no output or a crash on a
-  machine without MIDI. When `apps/desktop` lands, its packaging check belongs here too.
+  handled (`onFailure`, `listingFailed`)?** The packaged desktop build (`apps/desktop`) ships the
+  native module and picks the backend, and a host treats a failed output as missing: a changed
+  backend or failure path leaves an installed app with no output or a crash on a machine without
+  MIDI. Its packaged smoke (`pnpm --filter @live-sid/desktop package`, then the unpacked app's
+  `--smoke`) proves the binding loads and a release thread starts: run it.
+- **Changed the `@julusian/midi` range in `package.json`?** `apps/desktop` declares the same range as
+  its one production dependency, so the installer ships the binding this package was written
+  against. Update both.
 - **Moved or renamed `release/release.worker.ts` or `release/release-loop.ts`?** The default
-  `workerUrl` in `midi-system.ts`, the two specs that start a thread and `scripts/probe.mjs` all
-  name the compiled paths, and none is a compile error. Rebuild, run this package's specs and the
-  probe.
+  `workerUrl` in `midi-system.ts`, the two specs that start a thread, `scripts/probe.mjs` and
+  `apps/desktop/scripts/bundle.mjs` all name the compiled paths, and none is a compile error.
+  Rebuild, run this package's specs and the probe, then the desktop package and its smoke.
 - **Changed `MidiOutputPort` (`libs/asid`) or `TimeSource` / `EngineLog` (`libs/core`)?** This port
   implements the first and takes the others in its options; the edges are declared on their side.
   Detail: [`libs/asid/AGENTS.md`](../asid/AGENTS.md), [`libs/core/AGENTS.md`](../core/AGENTS.md).

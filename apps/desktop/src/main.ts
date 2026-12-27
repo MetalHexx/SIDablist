@@ -60,20 +60,34 @@ if (!app.requestSingleInstanceLock()) {
   void run();
 }
 
-function entryOf(specifier: string): string {
-  return fileURLToPath(import.meta.resolve(specifier));
+/**
+ * Set by the bundler (`scripts/bundle.mjs`), and not declared when main runs from `dist/`. In the
+ * bundle the process entries and the UI sit beside main instead of behind package names.
+ */
+declare const LIVE_SID_BUNDLED: boolean | undefined;
+const bundled = typeof LIVE_SID_BUNDLED !== 'undefined' && LIVE_SID_BUNDLED;
+const bundleDir = dirname(fileURLToPath(import.meta.url));
+
+/** A process entry as a file path: beside main in the bundle, else found by package name. */
+function entryOf(specifier: string, bundledFile: string): string {
+  return bundled ? join(bundleDir, bundledFile) : fileURLToPath(import.meta.resolve(specifier));
 }
 
 /** The built UI's folder, or null (and an error in the log) when there is none to serve. */
 function resolveUiRoot(): string | null {
-  let manifest: string;
-  try {
-    manifest = fileURLToPath(import.meta.resolve('@live-sid/ui/package.json'));
-  } catch {
-    mainError('the UI is not installed: @live-sid/ui does not resolve');
-    return null;
+  let dist: string;
+  if (bundled) {
+    dist = join(bundleDir, 'ui');
+  } else {
+    let manifest: string;
+    try {
+      manifest = fileURLToPath(import.meta.resolve('@live-sid/ui/package.json'));
+    } catch {
+      mainError('the UI is not installed: @live-sid/ui does not resolve');
+      return null;
+    }
+    dist = join(dirname(manifest), 'dist');
   }
-  const dist = join(dirname(manifest), 'dist');
   if (!existsSync(join(dist, 'index.html'))) {
     mainError(`the UI is not built: ${join(dist, 'index.html')} is missing`);
     return null;
@@ -102,8 +116,8 @@ async function run(): Promise<void> {
 
   const userData = app.getPath('userData');
   mkdirSync(userData, { recursive: true });
-  const storageEntry = entryOf('@live-sid/storage/process');
-  const playbackEntry = entryOf('@live-sid/playback/process');
+  const storageEntry = entryOf('@live-sid/storage/process', 'storage.js');
+  const playbackEntry = entryOf('@live-sid/playback/process', 'playback.js');
   // Only under the development loop (`pnpm dev`): a rebuilt process is forked again.
   const reloadDir = (entry: string): string | undefined =>
     mode.devServerUrl === null ? undefined : dirname(entry);

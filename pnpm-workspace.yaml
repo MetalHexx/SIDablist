@@ -5,3 +5,4 @@ packages:
 onlyBuiltDependencies:
   - '@julusian/midi'
   - electron
+  - esbuild
