@@ -29,18 +29,18 @@ export default {
   overrides: [
     { files: ['**/*.svelte'], customSyntax: 'postcss-html' },
     {
-      files: ['apps/design-system/src/styles/tokens.css'],
+      files: ['apps/design-system/src/styling/css/tokens.css'],
       rules: { 'unit-disallowed-list': null, 'function-disallowed-list': null },
     },
     {
       files: [
-        'apps/design-system/src/styles/base.css',
-        'apps/design-system/src/styles/utilities.css',
+        'apps/design-system/src/styling/css/base.css',
+        'apps/design-system/src/styling/css/utilities.css',
       ],
       rules: { 'unit-disallowed-list': null },
     },
     {
-      files: ['apps/design-system/src/styles/reset.css'],
+      files: ['apps/design-system/src/styling/css/reset.css'],
       rules: { 'declaration-no-important': null },
     },
   ],

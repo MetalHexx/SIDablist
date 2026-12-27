@@ -1,5 +1,5 @@
 import stylelint from 'stylelint';
-import breakpoints from '../src/tokens/breakpoints.json' with { type: 'json' };
+import breakpoints from '../src/styling/tokens/breakpoints.json' with { type: 'json' };
 
 const {
   createPlugin,

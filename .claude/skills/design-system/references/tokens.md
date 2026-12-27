@@ -4,12 +4,12 @@ Two tiers. A component uses tier two and never names tier one.
 
 ## Tier one: primitives (never used by a component)
 
-- `src/tokens/palette.json`: the raw palette, emitted as `--p-<name>` by the theme.
-- `--p-size-*`, `--p-font-*`, `--p-radius-*` in `src/styles/tokens.css`.
+- `src/styling/tokens/palette.json`: the raw palette, emitted as `--p-<name>` by the theme.
+- `--p-size-*`, `--p-font-*`, `--p-radius-*` in `src/styling/css/tokens.css`.
 
 ## Tier two: semantic (what components use)
 
-- **Color**, assigned by each theme (`src/themes/*.json`): `background`, `foreground`, `card`,
+- **Color**, assigned by each theme (`src/styling/themes/*.json`): `background`, `foreground`, `card`,
   `popover`, `primary`, `secondary`, `muted`, `accent`, `destructive` (each with a `-foreground`
   twin where it carries text), plus `border`, `input`, `ring`, `overlay`, `selection`, `field`,
   `switch-*`, and the state colors `ok`, `playing`, `warning`, `missing`. Used as `var(--foreground)`.
@@ -29,15 +29,15 @@ fails its story; fix the pair in the theme or the component, never silence the c
 
 ## Adding a token
 
-- A non-color token goes in `src/styles/tokens.css`, a primitive first when the scale lacks the value,
-  then the semantic name.
-- A color token goes in `SEMANTIC_COLOR_TOKENS` (`src/theming/index.ts`) and in **every** theme JSON,
-  or `parseTheme` throws at import.
+- A non-color token goes in `src/styling/css/tokens.css`, a primitive first when the scale lacks the
+  value, then the semantic name.
+- A color token goes in `SEMANTIC_COLOR_TOKENS` (`src/styling/theming/index.ts`) and in **every**
+  theme JSON, or `parseTheme` throws at import.
 
 ## Adding a theme
 
-Copy `src/themes/dark.json` to a new file, change `id`, `label`, `scheme` and the assignments (each a
-palette name or `{ mix, percent }`; `window` takes plain palette names, since Electron needs hex), and
-add it to `THEMES` in `src/theming/index.ts`. The toolbar in the workbench lists `THEMES` entries by
-hand in `apps/storybook/.storybook/preview.ts`; add it there too, and give color-carrying stories a
-variant in it.
+Copy `src/styling/themes/dark.json` to a new file, change `id`, `label`, `scheme` and the assignments
+(each a palette name or `{ mix, percent }`; `window` takes plain palette names, since Electron needs
+hex), and add it to `THEMES` in `src/styling/theming/index.ts`. The toolbar in the workbench lists
+`THEMES` entries by hand in `apps/storybook/.storybook/preview.ts`; add it there too, and give
+color-carrying stories a variant in it.

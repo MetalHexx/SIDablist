@@ -1,7 +1,7 @@
 # Stories
 
 A story is a page in the workbench and a test in CI. Files sit beside the component:
-`src/atoms/<name>/<Name>.stories.svelte`, which is what the workbench's glob matches.
+`src/components/atoms/<name>/<Name>.stories.svelte`, which is what the workbench's glob matches.
 
 ## The shape (Svelte CSF)
 
@@ -36,7 +36,7 @@ A story is a page in the workbench and a test in CI. Files sit beside the compon
 - One `<Story>` per state. A component that takes children renders them in a `template` snippet; a
   shared snippet at the top of the file serves several stories (`template={all}`).
 - `title` is `Atoms/<Name>`, `Molecules/<Name>`, `Organisms/<Name>` or `Templates/<Name>`, matching the
-  level. Files sit in `src/<level>/<name>/`.
+  level. Files sit in `src/components/<level>/<name>/`.
 - Stories take their styles from the design system only. No `<style>` for looks; a layout helper must
   use tokens and sit in `@layer components`.
 

@@ -24,7 +24,7 @@ The package's `AGENTS.md` says what it owns and what bites; this says how to bui
 - **Bits UI and shadcn-svelte are for reading only.** Never install or paste them.
 - **Semantic tokens only, never raw values.** `--foreground`, `--space-3`, `--radius-md`; no `--p-*`,
   hex, named color, `rgb()`, `color-mix()`, or `px`/`rem`/`em`/`pt`/`ms`/`s`. A missing value is a new
-  token in `src/styles/tokens.css`, not a literal. Every color comes from the theme.
+  token in `src/styling/css/tokens.css`, not a literal. Every color comes from the theme.
 - **Component styles go inside `@layer components`.** No `:global`, no `!important`.
 - **A changing value goes in as a custom property** (`style:--panel-size={size}`); no `style`
   attribute.

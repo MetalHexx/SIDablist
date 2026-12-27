@@ -9,10 +9,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
-    "./styles.css": "./src/styles/index.css",
-    "./theming": "./src/theming/index.ts",
-    "./tokens/*.json": "./src/tokens/*.json",
-    "./themes/*.json": "./src/themes/*.json"
+    "./styles.css": "./src/styling/css/index.css",
+    "./theming": "./src/styling/theming/index.ts",
+    "./tokens/*.json": "./src/styling/tokens/*.json",
+    "./themes/*.json": "./src/styling/themes/*.json"
   },
   "devDependencies": {
     "@storybook/svelte-vite": "^11.1.0",

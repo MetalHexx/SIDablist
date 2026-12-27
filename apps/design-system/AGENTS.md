@@ -11,17 +11,17 @@ style set and the Svelte components built on them. Private, and consumed as sour
 
 ## How it works
 
-- `src/tokens/`: tier one. `palette.json` is the raw palette; `breakpoints.json` and `sizes.json`
-  are data that CSS, TypeScript and Electron main all read.
-- `src/themes/`: tier two. One JSON file per theme assigns every semantic token a palette name or a
-  `{ mix, percent }`. Themes are data: a new theme needs no component change.
-- `src/theming/`: the one validator (`parseTheme`) and everything that turns a theme into CSS
+- `src/styling/tokens/`: tier one. `palette.json` is the raw palette; `breakpoints.json` and
+  `sizes.json` are data that CSS, TypeScript and Electron main all read.
+- `src/styling/themes/`: tier two. One JSON file per theme assigns every semantic token a palette
+  name or a `{ mix, percent }`. Themes are data: a new theme needs no component change.
+- `src/styling/theming/`: the one validator (`parseTheme`) and everything that turns a theme into CSS
   (`themeCss`, `applyTheme`), canvas colors (`readThemeColors`) or Electron hex (`windowColors`).
-- `src/styles/`: the closed global set, `index.css` ordering the layers `reset, tokens, base,
+- `src/styling/css/`: the closed global set, `index.css` ordering the layers `reset, tokens, base,
 components`.
-- `src/<level>/<name>/` (`atoms`, `molecules`, `organisms`, `templates`): a `<Name>.svelte` and its
-  `<Name>.stories.svelte`; the stories are the tests, run by `apps/storybook`. `src/index.ts` exports
-  each component.
+- `src/components/<level>/<name>/` (`atoms`, `molecules`, `organisms`, `templates`): a
+  `<Name>.svelte` and its `<Name>.stories.svelte`; the stories are the tests, run by
+  `apps/storybook`. `src/index.ts` exports each component.
 - `stylelint/`: the local stylelint plugin; the config that applies it is the root
   `stylelint.config.mjs`, which covers every Svelte package.
 
@@ -103,7 +103,7 @@ SvelteKit documentation. Here's how to use the available tools effectively:
   nothing fails to compile and the value silently falls back to nothing. Run `pnpm lint` and the
   package's tests.
 - **Added a name to `SEMANTIC_COLOR_TOKENS`?** Every theme JSON must assign it or `parseTheme`
-  throws on import. Add it to each file in `src/themes/`.
+  throws on import. Add it to each file in `src/styling/themes/`.
 - **Added a stylelint rule or an exemption?** The one root `stylelint.config.mjs` covers every
   Svelte package, so a loosened rule loosens it for `apps/ui` too. Change the rule there and update
   the Conventions above.
