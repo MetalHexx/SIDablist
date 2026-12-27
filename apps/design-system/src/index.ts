@@ -33,3 +33,13 @@ export { default as NavItem } from './molecules/nav-item/NavItem.svelte';
 export { default as ListRow } from './molecules/list-row/ListRow.svelte';
 export { default as StatRow } from './molecules/stat-row/StatRow.svelte';
 export { default as StepIndicator } from './molecules/step-indicator/StepIndicator.svelte';
+
+export { default as Panel } from './organisms/panel/Panel.svelte';
+export { default as Dialog } from './organisms/dialog/Dialog.svelte';
+export { default as SideNav } from './organisms/side-nav/SideNav.svelte';
+export { default as TopBar } from './organisms/top-bar/TopBar.svelte';
+export { default as SelectableList } from './organisms/selectable-list/SelectableList.svelte';
+
+export { default as AppShell } from './templates/app-shell/AppShell.svelte';
+export { default as SettingsLayout } from './templates/settings-layout/SettingsLayout.svelte';
+export { default as ListAndDetail } from './templates/list-and-detail/ListAndDetail.svelte';

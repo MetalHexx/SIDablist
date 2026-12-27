@@ -84,6 +84,7 @@
 :root,
 [data-density='desktop'] {
   --size-titlebar: 36px;
+  --size-traffic-inset: 0px;
   --size-winctl: 46px;
   --size-traffic: 12px;
   --size-control: 26px;

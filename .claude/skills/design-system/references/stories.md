@@ -35,7 +35,8 @@ A story is a page in the workbench and a test in CI. Files sit beside the compon
   refuses to load.
 - One `<Story>` per state. A component that takes children renders them in a `template` snippet; a
   shared snippet at the top of the file serves several stories (`template={all}`).
-- `title` is `Atoms/<Name>`, `Molecules/<Name>` and so on, matching the level.
+- `title` is `Atoms/<Name>`, `Molecules/<Name>`, `Organisms/<Name>` or `Templates/<Name>`, matching the
+  level. Files sit in `src/<level>/<name>/`.
 - Stories take their styles from the design system only. No `<style>` for looks; a layout helper must
   use tokens and sit in `@layer components`.
 
@@ -47,6 +48,13 @@ A story is a page in the workbench and a test in CI. Files sit beside the compon
   DOM or on a `fn()` callback. Skip pixel snapshots and class or CSS-value assertions.
 - Events are synthetic: they cannot open a native `<select>` picker or arrow through it. Use
   `selectOptions` and assert focus.
+- A synthetic key press never reaches the browser's own handling, so `{Escape}` does not close a native
+  `<dialog>`. Dispatch the `cancel` event the browser would raise: `dialog.dispatchEvent(new Event('cancel',
+{ cancelable: true }))`.
+- State a story needs (an `open` flag, a size) lives in the story file's instance `<script>`, one
+  variable per story; the template passes it in and updates it from the component's callbacks.
+- A layout story gives its component a stage sized from tokens (`--size-dialog-w`, `--size-list-max`);
+  the container-query stories pick a stage on either side of the `compact` size.
 - A tooltip or other popover lives in the top layer; find it with `canvasElement.querySelector`, not a
   role query, while it is hidden.
 

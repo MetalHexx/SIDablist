@@ -30,6 +30,14 @@ The package's `AGENTS.md` says what it owns and what bites; this says how to bui
   attribute.
 - **No `title` attribute.** Tooltips come from the design system's `Tooltip` (or `IconButton`'s
   `tooltip`), never the browser's.
+- **A hidden panel stays mounted.** Folding hides its content with `hidden`; it never destroys or
+  rebuilds it, because the app puts live views and canvas content there. Anything that folds, tabs or
+  switches views follows the same rule.
+- **Templates never assume a window size.** They size from their container: grid tracks, container
+  queries at the named sizes (`compact`, `medium`, `wide`), and `min-*: 0` so a region shrinks rather
+  than forcing the window. No `vw`, `vh` or window `@media` for layout.
+- **Drag regions live only in `TopBar`.** `-webkit-app-region` is set there and nowhere else; no other
+  component makes part of the window draggable.
 - **Every component has stories covering its states**, with `play` for interaction and keyboard
   behavior, and they pass the accessibility check in the Dark theme (and Light, where color carries
   meaning). No story means no test.

@@ -19,8 +19,9 @@ style set and the Svelte components built on them. Private, and consumed as sour
   (`themeCss`, `applyTheme`), canvas colors (`readThemeColors`) or Electron hex (`windowColors`).
 - `src/styles/`: the closed global set, `index.css` ordering the layers `reset, tokens, base,
 components`.
-- `src/atoms/<name>/`: a `<Name>.svelte` and its `<Name>.stories.svelte`; the stories are the tests,
-  run by `apps/storybook`. `src/index.ts` exports each component.
+- `src/<level>/<name>/` (`atoms`, `molecules`, `organisms`, `templates`): a `<Name>.svelte` and its
+  `<Name>.stories.svelte`; the stories are the tests, run by `apps/storybook`. `src/index.ts` exports
+  each component.
 - `stylelint/`: the local stylelint plugin; the config that applies it is the root
   `stylelint.config.mjs`, which covers every Svelte package.
 
@@ -43,6 +44,8 @@ components`.
   stays workable.
 - **Panel sizes are not tokens.** They live in the app core (`PANEL_LIMITS`, `DEFAULT_LAYOUT.sizes`)
   and reach Panel as `min`, `max` and `size` props; a CSS copy would drift from the script's.
+- **`--size-traffic-inset`** is the strip macOS's traffic lights take at the start of `TopBar`. It is
+  `0px` here; the app sets it on macOS.
 - **The top bar height has one data twin.** `--size-titlebar` in `tokens.css` equals
   `topBarHeightPx` in `sizes.json`; a spec holds them together.
 - **No component-library dependency.** Bits UI and shadcn-svelte are read, never installed or
