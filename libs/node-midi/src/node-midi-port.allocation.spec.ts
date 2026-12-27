@@ -33,7 +33,8 @@ describe('a port on the send path', () => {
     const open = await openPort();
     const packet = Uint8Array.from([0xf0, 0x2d, 0x4e, 0x01, 0x02, 0x03, 0x04, 0x05, 0xf7]);
 
-    const seen = new Float64Array(1);
+    // Int32, not Float64: adding into it allocates nothing even before the loop is optimised.
+    const seen = new Int32Array(1);
 
     // Never due, so the scheduled lane fills until a cancel clears it; some sends meet a full lane.
     const sends = (): void => {
