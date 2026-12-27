@@ -1,0 +1,115 @@
+/*
+  Non-color tokens. Colors and shadows come from the active theme (see theming), which brings the
+  palette as --p-<name>. The --p-size, --p-font and --p-radius scales are primitives: components use
+  the semantic names below, never these.
+*/
+:root {
+  /* primitives · scales */
+  --p-size-1: 1px;
+  --p-size-2: 2px;
+  --p-size-3: 3px;
+  --p-size-4: 4px;
+  --p-size-6: 6px;
+  --p-size-8: 8px;
+  --p-size-10: 10px;
+  --p-size-12: 12px;
+  --p-size-16: 16px;
+  --p-size-20: 20px;
+  --p-size-24: 24px;
+  --p-font-10: 10.5px;
+  --p-font-11: 11px;
+  --p-font-12: 12px;
+  --p-font-13: 13px;
+  --p-font-14: 14px;
+  --p-font-15: 15px;
+  --p-font-20: 20px;
+  --p-radius-4: 4px;
+  --p-radius-6: 6px;
+  --p-radius-8: 8px;
+  --p-radius-10: 10px;
+
+  /* semantic · space */
+  --space-0: var(--p-size-2);
+  --space-1: var(--p-size-4);
+  --space-2: var(--p-size-6);
+  --space-3: var(--p-size-8);
+  --space-4: var(--p-size-10);
+  --space-5: var(--p-size-12);
+  --space-6: var(--p-size-16);
+  --space-7: var(--p-size-20);
+  --space-8: var(--p-size-24);
+  --space-tabs-pad: var(--p-size-3);
+
+  /* semantic · type */
+  --font-ui:
+    'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'BlinkMacSystemFont',
+    'SF Pro Text', 'Helvetica Neue', sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', 'SF Mono', 'Menlo', 'Consolas', monospace;
+  --text-caption: var(--p-font-10);
+  --text-small: var(--p-font-11);
+  --text-body: var(--p-font-12);
+  --text-control: var(--p-font-12);
+  --text-title: var(--p-font-14);
+  --text-heading: var(--p-font-15);
+  --text-display: var(--p-font-20);
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-strong: 600;
+  --tracking-caps: 0.07em;
+
+  /* semantic · shape and lines */
+  --size-line: var(--p-size-1);
+  --size-ring: var(--p-size-2);
+  --size-ring-offset: var(--p-size-2);
+  --size-accent-line: var(--p-size-2);
+  --radius-sm: var(--p-radius-4);
+  --radius-md: var(--p-radius-6);
+  --radius-lg: var(--p-radius-8);
+  --radius-xl: var(--p-radius-10);
+  --radius-pill: 999px;
+
+  /* semantic · motion */
+  --motion-fast: 90ms;
+  --motion-base: 150ms;
+
+  /* semantic · operating-system colors that never follow the theme */
+  --traffic-close: var(--p-mac-close);
+  --traffic-min: var(--p-mac-min);
+  --traffic-zoom: var(--p-mac-zoom);
+}
+
+/* Density is a token set of its own; Bootstrap ships desktop only. */
+:root,
+[data-density='desktop'] {
+  --size-titlebar: 36px;
+  --size-winctl: 46px;
+  --size-traffic: 12px;
+  --size-control: 26px;
+  --size-control-sm: 22px;
+  --size-tabs: 28px;
+  --size-panel-head: 28px;
+  --size-fold-bar: 24px;
+  --size-grip: 8px;
+  --size-row: 46px;
+  --size-stat-row: 30px;
+  --size-list-head: 36px;
+  --size-nav-item: 28px;
+  --size-badge: 18px;
+  --size-dot: 6px;
+  --size-lamp: 8px;
+  --size-lamp-sm: 6px;
+  --size-switch-w: 28px;
+  --size-switch-h: 16px;
+  --size-seg-min: 44px;
+  --size-field-max: 260px;
+  --size-select-sm: 160px;
+  --size-form-label: 84px;
+  --size-form-max: 480px;
+  --size-settings-nav: 180px;
+  --size-list-min: 220px;
+  --size-list-max: 340px;
+  --size-dialog-w: 900px;
+  --size-dialog-h: 600px;
+  --size-dialog-head: 46px;
+  --size-center-min: 240px;
+}

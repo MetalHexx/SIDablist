@@ -1,0 +1,72 @@
+html {
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  line-height: 1.35;
+  color: var(--foreground);
+  background: var(--background);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+  scrollbar-color: var(--scrollbar) transparent;
+  scrollbar-width: thin;
+}
+
+a,
+button,
+select,
+summary,
+label,
+[role='button'],
+[role='tab'],
+[role='switch'],
+[role='menuitem'] {
+  cursor: default;
+}
+
+input,
+textarea,
+[contenteditable] {
+  user-select: text;
+  cursor: text;
+}
+
+img,
+svg,
+a {
+  -webkit-user-drag: none;
+}
+
+::selection {
+  background: var(--selection);
+}
+
+:focus-visible {
+  outline: var(--size-ring) solid var(--ring);
+  outline-offset: var(--size-ring-offset);
+}
+
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-base: 0ms;
+  }
+}
+
+@media (forced-colors: active) {
+  html {
+    scrollbar-color: auto;
+  }
+
+  :focus-visible {
+    outline-color: highlight;
+  }
+
+  ::selection {
+    color: highlighttext;
+    background: highlight;
+  }
+}

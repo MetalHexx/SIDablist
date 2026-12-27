@@ -1,6 +1,7 @@
 // @ts-check
 import tseslint from 'typescript-eslint';
 import importX from 'eslint-plugin-import-x';
+import svelte from 'eslint-plugin-svelte';
 
 // Vendored trees keep upstream style; only stylistic preference rules are waived there.
 // `tseslint.configs.stylistic` is itself an array of config objects (its own base config plus
@@ -23,7 +24,44 @@ export default tseslint.config(
       'import-x': importX,
     },
     rules: {
-      'import-x/extensions': ['error', 'ignorePackages', { ts: 'never', js: 'always' }],
+      'import-x/extensions': [
+        'error',
+        'ignorePackages',
+        { ts: 'never', js: 'always', svelte: 'always' },
+      ],
+    },
+  },
+  ...svelte.configs.recommended.map((config) => ({
+    ...config,
+    files: config.files ?? ['**/*.svelte', '**/*.svelte.ts'],
+  })),
+  {
+    files: ['**/*.svelte', '**/*.svelte.ts'],
+    languageOptions: {
+      parserOptions: { parser: tseslint.parser },
+    },
+    plugins: {
+      'import-x': importX,
+    },
+    rules: {
+      'import-x/extensions': [
+        'error',
+        'ignorePackages',
+        { ts: 'never', js: 'always', svelte: 'always' },
+      ],
+      // A changing value goes in as a custom property: style:--panel-size={size}.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "SvelteAttribute[key.name='style']",
+          message:
+            'no style attribute: use a class, and pass a changing value as style:--name={value}',
+        },
+        {
+          selector: 'SvelteStyleDirective:not([key.name.name=/^--/])',
+          message: 'a style: directive may only set a custom property (style:--name={value})',
+        },
+      ],
     },
   },
   {
@@ -130,6 +168,23 @@ export default tseslint.config(
         { name: 'window', message: 'app core takes environment through an injected port' },
         { name: 'document', message: 'app core takes environment through an injected port' },
         { name: 'navigator', message: 'app core takes environment through an injected port' },
+        { name: 'localStorage', message: 'storage is a process behind a message link' },
+        { name: 'sessionStorage', message: 'storage is a process behind a message link' },
+        { name: 'indexedDB', message: 'storage is a process behind a message link' },
+      ],
+    },
+  },
+  {
+    // The Svelte packages persist nothing themselves: storage is a process behind a message link.
+    files: [
+      'apps/ui/**/*.ts',
+      'apps/ui/**/*.svelte',
+      'apps/design-system/**/*.ts',
+      'apps/design-system/**/*.svelte',
+    ],
+    rules: {
+      'no-restricted-globals': [
+        'error',
         { name: 'localStorage', message: 'storage is a process behind a message link' },
         { name: 'sessionStorage', message: 'storage is a process behind a message link' },
         { name: 'indexedDB', message: 'storage is a process behind a message link' },
