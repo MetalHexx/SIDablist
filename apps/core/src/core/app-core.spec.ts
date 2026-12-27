@@ -51,7 +51,6 @@ function setup() {
   const warnings: string[] = [];
   const errors: string[] = [];
   const core = createAppCore({
-    platform: 'windows',
     newId: () => `d${++ids}`,
     timers: clock.timers,
     log: { warn: (m) => warnings.push(m), error: (m) => errors.push(m) },

@@ -1,5 +1,5 @@
 import type { DeviceEntry, DevicePatch, DeviceTypeInfo } from '../devices/index.js';
-import type { ActionId, Platform } from '../keys/index.js';
+import type { ActionId } from '../keys/index.js';
 import type {
   Link,
   PlaybackInbound,
@@ -80,7 +80,6 @@ export interface CoreLog {
 }
 
 export interface AppCoreOptions {
-  readonly platform: Platform;
   readonly newId: () => string;
   /** Core reads no global timer: the layout save delay and the load timeout run on these. */
   readonly timers: CoreTimers;

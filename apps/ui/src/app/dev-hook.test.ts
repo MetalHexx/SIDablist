@@ -3,7 +3,6 @@ import { createAppCore, type ShellBridge } from '@live-sid/core';
 import { installDevHook } from './dev-hook.js';
 
 const core = createAppCore({
-  platform: 'windows',
   newId: () => 'id',
   timers: { setTimeout: () => 0, clearTimeout: () => undefined },
 });

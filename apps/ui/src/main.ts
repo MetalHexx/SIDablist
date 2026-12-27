@@ -9,7 +9,6 @@ import { installKeyboard } from './app/keyboard.js';
 import { suppressWebBehaviors } from './app/native-feel.js';
 
 const core = createAppCore({
-  platform: bridge?.platform ?? 'windows',
   newId: () => crypto.randomUUID(),
   timers: {
     setTimeout: (fn, ms) => window.setTimeout(fn, ms),
@@ -17,6 +16,10 @@ const core = createAppCore({
   },
   log: { warn: (message) => console.warn(message), error: (message) => console.error(message) },
 });
+
+// The tokens key the macOS traffic-light inset on these two.
+document.documentElement.dataset.platform = bridge?.platform ?? 'windows';
+document.documentElement.dataset.frame = bridge?.frame ?? 'custom';
 
 bridge?.onFlush(() => core.flush());
 window.addEventListener('pagehide', () => void core.flush());

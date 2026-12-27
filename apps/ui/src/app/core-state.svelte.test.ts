@@ -12,7 +12,6 @@ import { createCoreState, type CoreState } from './core-state.svelte.js';
 function newCore(): AppCore {
   let ids = 0;
   return createAppCore({
-    platform: 'windows',
     newId: () => `d${++ids}`,
     timers: { setTimeout: () => 0, clearTimeout: () => undefined },
   });

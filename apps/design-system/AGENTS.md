@@ -45,7 +45,8 @@ components`.
 - **Panel sizes are not tokens.** They live in the app core (`PANEL_LIMITS`, `DEFAULT_LAYOUT.sizes`)
   and reach Panel as `min`, `max` and `size` props; a CSS copy would drift from the script's.
 - **`--size-traffic-inset`** is the strip macOS's traffic lights take at the start of `TopBar`. It is
-  `0px` here; the app sets it on macOS.
+  `0px` by default and `88px` under `:root[data-platform='mac'][data-frame='custom']` in
+  `tokens.css`; the app sets those two attributes on the document (`apps/ui/src/main.ts`).
 - **The top bar height has one data twin.** `--size-titlebar` in `tokens.css` equals
   `topBarHeightPx` in `sizes.json`; a spec holds them together.
 - **No component-library dependency.** Bits UI and shadcn-svelte are read, never installed or

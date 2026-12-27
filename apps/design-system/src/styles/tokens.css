@@ -117,3 +117,8 @@
   --size-dialog-head: 46px;
   --size-center-min: 240px;
 }
+
+/* macOS draws its traffic lights at the start of a custom title bar; the bar leaves them this much. */
+:root[data-platform='mac'][data-frame='custom'] {
+  --size-traffic-inset: 88px;
+}

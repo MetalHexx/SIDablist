@@ -97,7 +97,6 @@ describe('app core over storage', () => {
     const open = async () => {
       const store = openStore(path);
       const core = createAppCore({
-        platform: 'windows',
         newId: () => `d${++ids}`,
         timers: fakeTimers(),
       });

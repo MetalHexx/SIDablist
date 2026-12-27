@@ -22,8 +22,6 @@
   const VIEW_OPTIONS = VIEWS.map((id) => ({ value: id, label: VIEW_LABELS[id] }));
 
   const custom = $derived(frame === 'custom');
-  // macOS draws its window buttons at the start of a custom bar; the bar leaves them this much room.
-  const trafficInset = $derived(custom && platform === 'mac' ? '88px' : undefined);
 
   function choose(value: string) {
     const next = VIEWS.find((id) => id === value);
@@ -31,7 +29,7 @@
   }
 </script>
 
-<div class="host" style:--size-traffic-inset={trafficInset}>
+<div class="host">
   <TopBar windowControls={custom ? 'overlay' : 'none'}>
     {#snippet center()}
       <SegmentedControl label="View" options={VIEW_OPTIONS} value={view} onchange={choose} />
