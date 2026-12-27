@@ -48,6 +48,10 @@ jobs:
       - name: Typecheck
         run: pnpm run typecheck
 
+      # The workbench runs every story in headless Chromium; the browser is not part of node_modules.
+      - name: Install Chromium for the workbench
+        run: pnpm --filter @live-sid/storybook exec playwright install --with-deps chromium
+
       - name: Test
         run: pnpm run test
 

@@ -4,6 +4,11 @@ A generic component kit that knows nothing of the app: the tokens, the themes, t
 style set and the Svelte components built on them. Private, and consumed as source by Vite apps
 (`apps/ui`, Storybook), so there is no build step.
 
+> How to build a component here (atomic levels, the native platform first, the shadcn look, the
+> token rules, stories and the accessibility check) lives in the `design-system` skill:
+> [`.claude/skills/design-system/SKILL.md`](../../.claude/skills/design-system/SKILL.md). Load it
+> before writing or changing a component.
+
 ## How it works
 
 - `src/tokens/`: tier one. `palette.json` is the raw palette; `breakpoints.json` and `sizes.json`
@@ -14,6 +19,8 @@ style set and the Svelte components built on them. Private, and consumed as sour
   (`themeCss`, `applyTheme`), canvas colors (`readThemeColors`) or Electron hex (`windowColors`).
 - `src/styles/`: the closed global set, `index.css` ordering the layers `reset, tokens, base,
 components`.
+- `src/atoms/<name>/`: a `<Name>.svelte` and its `<Name>.stories.svelte`; the stories are the tests,
+  run by `apps/storybook`. `src/index.ts` exports each component.
 - `stylelint/`: the local stylelint plugin; the config that applies it is the root
   `stylelint.config.mjs`, which covers every Svelte package.
 
@@ -96,10 +103,18 @@ SvelteKit documentation. Here's how to use the available tools effectively:
   Svelte package, so a loosened rule loosens it for `apps/ui` too. Change the rule there and update
   the Conventions above.
 
+- **Renamed `applyTheme`, the `styles.css` export or the `*.stories.svelte` naming?** The workbench
+  (`apps/storybook`) reads all three: its preview applies themes through `applyTheme` and imports
+  `styles.css`, and its story glob matches `*.stories.svelte`. Nothing fails to compile; stories
+  render unstyled or vanish. Run `pnpm --filter @live-sid/storybook test`.
+- **Changed a theme color?** Story tests run axe in the Dark theme and in Light stories; a contrast
+  failure fails CI. Check the pairs in both themes.
+
 ## Commands
 
 ```
 pnpm --filter @live-sid/design-system test
 pnpm --filter @live-sid/design-system typecheck
+pnpm --filter @live-sid/storybook test
 pnpm lint
 ```

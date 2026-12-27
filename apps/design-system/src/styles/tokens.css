@@ -13,6 +13,7 @@
   --p-size-8: 8px;
   --p-size-10: 10px;
   --p-size-12: 12px;
+  --p-size-14: 14px;
   --p-size-16: 16px;
   --p-size-20: 20px;
   --p-size-24: 24px;
@@ -71,6 +72,7 @@
   /* semantic · motion */
   --motion-fast: 90ms;
   --motion-base: 150ms;
+  --motion-pulse: 1400ms;
 
   /* semantic · operating-system colors that never follow the theme */
   --traffic-close: var(--p-mac-close);
@@ -98,6 +100,7 @@
   --size-dot: 6px;
   --size-lamp: 8px;
   --size-lamp-sm: 6px;
+  --size-icon: var(--p-size-14);
   --size-switch-w: 28px;
   --size-switch-h: 16px;
   --size-seg-min: 44px;

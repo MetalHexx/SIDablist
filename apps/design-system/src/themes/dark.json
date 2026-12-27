@@ -17,7 +17,7 @@
     "muted-foreground": "zinc-400",
     "accent": "zinc-800",
     "accent-foreground": "zinc-50",
-    "destructive": "red-500",
+    "destructive": "red-600",
     "destructive-foreground": "white",
     "border": {
       "mix": "white",

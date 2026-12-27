@@ -1,0 +1,35 @@
+<script module lang="ts">
+  import { defineMeta } from '@storybook/svelte-vite';
+  import { expect, fn, userEvent, waitFor } from 'storybook/test';
+  import IconButton from './IconButton.svelte';
+
+  const { Story } = defineMeta({
+    title: 'Atoms/IconButton',
+    component: IconButton,
+    args: { label: 'Settings', icon: 'gear', onclick: fn() },
+  });
+</script>
+
+<Story
+  name="Default"
+  play={async ({ canvas, args }) => {
+    const button = canvas.getByRole('button', { name: 'Settings' });
+    await userEvent.click(button);
+    await expect(args.onclick).toHaveBeenCalledTimes(1);
+  }}
+/>
+
+<Story
+  name="With tooltip"
+  args={{ tooltip: 'Open settings' }}
+  play={async ({ canvas, canvasElement }) => {
+    const button = canvas.getByRole('button', { name: 'Settings' });
+    await expect(button).toHaveAccessibleDescription('Open settings');
+    await userEvent.tab();
+    await expect(button).toHaveFocus();
+    const tip = canvasElement.querySelector<HTMLElement>('[role="tooltip"]')!;
+    await waitFor(() => expect(tip).toBeVisible());
+  }}
+/>
+
+<Story name="Outline" args={{ variant: 'outline', icon: 'plus', label: 'Add' }} />

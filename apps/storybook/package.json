@@ -1,0 +1,28 @@
+{
+  "name": "@live-sid/storybook",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@live-sid/design-system": "workspace:*",
+    "@storybook/addon-a11y": "^11.1.0",
+    "@storybook/addon-vitest": "^11.1.0",
+    "@storybook/svelte-vite": "^11.1.0",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@types/node": "^24.0.0",
+    "@vitest/browser": "5.0.0",
+    "@vitest/browser-playwright": "5.0.0",
+    "playwright": "^1.66.0",
+    "storybook": "^11.1.0",
+    "svelte": "^5.63.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.6",
+    "vitest": "5.0.0"
+  },
+  "scripts": {
+    "storybook": "storybook dev -p 6006",
+    "build-storybook": "storybook build",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

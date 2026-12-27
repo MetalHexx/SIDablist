@@ -1,0 +1,59 @@
+# Stories
+
+A story is a page in the workbench and a test in CI. Files sit beside the component:
+`src/atoms/<name>/<Name>.stories.svelte`, which is what the workbench's glob matches.
+
+## The shape (Svelte CSF)
+
+```svelte
+<script module lang="ts">
+  import { defineMeta } from '@storybook/svelte-vite';
+  import { expect, fn, userEvent } from 'storybook/test';
+  import Button from './Button.svelte';
+
+  const { Story } = defineMeta({
+    title: 'Atoms/Button',
+    component: Button,
+    args: { onclick: fn() },
+  });
+</script>
+
+<Story
+  name="Default"
+  play={async ({ canvas, args }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+    await expect(args.onclick).toHaveBeenCalledTimes(1);
+  }}
+>
+  {#snippet template(args)}
+    <Button {...args}>Save</Button>
+  {/snippet}
+</Story>
+```
+
+- `defineMeta` comes from `@storybook/svelte-vite`; Svelte CSF is built in, and the separate addon
+  refuses to load.
+- One `<Story>` per state. A component that takes children renders them in a `template` snippet; a
+  shared snippet at the top of the file serves several stories (`template={all}`).
+- `title` is `Atoms/<Name>`, `Molecules/<Name>` and so on, matching the level.
+- Stories take their styles from the design system only. No `<style>` for looks; a layout helper must
+  use tokens and sit in `@layer components`.
+
+## `play`
+
+- `canvas` queries the story; `userEvent`, `expect`, `fn`, `waitFor` come from `storybook/test`.
+  Query by role and accessible name, as a user finds things.
+- Cover keyboard behavior (`userEvent.tab()`, `userEvent.keyboard('{Escape}')`) and the effect on the
+  DOM or on a `fn()` callback. Skip pixel snapshots and class or CSS-value assertions.
+- Events are synthetic: they cannot open a native `<select>` picker or arrow through it. Use
+  `selectOptions` and assert focus.
+- A tooltip or other popover lives in the top layer; find it with `canvasElement.querySelector`, not a
+  role query, while it is hidden.
+
+## The accessibility check
+
+`preview.ts` sets `parameters.a11y.test = 'error'`, so any axe violation fails the story's test,
+including color contrast. The suite runs in the Dark theme, the toolbar default. Where color carries
+meaning (Badge, Lamp, Switch), add a story with `globals={{ theme: 'light' }}` so Light is checked
+too. Do not turn the check off for a story to make it pass; fix the component. A control that needs a
+name from outside (a `TextField`) gets `aria-label` in the story's args or a `Label`.
