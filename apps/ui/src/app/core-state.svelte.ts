@@ -17,12 +17,18 @@ export function createCoreState(core: AppCore): CoreState {
   let activity = $state(0);
   let timing = $state.raw<TimingSnapshot | null>(null);
 
-  $effect(() => {
+  /** Takes the new snapshot. Settings opened with nothing selected select the first switched-on device. */
+  function take() {
     snapshot = core.getSnapshot();
+    if (!snapshot.settingsOpen || snapshot.selectedDevice !== null) return;
+    const first = snapshot.entries.find((entry) => entry.device?.on === true)?.device;
+    if (first !== undefined && first !== null) core.selectDevice(first.id);
+  }
+
+  $effect(() => {
+    take();
     const release = [
-      core.subscribe(() => {
-        snapshot = core.getSnapshot();
-      }),
+      core.subscribe(take),
       core.onActivity(() => {
         activity += 1;
       }),

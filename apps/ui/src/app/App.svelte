@@ -59,11 +59,20 @@
       theme={snapshot.settings.theme}
       zoom={snapshot.settings.zoom}
       developerMode={snapshot.settings.developerMode}
+      entries={snapshot.entries}
+      states={snapshot.states}
+      deviceTypes={snapshot.deviceTypes}
+      selectedDevice={snapshot.selectedDevice}
+      test={snapshot.test}
       onclose={() => core.closeSettings()}
       onpage={(page) => core.showSettingsPage(page)}
       ontheme={(id) => core.setTheme(id)}
       onzoom={(level) => core.setZoom(level)}
       ondeveloper={(on) => core.setDeveloperMode(on)}
+      onswitch={(output, on) => core.switchOutput(output, on)}
+      onselect={(id) => core.selectDevice(id)}
+      onupdate={(id, patch) => core.updateDevice(id, patch)}
+      ontest={(id, on) => (on ? core.startTest(id) : core.stopTest())}
     />
   </div>
 {/if}

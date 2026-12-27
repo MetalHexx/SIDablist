@@ -84,6 +84,28 @@ describe('createCoreState', () => {
     cleanup();
   });
 
+  it('selects the first switched-on device when settings open with nothing selected', async () => {
+    const core = newCore();
+    const [coreEnd, end] = createLinkPair<PlaybackOutbound, PlaybackInbound>();
+    core.attachPlayback(coreEnd);
+    end.send({ kind: 'outputs', outputs: ['Out A', 'Out B'], states: [] });
+    await drain();
+    core.switchOutput('Out B', true);
+    core.switchOutput('Out A', true);
+    const cleanup = $effect.root(() => {
+      createCoreState(core);
+      flushSync();
+      expect(core.getSnapshot().selectedDevice).toBeNull();
+      core.openSettings();
+      expect(core.getSnapshot().selectedDevice).toBe('d2');
+      core.selectDevice('d1');
+      core.closeSettings();
+      core.openSettings();
+      expect(core.getSnapshot().selectedDevice).toBe('d1');
+    });
+    cleanup();
+  });
+
   it('lets go of every subscription when its owner is destroyed', () => {
     const { core, held } = counting(newCore());
     const cleanup = $effect.root(() => {

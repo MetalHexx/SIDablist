@@ -1,5 +1,13 @@
 <script lang="ts">
-  import type { SettingsPage, ZoomLevel } from '@live-sid/core';
+  import type {
+    DeviceEntry,
+    DeviceId,
+    DevicePatch,
+    DeviceState,
+    DeviceTypeInfo,
+    SettingsPage,
+    ZoomLevel,
+  } from '@live-sid/core';
   import { SettingsLayout, SideNav } from '@live-sid/design-system';
   import DeveloperPage from './DeveloperPage.svelte';
   import DevicesPage from './DevicesPage.svelte';
@@ -11,11 +19,20 @@
     theme: string;
     zoom: ZoomLevel;
     developerMode: boolean;
+    entries: readonly DeviceEntry[];
+    states: Readonly<Record<DeviceId, DeviceState>>;
+    deviceTypes: readonly DeviceTypeInfo[];
+    selectedDevice: DeviceId | null;
+    test: { readonly device: DeviceId; readonly step: number | null } | null;
     onclose: () => void;
     onpage: (page: SettingsPage) => void;
     ontheme: (id: string) => void;
     onzoom: (level: ZoomLevel) => void;
     ondeveloper: (on: boolean) => void;
+    onswitch: (output: string, on: boolean) => void;
+    onselect: (id: DeviceId) => void;
+    onupdate: (id: DeviceId, patch: DevicePatch) => void;
+    ontest: (id: DeviceId, on: boolean) => void;
   }
 
   let {
@@ -24,11 +41,20 @@
     theme,
     zoom,
     developerMode,
+    entries,
+    states,
+    deviceTypes,
+    selectedDevice,
+    test,
     onclose,
     onpage,
     ontheme,
     onzoom,
     ondeveloper,
+    onswitch,
+    onselect,
+    onupdate,
+    ontest,
   }: Props = $props();
 
   const PAGES: readonly { id: SettingsPage; label: string }[] = [
@@ -53,7 +79,17 @@
   {:else if page === 'developer'}
     <DeveloperPage {developerMode} {ondeveloper} />
   {:else}
-    <DevicesPage />
+    <DevicesPage
+      {entries}
+      {states}
+      {deviceTypes}
+      {selectedDevice}
+      {test}
+      {onswitch}
+      {onselect}
+      {onupdate}
+      {ontest}
+    />
   {/if}
 {/snippet}
 
