@@ -11,7 +11,8 @@
 </script>
 
 <Story
-  name="Default"
+  name="Ghost"
+  args={{ variant: 'ghost' }}
   play={async ({ canvas, args }) => {
     const button = canvas.getByRole('button', { name: 'Settings' });
     await userEvent.click(button);
