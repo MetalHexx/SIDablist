@@ -38,6 +38,8 @@ export default {
     enableNodeCliInspectArguments: false,
     enableEmbeddedAsarIntegrityValidation: true,
     onlyLoadAppFromAsar: true,
+    // The UI loads from `app://`; no page is ever loaded from `file://`.
+    grantFileProtocolExtraPrivileges: false,
   },
 
   win: {

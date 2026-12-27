@@ -58,12 +58,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # The bundle is built from the packages' compiled output and the UI's dist/.
+      # The bundle is built from the packages' compiled output and the UI's dist/, all of which
+      # `pnpm build` produces.
       - name: Build
         run: pnpm build
-
-      - name: Build the UI
-        run: pnpm --filter @live-sid/ui build
 
       # No `--` before the architecture: pnpm hands it to the script literally, and electron-builder
       # then reads the flag as a positional argument and builds its configured default instead.

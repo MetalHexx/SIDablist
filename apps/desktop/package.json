@@ -5,6 +5,9 @@
   "productName": "Live SID",
   "description": "Live SID: a DJ instrument for SID hardware over MIDI",
   "homepage": "https://github.com/MetalHexx/SIDablist",
+  "author": {
+    "name": "Live SID"
+  },
   "type": "module",
   "main": "dist/main.js",
   "dependencies": {

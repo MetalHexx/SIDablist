@@ -64,8 +64,8 @@ lint` runs it over every `.svelte` file under `apps/` (`scripts/svelte-autofix-c
 ### Svelte's instructions block
 
 From Svelte's MCP documentation (<https://github.com/sveltejs/ai-tools>, MIT), here only: the
-libraries never see it and `apps/ui` adds it when it lands. The server is configured by the root
-`.mcp.json`.
+libraries never see it, and `apps/ui` carries it too ([`apps/ui/AGENTS.md`](../ui/AGENTS.md)). The
+server is configured by the root `.mcp.json`.
 
 You are able to use the Svelte MCP server, where you have access to comprehensive Svelte 5 and
 SvelteKit documentation. Here's how to use the available tools effectively:

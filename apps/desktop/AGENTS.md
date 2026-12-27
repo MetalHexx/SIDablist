@@ -122,7 +122,10 @@ process talk directly.
 - **The fuses are part of the product.** `runAsNode`, `NODE_OPTIONS` and `--inspect` are off, and
   asar integrity and loading only from the archive are on, so nothing in the app can fork the
   executable as Node (the processes are utility processes) or load code from outside `app.asar`.
-  Read them back with `npx @electron/fuses read --app <executable>`.
+  The extra privileges for `file://` pages are off too: the UI loads from `app://` only. Read them
+  back with `npx @electron/fuses read --app <executable>`.
+- **`author` in `package.json` is the Windows exe's company name.** Without it the Electron binary's
+  own "GitHub, Inc." stays in the executable's version resource, so it is set to "Live SID".
 - **The installers are unsigned.** Windows shows SmartScreen. macOS is ad-hoc signed (`identity: '-'`,
   hardened runtime off, which Apple Silicon needs to run it at all) and Gatekeeper still objects to a
   downloaded copy. `deb.depends` replaces electron-builder's default list, so that list is repeated
