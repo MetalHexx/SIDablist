@@ -398,6 +398,12 @@ supplies everything environmental.
   `@sidablist/asid` as a dev dependency for one spec, and a deck's rewind rests on those counts. Run
   `pnpm --filter @sidablist/dj test`. Detail: [`src/proof/asid-sink.spec.ts`](./src/proof/asid-sink.spec.ts)
 
+- **Changed `DjPlugs`, `Wake`, `DeckOutput` or the report shapes (`DeckUpdate`, `loaded`,
+  `load-failed`)?** `apps/playback`'s test runner builds the desk on those plugs, reads each
+  `update`'s `position` and stops on `load-failed`, so a changed shape breaks it with no compile
+  error where a field is only read. Run `pnpm --filter @live-sid/playback test`. Detail:
+  [`apps/playback/AGENTS.md`](../../apps/playback/AGENTS.md).
+
 ## Commands
 
 ```

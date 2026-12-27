@@ -56,9 +56,18 @@ importers:
       '@live-sid/core':
         specifier: workspace:*
         version: link:../core
+      '@sidablist/asid':
+        specifier: workspace:*
+        version: link:../../libs/asid
       '@sidablist/core':
         specifier: workspace:*
         version: link:../../libs/core
+      '@sidablist/dj':
+        specifier: workspace:*
+        version: link:../../libs/dj
+      '@sidablist/node-midi':
+        specifier: workspace:*
+        version: link:../../libs/node-midi
     devDependencies:
       '@types/node':
         specifier: ^24.0.0

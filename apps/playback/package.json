@@ -7,6 +7,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./process": {
+      "types": "./dist/process.d.ts",
+      "import": "./dist/process.js"
     }
   },
   "main": "./dist/index.js",
@@ -16,7 +20,10 @@
   ],
   "dependencies": {
     "@live-sid/core": "workspace:*",
-    "@sidablist/core": "workspace:*"
+    "@sidablist/asid": "workspace:*",
+    "@sidablist/core": "workspace:*",
+    "@sidablist/dj": "workspace:*",
+    "@sidablist/node-midi": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

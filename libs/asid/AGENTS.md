@@ -85,6 +85,11 @@ DOM type.
   port implements it for Node, behind a release thread, so a changed meaning compiles there and
   plays wrong. Update its port and run `pnpm --filter @sidablist/node-midi test`. Detail:
   [`libs/node-midi/AGENTS.md`](../node-midi/AGENTS.md).
+- **Changed `createAsidSink`'s options or the order of the packets it sends (SID type, start, frames)?**
+  `apps/playback`'s test runner plays a deck into this sink over a port, and its specs assert that
+  order on the wire, so a changed option or order plays wrong or fails there with no compile error.
+  Run `pnpm --filter @live-sid/playback test`. Detail:
+  [`apps/playback/AGENTS.md`](../../apps/playback/AGENTS.md).
 
 ## Commands
 

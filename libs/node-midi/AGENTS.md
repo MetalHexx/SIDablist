@@ -69,9 +69,9 @@ The public surface is `src/index.ts`.
 
 - **Changed what a release means (a scheduled packet's moment, the immediate lane's priority,
   `cancelPending`'s reach) or `drainReleases`?** Playback's timing meter and device manager
-  (`apps/playback`, not yet landed) read those releases and the sink's schedule-ahead rests on them,
-  so a shifted meaning plays wrong with no compile error. Run this package's specs and the probe;
-  when `apps/playback` lands, its specs belong here too.
+  (`apps/playback`) read those releases and the sink's schedule-ahead rests on them, so a shifted
+  meaning plays wrong with no compile error. Run this package's specs and the probe, then
+  `pnpm --filter @live-sid/playback test`. Detail: [`apps/playback/AGENTS.md`](../../apps/playback/AGENTS.md).
 - **Changed the backend list (`MidiBackendChoice`, `loadNativeBinding`) or how a failed output is
   handled (`onFailure`, `listingFailed`)?** The packaged desktop build (`apps/desktop`, not yet
   landed) ships the native module and picks the backend, and a host treats a failed output as
