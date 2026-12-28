@@ -21,7 +21,7 @@ import { createFolderSource, type FolderSourceOptions } from '../sources/folder-
 import { isSidPath, type Source, type SourceChange, type SourceFile } from '../sources/source.js';
 import type { StoreLog } from '../store.js';
 import { catchUp } from './catch-up.js';
-import { readPending } from './reader.js';
+import { md5Of, readPending } from './reader.js';
 import { createYielder, ROW_CHUNK } from './slices.js';
 import { createTables, type SourceRow, type Tables, type TunesChangedHook } from './tables.js';
 
@@ -65,6 +65,12 @@ export interface Collection {
   putScanRecord(record: TuneIndexRecord): void;
   /** The stored record, or null. It outlives its tune's removal. */
   getScanRecord(sidHash: string, subtune: number): TuneIndexRecord | null;
+  /**
+   * The bytes of the tune with this hash, read from the first place that still holds them, or null
+   * when none does. A place whose file no longer hashes to `sidHash` is sent back to pending and its
+   * source catches up; a place whose source is offline is skipped.
+   */
+  readTune(sidHash: string): Promise<Uint8Array | null>;
   /**
    * The Browser's three questions, answered from the index in one synchronous call each. `tree` and
    * `rows` throw for a node that is not there; see `Queries` in `index/queries.ts`.
@@ -511,6 +517,29 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
 
     getScanRecord(sidHash, subtune) {
       return scanRecords.getScanRecord(sidHash, subtune);
+    },
+
+    async readTune(sidHash) {
+      const stale = new Set<Runtime>();
+      let found: Uint8Array | null = null;
+      for (const place of tables.placesOfHash(sidHash)) {
+        const rt = runtimes.get(place.source);
+        if (!rt || stopped(rt)) continue;
+        let bytes: Uint8Array;
+        try {
+          bytes = await rt.source.read(place.path);
+        } catch {
+          continue;
+        }
+        if (md5Of(bytes) === sidHash) {
+          found = bytes;
+          break;
+        }
+        tables.markPending(place.id);
+        stale.add(rt);
+      }
+      for (const rt of stale) if (!stopped(rt)) enqueue(rt, () => catchUpAndRead(rt));
+      return found;
     },
 
     tree(node) {

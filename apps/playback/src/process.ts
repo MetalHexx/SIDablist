@@ -1,4 +1,5 @@
 import {
+  connectPeerOf,
   linkFromEmitterPort,
   type EmitterPortLike,
   type PlaybackInbound,
@@ -17,6 +18,7 @@ import { createNodeTime } from './runtime/node-time.js';
 import { createNodeWake } from './runtime/node-wake.js';
 import { stall } from './runtime/stall.js';
 import { nodeTimers } from './runtime/timers.js';
+import { createStorageLink } from './storage-link.js';
 
 /** The utility process's entry. Electron's `process.parentPort` is the only way in and out. */
 
@@ -51,6 +53,9 @@ function fakeOutputs(): readonly FakeOutput[] | null {
   }
   return null;
 }
+
+/** The latest port to storage: P04-T02 serves the tune store over it. */
+const storageLink = createStorageLink();
 
 const time = createNodeTime();
 const native: MidiSystem = createMidiSystem({ log });
@@ -98,11 +103,17 @@ parentPort.on('message', (event) => {
   switch (message?.kind) {
     case 'connect': {
       const port = event.ports[0];
+      const peer = connectPeerOf(message);
       if (port === undefined) {
         log.error('connect arrived without a port');
-        return;
+      } else if (peer === 'ui') {
+        host.connect(linkFromEmitterPort<PlaybackInbound, PlaybackOutbound>(port));
+      } else if (peer === 'storage') {
+        log.warn('linked to storage');
+        storageLink.replace(port);
+      } else {
+        log.error(`connect names no peer to serve: ${String(peer)}`);
       }
-      host.connect(linkFromEmitterPort<PlaybackInbound, PlaybackOutbound>(port));
       break;
     }
     case 'smoke':

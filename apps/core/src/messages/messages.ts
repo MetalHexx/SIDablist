@@ -7,6 +7,7 @@ import type {
   SubtuneRow,
   TreeNodeInfo,
 } from '../collection/types.js';
+import type { TuneIndexRecord } from '@sidablist/analysis';
 import type { DeviceTypeInfo } from '../devices/device-type.js';
 import type {
   Device,
@@ -86,3 +87,33 @@ export type StorageOutbound =
   | { readonly kind: 'sources'; readonly sources: readonly SourceInfo[] }
   /** Broadcast, coalesced by storage. Carries no `id`. */
   | { readonly kind: 'collection-changed'; readonly revision: number };
+
+/** Which side of a `connect` the port serves: the page, the storage process or the playback process. */
+export type ProcessPeer = 'ui' | 'storage' | 'playback';
+
+/**
+ * The peer a `connect` message names, or null when `message` is not a `connect` or names none.
+ * `peer` is who is at the other end of the port it carries.
+ */
+export function connectPeerOf(message: unknown): ProcessPeer | null {
+  const { kind, peer } = (message ?? {}) as { kind?: unknown; peer?: unknown };
+  if (kind !== 'connect') return null;
+  return peer === 'ui' || peer === 'storage' || peer === 'playback' ? peer : null;
+}
+
+/** What playback asks storage over their direct link: the library's `TuneStore`, as messages. */
+export type TuneStoreRequest =
+  | { readonly kind: 'get-bytes'; readonly id: number; readonly sidHash: string }
+  | {
+      readonly kind: 'get-index';
+      readonly id: number;
+      readonly sidHash: string;
+      readonly subtune: number;
+    }
+  | { readonly kind: 'put-index'; readonly id: number; readonly record: TuneIndexRecord };
+
+export type TuneStoreReply =
+  | { readonly kind: 'bytes'; readonly id: number; readonly bytes: Uint8Array | null }
+  | { readonly kind: 'index'; readonly id: number; readonly record: TuneIndexRecord | null }
+  | { readonly kind: 'stored'; readonly id: number }
+  | { readonly kind: 'failed'; readonly id: number; readonly reason: string };

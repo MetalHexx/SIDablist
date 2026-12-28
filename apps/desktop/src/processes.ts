@@ -4,6 +4,7 @@ import {
   type MessagePortMain,
   type UtilityProcess,
 } from 'electron';
+import type { ProcessPeer } from '@live-sid/core';
 import { watchForReload } from './dev-reload.js';
 import { mainError, mainLog, relayOutput } from './log.js';
 import type { UtilityName } from './mode.js';
@@ -25,10 +26,12 @@ export interface UtilityOptions {
 export interface Utility {
   readonly name: UtilityName;
   /**
-   * Gives the current process one end of a new channel and returns the other, for the renderer or
-   * for main's own use. Null while there is no process.
+   * Gives the current process one end of a new channel, served as `peer` (who holds the other end),
+   * and returns the other, for the renderer or for main's own use. Null while there is no process.
    */
-  openChannel(): MessagePortMain | null;
+  openChannel(peer: ProcessPeer): MessagePortMain | null;
+  /** Gives the current process an existing port to serve as `peer`. False while there is no process. */
+  attach(peer: ProcessPeer, port: MessagePortMain): boolean;
   post(message: unknown): void;
   /** Messages the process sends main itself (the smoke reply), not channel traffic. */
   onMessage(listener: (message: unknown) => void): () => void;
@@ -113,11 +116,16 @@ export function startUtility(options: UtilityOptions): Utility {
 
   const utility: Utility = {
     name,
-    openChannel() {
+    openChannel(peer) {
       if (child === null) return null;
       const { port1, port2 } = new MessageChannelMain();
-      child.postMessage({ kind: 'connect' }, [port1]);
+      child.postMessage({ kind: 'connect', peer }, [port1]);
       return port2;
+    },
+    attach(peer, port) {
+      if (child === null) return false;
+      child.postMessage({ kind: 'connect', peer }, [port]);
+      return true;
     },
     post(message) {
       child?.postMessage(message);

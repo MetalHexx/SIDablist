@@ -55,7 +55,7 @@ function unreadableTune(fileName: string): TuneRecord {
 }
 
 /** The tune identity: the lowercase hex MD5 of the whole file. */
-const md5Of = (bytes: Uint8Array): string => createHash('md5').update(bytes).digest('hex');
+export const md5Of = (bytes: Uint8Array): string => createHash('md5').update(bytes).digest('hex');
 
 async function readPlace(source: Source, place: PlaceRow): Promise<ReadResult> {
   if (place.size > MAX_SID_BYTES) return { place: place.id, failed: true };

@@ -14,7 +14,8 @@ or code, that a small 6502 driver plays as a register script, one step at a time
 ## How it works
 
 - `src/process.ts` — the utility-process entry, exported as `./process`. Reads `process.parentPort`:
-  `connect` (a port to serve), `smoke` (replies `{ binding, worker, outputs }`) and `shutdown`
+  `connect` (a port, and `peer`: `ui` is served as a host link; `storage` is kept in `storage-link.ts`,
+  the latest only, the previous one closed), `smoke` (replies `{ binding, worker, outputs }`) and `shutdown`
   (disposes the host, exits 0). Logs go to stdout prefixed `[playback] `.
 - `src/host.ts` — `createPlaybackHost`: serves any number of links, sends every outbound message to
   all of them, and gives a new link `device-types`, `outputs` and `test-state`.
@@ -92,7 +93,7 @@ or code, that a small 6502 driver plays as a register script, one step at a time
   `testStepAt`. A drift moves the indicator off the sound with no compile error.
 - **Changed what the host sends or reads (`PlaybackInbound`, `PlaybackOutbound`)?** The shapes live
   in `apps/core`; the UI reads them there. Detail: [`apps/core/AGENTS.md`](../core/AGENTS.md).
-- **Changed the `./process` entry, its messages (`connect`, `smoke`, `shutdown`) or the env names
+- **Changed the `./process` entry, its messages (`connect` with `peer`, `smoke`, `shutdown`) or the env names
   `LIVE_SID_MODE` and `LIVE_SID_FAKE_MIDI`?** `apps/desktop` forks this process and reads the smoke
   reply as `midiLoaded = binding && worker`; a changed reply or name is missed with no compile
   error. Update `apps/desktop/src/processes.ts`, `smoke.ts` and `mode.ts` in the same change.

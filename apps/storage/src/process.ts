@@ -1,4 +1,5 @@
 import {
+  connectPeerOf,
   linkFromEmitterPort,
   type EmitterPortLike,
   type StorageInbound,
@@ -9,6 +10,7 @@ import { serveCollection } from './collection/serve-collection.js';
 import { serveStorage } from './handler.js';
 import { openProcessStore } from './seed.js';
 import type { StoreLog } from './store.js';
+import { createPlaybackPeer } from './tune-store/playback-peer.js';
 
 /** A `MessagePortMain` also emits `close` when the other end goes away, which `Link` does not surface. */
 interface ClosingPort extends EmitterPortLike {
@@ -48,16 +50,23 @@ const closeAll = (): void => {
   store.close();
 };
 process.on('exit', closeAll);
+const servePlayback = createPlaybackPeer(collection);
 
 parentPort.on('message', ({ data, ports }) => {
-  const kind = (data as { kind?: unknown } | null)?.kind;
-  if (kind === 'connect' && ports[0]) {
-    const link = linkFromEmitterPort<StorageInbound, StorageOutbound>(ports[0]);
+  const port = ports[0];
+  const peer = connectPeerOf(data);
+  if (peer === 'ui' && port) {
+    const link = linkFromEmitterPort<StorageInbound, StorageOutbound>(port);
     serveStorage(store, link);
     const stopServing = serveCollection(collection, link);
     // A page that reloads leaves its port behind; stop broadcasting to it.
-    ports[0].once('close', stopServing);
-  } else if (kind === 'shutdown') {
+    port.once('close', stopServing);
+  } else if (peer === 'playback' && port) {
+    log.warn('linked to playback');
+    servePlayback(port);
+  } else if ((data as { kind?: unknown } | null)?.kind === 'connect') {
+    log.error(`connect needs a port and a peer of ui or playback; got ${String(peer)}`);
+  } else if ((data as { kind?: unknown } | null)?.kind === 'shutdown') {
     // Main sends this only after the saves it cares about were answered, so nothing is in flight.
     closeAll();
     process.exit(0);

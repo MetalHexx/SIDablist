@@ -13,7 +13,11 @@ process talk directly.
 - `src/mode.ts` — every environment-dependent decision in one pure function (`resolveMode`), and the
   environment and `--inspect` flags a utility process starts with.
 - `src/processes.ts` — one utility process kept alive (re-forked at most once per 5 s), and the
-  channels main hands out to it.
+  channels main hands out to it. A `connect` message carries `peer` (`ui`, `storage` or `playback`:
+  who holds the other end) and a port; `openChannel(peer)` makes the pair, `attach(peer, port)` hands
+  over an existing port. `main.ts` `linkProcesses()` gives storage and playback each one end of a
+  new channel at start and after either re-forks; the survivor closes its previous link to that peer.
+  Main keeps neither end and relays nothing.
 - `src/dev-reload.ts` — development only, under `pnpm dev`: re-forks playback or storage when its build
   output changes, through `Utility.restart`; the fork listeners hand the page a new channel.
 - `src/storage-client.ts` — main's own link to storage: the first load (2 s, then defaults) and the
@@ -137,7 +141,7 @@ process talk directly.
 ## When a change here ripples
 
 - **Changed the `./process` entry of `apps/playback` or `apps/storage`, a message it answers
-  (`connect`, `smoke`, `shutdown`), or an environment name it reads (`LIVE_SID_MODE`,
+  (`connect` with its `peer` and port, `smoke`, `shutdown`), or an environment name it reads (`LIVE_SID_MODE`,
   `LIVE_SID_DB`, `LIVE_SID_SEED`, `LIVE_SID_FAKE_MIDI`)?** This package forks them and speaks those
   messages, and reads playback's smoke reply as `midiLoaded = binding && worker`; a mismatch leaves
   the app with no storage or no MIDI and no compile error. Update `processes.ts`, `smoke.ts` and

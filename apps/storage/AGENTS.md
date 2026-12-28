@@ -14,9 +14,14 @@ owns no opinion about what a valid settings record is.
   and hands back the shared `database` beside it.
 - `src/process.ts` — the Electron utility-process entry (`./process` export). Reads `LIVE_SID_DB`,
   `LIVE_SID_MODE` and `LIVE_SID_SEED`, builds the collection and resumes its sources, serves
-  `serveStorage` and `serveCollection` on each `connect` message with a port (stopping the latter when
-  that port closes), and closes the
-  collection then the store on `shutdown`.
+  `serveStorage` and `serveCollection` on each `connect` message with `peer: 'ui'` and a port
+  (stopping the latter when that port closes), serves the tune store on `peer: 'playback'` (a new
+  playback link replaces and closes the one before it), and closes the collection then the store on
+  `shutdown`.
+- `src/tune-store/` — `serveTuneStore`, the playback link's `get-bytes`, `get-index` and `put-index`
+  over `Collection.readTune`, `getScanRecord` and `putScanRecord`; a throw is answered `failed`.
+  `createPlaybackPeer` serves it on each new playback port. `readTune` re-hashes what it reads, and a
+  place that no longer matches goes back to pending for a catch-up.
 - `src/sources/` — `Source`, the interface a place for SID files implements and the only thing the
   collection knows of where files live; `createFolderSource`, the `node:fs` implementation;
   `resolveWithinRoot`, the path confinement.
@@ -159,7 +164,7 @@ owns no opinion about what a valid settings record is.
   migration, and update every reader and hook in the same change.
 - **Changed `Source`?** `folder-source.ts` is its only implementation today and a later source will
   follow it; `collection.ts` calls every member. Change them together and run the collection specs.
-- **Changed the process's environment inputs or its `connect`/`shutdown` messages?** `apps/desktop`
+- **Changed the process's environment inputs or its `connect` (`peer`, port) and `shutdown` messages?** `apps/desktop`
   forks this process and speaks those messages, and holds the shutdown order described above; a
   mismatch leaves the app with no storage. Update `apps/desktop/src/processes.ts` and `main.ts` in
   the same change. Detail: [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md).

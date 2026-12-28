@@ -93,6 +93,10 @@ export interface Tables {
   deleteFolders(ids: readonly number[]): void;
 
   place(source: SourceId, path: string): PlaceRow | undefined;
+  /** The places that held `sidHash` when last read, with their source. */
+  placesOfHash(sidHash: string): readonly (PlaceRow & { readonly source: SourceId })[];
+  /** Sends a place back to pending, for the next read to take up. */
+  markPending(place: number): void;
   /** Places of the source with an id above `afterId`, in id order. */
   placesAfter(source: SourceId, afterId: number, limit: number): readonly PlaceRow[];
   /** Adds the files no place has, and resets to pending the places whose size or time moved. */
@@ -157,6 +161,10 @@ export function createTables(db: DatabaseSync): Tables {
   const deleteFolder = db.prepare('DELETE FROM folders WHERE id = ?');
 
   const selectPlace = db.prepare('SELECT * FROM places WHERE source = ? AND path = ?');
+  const selectPlacesOfHash = db.prepare(
+    "SELECT * FROM places WHERE sid_hash = ? AND read_state = 'read' ORDER BY id",
+  );
+  const markPlacePending = db.prepare("UPDATE places SET read_state = 'pending' WHERE id = ?");
   const selectPlaceById = db.prepare('SELECT sid_hash FROM places WHERE id = ?');
   const selectPlacesAfter = db.prepare(
     'SELECT * FROM places WHERE source = ? AND id > ? ORDER BY id LIMIT ?',
@@ -322,6 +330,16 @@ export function createTables(db: DatabaseSync): Tables {
     place(source, path) {
       const row = selectPlace.get(source, path);
       return row === undefined ? undefined : toPlace(row);
+    },
+
+    placesOfHash(sidHash) {
+      return selectPlacesOfHash
+        .all(sidHash)
+        .map((row) => ({ ...toPlace(row), source: String(row['source']) }));
+    },
+
+    markPending(place) {
+      markPlacePending.run(place);
     },
 
     placesAfter(source, afterId, limit) {
