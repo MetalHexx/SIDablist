@@ -6,6 +6,8 @@ export interface CoreState {
   /** Counts activity bursts; read by the output light only, so a frame never re-renders the app. */
   readonly activity: number;
   readonly timing: TimingSnapshot | null;
+  /** What the player has played so far, about once a second; kept out of the snapshot. */
+  readonly elapsedMs: number | null;
 }
 
 /**
@@ -16,6 +18,7 @@ export function createCoreState(core: AppCore): CoreState {
   let snapshot = $state.raw(core.getSnapshot());
   let activity = $state(0);
   let timing = $state.raw<TimingSnapshot | null>(null);
+  let elapsedMs = $state<number | null>(null);
 
   /** Takes the new snapshot. Settings opened with nothing selected select the first switched-on device. */
   function take() {
@@ -36,6 +39,9 @@ export function createCoreState(core: AppCore): CoreState {
       core.onTiming((next) => {
         timing = next;
       }),
+      core.onPlayerPosition((next) => {
+        elapsedMs = next;
+      }),
     ];
     return () => {
       for (const off of release) off();
@@ -51,6 +57,9 @@ export function createCoreState(core: AppCore): CoreState {
     },
     get timing() {
       return timing;
+    },
+    get elapsedMs() {
+      return elapsedMs;
     },
   };
 }

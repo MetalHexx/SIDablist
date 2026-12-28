@@ -1,6 +1,13 @@
 <script lang="ts">
   import type { AppCore, ShellBridge } from '@live-sid/core';
-  import { VIEWS, browserShowing, stripShowing } from '@live-sid/core';
+  import {
+    NO_PLAYER_DEVICE,
+    VIEWS,
+    browserShowing,
+    playability,
+    playerDevice,
+    stripShowing,
+  } from '@live-sid/core';
   import { EmptyState } from '@live-sid/design-system';
   import BrowserPanel from '../browser/BrowserPanel.svelte';
   import BrowseTree from '../browser/BrowseTree.svelte';
@@ -34,6 +41,37 @@
   busyUiWhile(() => busy && snapshot.settings.developerMode);
 
   const reading = $derived(snapshot.sources.find((source) => source.status === 'reading'));
+
+  /** The Developer panel's player: the Browser's selection, its text and what may play. */
+  const playerCard = $derived.by(() => {
+    const { selection, player } = snapshot;
+    const device = playerDevice(snapshot.devices, snapshot.states);
+    const active = player.status === 'playing' || player.status === 'starting';
+    // The device it plays on is not `playerDevice`: a device that is playing reads as in use.
+    const playingOn = snapshot.devices.find((d) => d.id === player.device)?.name ?? '';
+    const reason = selection === null ? null : playability(selection, device);
+    let statusText: string;
+    if (player.status === 'playing') statusText = `Playing on ${playingOn}`;
+    else if (player.status === 'starting') statusText = `Starting on ${playingOn}`;
+    else if (player.status === 'failed') statusText = player.reason ?? 'Failed';
+    else if (device === null) statusText = NO_PLAYER_DEVICE;
+    else statusText = reason ?? 'Stopped';
+    return {
+      title: selection === null ? 'Nothing selected' : selection.title,
+      subtitle:
+        selection === null
+          ? ''
+          : selection.subtune === null
+            ? selection.fileName
+            : `${selection.fileTitle} · ${selection.subtune} of ${selection.subtunes}`,
+      status: player.status,
+      statusText,
+      elapsedMs: player.status === 'playing' ? coreState.elapsedMs : null,
+      canPlay: selection !== null && device !== null && reason === null && !active,
+      onplay: () => core.play(),
+      onstop: () => core.stopPlayer(),
+    };
+  });
 
   const collection = createCollectionView({
     tree: (node) => core.tree(node),
@@ -150,6 +188,7 @@
       {/snippet}
       {#snippet developer()}
         <DeveloperPanel
+          player={playerCard}
           timing={coreState.timing}
           {busy}
           testing={snapshot.test !== null}

@@ -8,9 +8,35 @@
   const { Story } = defineMeta({
     title: 'Developer/DeveloperPanel',
     component: DeveloperPanel,
-    args: { timing: null, busy: false, testing: false, onbusy: fn(), oninject: fn() },
+    args: {
+      player: {
+        title: 'Nothing selected',
+        subtitle: '',
+        status: 'stopped',
+        statusText: 'Stopped',
+        elapsedMs: null,
+        canPlay: false,
+        onplay: fn(),
+        onstop: fn(),
+      },
+      timing: null,
+      busy: false,
+      testing: false,
+      onbusy: fn(),
+      oninject: fn(),
+    },
   });
 </script>
+
+<Story
+  name="Sections"
+  play={async ({ canvas }) => {
+    for (const heading of ['Player', 'Timing', 'Stress']) {
+      await expect(canvas.getByRole('heading', { name: heading })).toBeInTheDocument();
+    }
+    await expect(canvas.getByText('Late frame')).toBeInTheDocument();
+  }}
+/>
 
 <Story
   name="No timing"
