@@ -49,3 +49,22 @@ export function withTitle(bytes: Uint8Array, title: string): Uint8Array {
   copy.set(Buffer.from(title, 'latin1').subarray(0, NAME_LENGTH), NAME_OFFSET);
   return copy;
 }
+
+const AUTHOR_OFFSET = 0x36;
+const RELEASED_OFFSET = 0x56;
+
+/** A copy of a SID file with its header text replaced; an omitted field keeps the file's own. */
+export function withHeader(
+  bytes: Uint8Array,
+  fields: { readonly title?: string; readonly author?: string; readonly released?: string },
+): Uint8Array {
+  const copy = fields.title === undefined ? Uint8Array.from(bytes) : withTitle(bytes, fields.title);
+  const write = (offset: number, text: string | undefined): void => {
+    if (text === undefined) return;
+    copy.fill(0, offset, offset + NAME_LENGTH);
+    copy.set(Buffer.from(text, 'latin1').subarray(0, NAME_LENGTH), offset);
+  };
+  write(AUTHOR_OFFSET, fields.author);
+  write(RELEASED_OFFSET, fields.released);
+  return copy;
+}

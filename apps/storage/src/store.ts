@@ -149,6 +149,61 @@ const MIGRATIONS: readonly string[] = [
    ) WITHOUT ROWID;`,
   // Songlengths is read by hash only; the path index was a write per row for no reader.
   'DROP INDEX hvsc_songlengths_by_path;',
+  // The collection index. `index_nodes` holds each node with its count; `parent` is 0 at the top of a
+  // grouping (NULL would defeat the UNIQUE). `index_members` is who is under a node: `place` is 0 for a
+  // tune and a place's id under Sources. A count changes only with a member row, in the same
+  // transaction. `scan_records` is keyed by hash, so it outlives its tune. The `sk_*` columns on
+  // `tunes` are the sort keys, recomputed with the membership.
+  `CREATE TABLE index_nodes (
+     id INTEGER PRIMARY KEY,
+     grouping TEXT NOT NULL,
+     parent INTEGER NOT NULL,
+     value TEXT NOT NULL,
+     label TEXT NOT NULL,
+     count INTEGER NOT NULL,
+     UNIQUE (grouping, parent, value)
+   );
+   CREATE TABLE index_members (
+     node INTEGER NOT NULL,
+     sid_hash TEXT NOT NULL,
+     place INTEGER NOT NULL,
+     PRIMARY KEY (node, sid_hash, place)
+   ) WITHOUT ROWID;
+   CREATE INDEX index_members_by_hash ON index_members (sid_hash);
+   CREATE TABLE scan_records (
+     sid_hash TEXT NOT NULL,
+     subtune INTEGER NOT NULL,
+     record_json TEXT NOT NULL,
+     bpm REAL,
+     camelot TEXT,
+     PRIMARY KEY (sid_hash, subtune)
+   ) WITHOUT ROWID;
+   ALTER TABLE tunes ADD COLUMN sk_title TEXT;
+   ALTER TABLE tunes ADD COLUMN sk_composer TEXT;
+   ALTER TABLE tunes ADD COLUMN sk_artist TEXT;
+   ALTER TABLE tunes ADD COLUMN sk_year TEXT;
+   ALTER TABLE tunes ADD COLUMN sk_group TEXT;
+   ALTER TABLE tunes ADD COLUMN sk_folder TEXT;
+   ALTER TABLE tunes ADD COLUMN sk_length INTEGER;
+   ALTER TABLE tunes ADD COLUMN sk_bpm REAL;
+   ALTER TABLE tunes ADD COLUMN sk_key INTEGER;
+   ALTER TABLE tunes ADD COLUMN sk_chip TEXT;
+   ALTER TABLE tunes ADD COLUMN sk_clock TEXT;
+   ALTER TABLE tunes ADD COLUMN sk_subtunes INTEGER;
+   ALTER TABLE tunes ADD COLUMN sk_sids INTEGER;
+   CREATE INDEX tunes_by_title ON tunes (sk_title);
+   CREATE INDEX tunes_by_composer ON tunes (sk_composer);
+   CREATE INDEX tunes_by_artist ON tunes (sk_artist);
+   CREATE INDEX tunes_by_year ON tunes (sk_year);
+   CREATE INDEX tunes_by_group ON tunes (sk_group);
+   CREATE INDEX tunes_by_folder ON tunes (sk_folder);
+   CREATE INDEX tunes_by_length ON tunes (sk_length);
+   CREATE INDEX tunes_by_bpm ON tunes (sk_bpm);
+   CREATE INDEX tunes_by_key ON tunes (sk_key);
+   CREATE INDEX tunes_by_chip ON tunes (sk_chip);
+   CREATE INDEX tunes_by_clock ON tunes (sk_clock);
+   CREATE INDEX tunes_by_subtunes ON tunes (sk_subtunes);
+   CREATE INDEX tunes_by_sids ON tunes (sk_sids);`,
 ];
 
 const RECORD_KEYS = ['settings', 'layout', 'window'] as const;

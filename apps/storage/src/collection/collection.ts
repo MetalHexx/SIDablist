@@ -2,8 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { basename, isAbsolute, resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
+import type { TuneIndexRecord } from '@sidablist/analysis';
 import type { SourceId, SourceInfo, SourceStatus } from '@live-sid/core';
 import { createDocuments } from '../hvsc/documents.js';
+import { createIndexStore } from '../index/index-store.js';
+import { createScanRecords } from '../index/scan-records.js';
 import { createFolderSource, type FolderSourceOptions } from '../sources/folder-source.js';
 import { isSidPath, type Source, type SourceChange, type SourceFile } from '../sources/source.js';
 import type { StoreLog } from '../store.js';
@@ -48,6 +51,10 @@ export interface Collection {
    * P03-T01 keep in step with them commits or rolls back together. See `TunesChangedHook`.
    */
   onTunesChanged(hook: TunesChangedHook): () => void;
+  /** Stores a scan record, moves its tune into its BPM and Key nodes and announces the change. */
+  putScanRecord(record: TuneIndexRecord): void;
+  /** The stored record, or null. It outlives its tune's removal. */
+  getScanRecord(sidHash: string, subtune: number): TuneIndexRecord | null;
   /** Stops watchers, timers and jobs. Does not close the database. Idempotent. */
   close(): void;
 }
@@ -122,6 +129,10 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
   const tables: Tables = createTables(db);
   const documents = createDocuments({ db, tables, log, onBatch: dataChanged });
   tables.onTunesChanged(documents.join);
+  // After the join: the index reads the covers, authors and lengths the join writes.
+  const index = createIndexStore(db);
+  tables.onTunesChanged((hashes) => index.reindex(hashes));
+  const scanRecords = createScanRecords(db, index, dataChanged);
   const runtimes = new Map<SourceId, Runtime>();
   const sourceListeners = new Set<(sources: readonly SourceInfo[]) => void>();
   const changeListeners = new Set<(revision: number) => void>();
@@ -474,6 +485,14 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
 
     onTunesChanged(hook) {
       return tables.onTunesChanged(hook);
+    },
+
+    putScanRecord(record) {
+      scanRecords.putScanRecord(record);
+    },
+
+    getScanRecord(sidHash, subtune) {
+      return scanRecords.getScanRecord(sidHash, subtune);
     },
 
     close() {

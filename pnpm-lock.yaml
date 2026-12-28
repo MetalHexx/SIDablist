@@ -178,6 +178,9 @@ importers:
       '@live-sid/core':
         specifier: workspace:*
         version: link:../core
+      '@sidablist/analysis':
+        specifier: workspace:*
+        version: link:../../libs/analysis
       '@sidablist/core':
         specifier: workspace:*
         version: link:../../libs/core

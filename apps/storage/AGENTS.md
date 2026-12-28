@@ -29,7 +29,11 @@ owns no opinion about what a valid settings record is.
   `songlengths.ts` (the parsers, lazy generators), `documents.ts` (stores the documents once, in
   yielding slices, and joins tunes to them from an `onTunesChanged` hook and by re-joining in batches
   when documents or roots land after the tunes). `collection.ts` calls it after each walk.
-- `src/__fixtures__/sids.ts` — the four HVSC files storage's specs use, and `withTitle`.
+- `src/index/` — the collection index: `groupings.ts` (the pure membership rules and sort keys: tune
+  facts in, node paths out, plus the bucket ids and labels), `index-store.ts` (`reindex(hashes)`:
+  nodes, membership and counts, run from an `onTunesChanged` hook after the STIL join) and
+  `scan-records.ts` (`putScanRecord`, `getScanRecord` and the BPM/key derivation).
+- `src/__fixtures__/sids.ts` — the four HVSC files storage's specs use, `withTitle` and `withHeader`.
 
 ## Conventions
 
@@ -41,6 +45,11 @@ owns no opinion about what a valid settings record is.
 - Every change to `places`, `tunes` or `subtunes` goes through a `Tables` method, each of which is
   one transaction that calls the `onTunesChanged` hooks. Do not write those tables from anywhere
   else: whatever hooks in (the browse counts, the STIL join) would drift.
+- **The index's invariant: a node's count changes only with its membership, in one transaction.**
+  `index_nodes.count` is the number of `index_members` rows under the node, kept by `reindex` inside the
+  transaction of the change that moved the tune (or of `putScanRecord`). Nothing else writes
+  `index_nodes`, `index_members` or the `sk_*` sort-key columns; a node whose count reaches 0 is deleted.
+  Under Sources a member is a place, not a tune, so a duplicate counts once per place.
 - A source's own data shapes stop at its edge. Paths that cross `Source` are relative to its root and
   `/`-separated; nothing outside `folder-source.ts` and `within-root.ts` touches a root's real path,
   except `hvsc/detect.ts`, which must look at a folder's ancestors for HVSC's documents and does so
@@ -125,7 +134,11 @@ owns no opinion about what a valid settings record is.
   forks this process and speaks those messages, and holds the shutdown order described above; a
   mismatch leaves the app with no storage. Update `apps/desktop/src/processes.ts` and `main.ts` in
   the same change. Detail: [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md).
-- **Added or changed an import of a library (`@sidablist/core`)?** `apps/desktop`'s bundle step
+- **Changed a membership rule, a bucket id or label in `index/groupings.ts`, or a column `reindex` reads?**
+  Stored membership and `sk_*` keys are only recomputed for a tune when a hook touches it, so existing
+  rows keep the old rules until a re-read or `touchTunes`. The ids and labels are what the tree returns
+  and the UI echoes back. Add a migration that clears the index, and re-touch every tune.
+- **Added or changed an import of a library (`@sidablist/core`, `@sidablist/analysis`)?** `apps/desktop`'s bundle step
   bundles this process with it; a library the bundle cannot resolve fails `pnpm bundle`, not the
   build. Run `pnpm build` first and then `pnpm --filter @live-sid/desktop bundle`.
 

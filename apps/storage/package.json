@@ -20,6 +20,7 @@
   ],
   "dependencies": {
     "@live-sid/core": "workspace:*",
+    "@sidablist/analysis": "workspace:*",
     "@sidablist/core": "workspace:*"
   },
   "devDependencies": {
