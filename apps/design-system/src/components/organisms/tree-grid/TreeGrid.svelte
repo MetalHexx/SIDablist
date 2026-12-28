@@ -1,0 +1,494 @@
+<script module lang="ts">
+  export interface TreeGridColumn {
+    id: string;
+    label: string;
+    align?: 'start' | 'end';
+    /** A grid track size: a fraction ('2fr') or a percentage. */
+    width: string;
+    /** The header becomes a button that asks the app to sort by this column. */
+    sortable: boolean;
+    /** Tabular figures, so numbers line up down the column. */
+    tabular?: boolean;
+  }
+
+  /**
+   * One row of the grid, in display order. The app owns which rows are expanded and which pages are
+   * loaded; the grid asks for a row by index and draws only the ones on screen.
+   */
+  export interface TreeGridRow {
+    id: string;
+    /** Nesting depth: 1 for a parent, 2 for a child, which is indented and shows `ordinal`. */
+    level: 1 | 2;
+    /** The text of each cell, by column id. */
+    cells: Readonly<Record<string, string>>;
+    expandable: boolean;
+    expanded: boolean;
+    /** Shown before the first cell's text at level 2, e.g. the subtune number. */
+    ordinal?: string;
+    dimmed?: boolean;
+    /** Why the row is dimmed: its tooltip, and the row's accessible description. */
+    description?: string;
+    /** A 'playing' Lamp dot after the first cell's text. */
+    marker?: boolean;
+  }
+
+  export interface TreeGridSort {
+    column: string;
+    direction: 'ascending' | 'descending';
+  }
+</script>
+
+<script lang="ts">
+  import { tick, untrack } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
+  import { GRID_ROW_HEIGHT_PX } from '../../../styling/tokens/sizes.js';
+  import { virtualWindow } from '../../../utils/virtual-window.js';
+  import Icon from '../../atoms/icon/Icon.svelte';
+  import Lamp from '../../atoms/lamp/Lamp.svelte';
+  import Tooltip from '../../atoms/tooltip/Tooltip.svelte';
+
+  interface Props {
+    columns: readonly TreeGridColumn[];
+    rowCount: number;
+    /**
+     * The row at an index, or null while its page loads (a placeholder row is drawn). It is read
+     * reactively: when pages land, the app either reads state inside it (a version it bumps, or the
+     * pages themselves in a `$state`) or passes a new function.
+     */
+    rowAt: (index: number) => TreeGridRow | null;
+    /** The visible index range, widened by the overscan, changed: the app fetches what it lacks. */
+    onrange?: ((start: number, end: number) => void) | undefined;
+    sort?: TreeGridSort | null;
+    /** A sortable header was pressed; the app decides the direction and passes `sort` back. */
+    onsort?: ((column: string) => void) | undefined;
+    /** The id of the selected row, or null. */
+    selected?: string | null;
+    onselect?: ((id: string) => void) | undefined;
+    /** Asks the app to open or close an expandable row. */
+    onexpand?: ((id: string, expanded: boolean) => void) | undefined;
+    /** The grid's accessible name. */
+    label: string;
+  }
+
+  let {
+    columns,
+    rowCount,
+    rowAt,
+    onrange,
+    sort = null,
+    onsort,
+    selected = $bindable(null),
+    onselect,
+    onexpand,
+    label,
+  }: Props = $props();
+
+  const OVERSCAN = 6;
+
+  const uid = $props.id();
+
+  let viewport: HTMLElement | undefined;
+  let scrollTop = $state(0);
+  let clientHeight = $state(0);
+  let activeIndex = $state(-1);
+  /** A focused row whose page had not arrived, so selection (which follows focus) is still owed. */
+  let pendingSelect = $state<number | null>(null);
+
+  /** The sticky header covers the top of the viewport, so the rows have the rest of it. */
+  const bodyHeight = $derived(Math.max(0, clientHeight - GRID_ROW_HEIGHT_PX));
+
+  /** The most rows a window can hold: rows are keyed by index modulo this, so each slot is unique. */
+  const poolSize = $derived(Math.ceil(bodyHeight / GRID_ROW_HEIGHT_PX) + 1 + 2 * OVERSCAN);
+
+  const win = $derived(
+    virtualWindow({
+      scrollTop,
+      viewportHeight: bodyHeight,
+      rowHeight: GRID_ROW_HEIGHT_PX,
+      count: rowCount,
+      overscan: OVERSCAN,
+    }),
+  );
+
+  /** Always a full pool of rows, so a row leaving the window frees exactly the slot the entering one takes. */
+  const renderEnd = $derived(Math.min(rowCount, win.start + poolSize));
+
+  const entries = $derived.by(() => {
+    const list: { slot: number; index: number; row: TreeGridRow | null }[] = [];
+    for (let index = win.start; index < renderEnd; index++) {
+      list.push({ slot: index % poolSize, index, row: rowAt(index) });
+    }
+    return list;
+  });
+
+  const described = $derived(
+    entries.flatMap(({ slot, row }) =>
+      row?.dimmed && row.description ? [{ slot, description: row.description }] : [],
+    ),
+  );
+
+  const template = $derived(
+    columns.map(({ width }) => (width.endsWith('fr') ? `minmax(0, ${width})` : width)).join(' '),
+  );
+
+  /**
+   * The one row in the Tab sequence: the one last focused, else the selected one, else the first
+   * visible, among the rows rendered, so the body stays reachable however far it has scrolled.
+   */
+  const tabStopIndex = $derived.by(() => {
+    if (rowCount === 0) return -1;
+    if (activeIndex >= win.start && activeIndex < renderEnd) return activeIndex;
+    const chosen = entries.find(({ row }) => row !== null && row.id === selected);
+    if (chosen) return chosen.index;
+    return Math.min(renderEnd - 1, Math.max(win.start, Math.ceil(scrollTop / GRID_ROW_HEIGHT_PX)));
+  });
+
+  const rangeStart = $derived(win.start);
+
+  const mount: Attachment<HTMLElement> = (node) => {
+    viewport = node;
+    return () => (viewport = undefined);
+  };
+
+  /** Tells the app which rows are in the window, each time that range changes. */
+  const reportRange: Attachment = () => {
+    const [start, end] = [rangeStart, renderEnd];
+    if (end > start) untrack(() => onrange?.(start, end));
+  };
+
+  /** Selects the focused row once its page lands, which `rowAt` reports by returning it. */
+  const settleSelection: Attachment = () => {
+    if (pendingSelect === null) return;
+    const row = rowAt(pendingSelect);
+    if (row) untrack(() => select(row.id));
+  };
+
+  function select(id: string) {
+    pendingSelect = null;
+    selected = id;
+    onselect?.(id);
+  }
+
+  /** Scrolls a row into the part of the viewport the sticky header leaves free. */
+  function reveal(index: number) {
+    if (!viewport) return;
+    const top = index * GRID_ROW_HEIGHT_PX;
+    const bottom = top + GRID_ROW_HEIGHT_PX;
+    if (top < viewport.scrollTop) viewport.scrollTop = top;
+    else if (bottom > viewport.scrollTop + bodyHeight) viewport.scrollTop = bottom - bodyHeight;
+    scrollTop = viewport.scrollTop;
+  }
+
+  /**
+   * Moves focus to a row, scrolling it in, and selects it: selection follows focus. A row whose page
+   * has not arrived is selected when it does.
+   */
+  async function moveTo(index: number) {
+    activeIndex = index;
+    reveal(index);
+    const row = rowAt(index);
+    if (row) select(row.id);
+    else pendingSelect = index;
+    await tick();
+    viewport?.querySelector<HTMLElement>(`[data-index="${index}"]`)?.focus({ preventScroll: true });
+  }
+
+  /** The nearest level-1 row above a child, or -1 when it cannot be told because a page is missing. */
+  function parentIndex(index: number): number {
+    for (let above = index - 1; above >= 0; above--) {
+      const row = rowAt(above);
+      if (!row) return -1;
+      if (row.level === 1) return above;
+    }
+    return -1;
+  }
+
+  function onkeydown(event: KeyboardEvent, index: number) {
+    if (event.target !== event.currentTarget) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const row = rowAt(index);
+    const last = rowCount - 1;
+    const page = Math.max(1, Math.floor(bodyHeight / GRID_ROW_HEIGHT_PX));
+    let target = -1;
+    switch (event.key) {
+      case 'ArrowDown':
+        target = Math.min(last, index + 1);
+        break;
+      case 'ArrowUp':
+        target = Math.max(0, index - 1);
+        break;
+      case 'Home':
+        target = 0;
+        break;
+      case 'End':
+        target = last;
+        break;
+      case 'PageDown':
+        target = Math.min(last, index + page);
+        break;
+      case 'PageUp':
+        target = Math.max(0, index - page);
+        break;
+      case 'ArrowRight':
+        if (!row?.expandable) break;
+        if (!row.expanded) onexpand?.(row.id, true);
+        else if (rowAt(index + 1)?.level === 2) target = index + 1;
+        break;
+      case 'ArrowLeft':
+        if (row?.expandable && row.expanded) onexpand?.(row.id, false);
+        else if (row?.level === 2) target = parentIndex(index);
+        break;
+      case 'Enter':
+      case ' ':
+        if (row) select(row.id);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    if (target >= 0 && target !== index) void moveTo(target);
+  }
+
+  function onclick(event: MouseEvent, index: number) {
+    const row = rowAt(index);
+    if (!row) return;
+    const onChevron = event.target instanceof Element && event.target.closest('[data-chevron]');
+    if (onChevron && row.expandable) onexpand?.(row.id, !row.expanded);
+    else select(row.id);
+  }
+</script>
+
+<div
+  class="grid"
+  role="treegrid"
+  aria-label={label}
+  aria-rowcount={rowCount + 1}
+  bind:clientHeight
+  {@attach mount}
+  {@attach reportRange}
+  {@attach settleSelection}
+  onscroll={(event) => (scrollTop = event.currentTarget.scrollTop)}
+  style:--grid-columns={template}
+>
+  <div class="header" role="row" aria-rowindex={1}>
+    {#each columns as column (column.id)}
+      <div
+        class="heading"
+        role="columnheader"
+        aria-sort={sort?.column === column.id ? sort.direction : undefined}
+        data-end={column.align === 'end' ? '' : undefined}
+      >
+        {#if column.sortable}
+          <button class="sort" type="button" onclick={() => onsort?.(column.id)}>
+            <span class="caption">{column.label}</span>
+            {#if sort?.column === column.id}
+              <Icon name={sort.direction === 'ascending' ? 'arrow-up' : 'arrow-down'} />
+            {/if}
+          </button>
+        {:else}
+          <span class="caption">{column.label}</span>
+        {/if}
+      </div>
+    {/each}
+  </div>
+  <div class="canvas" style:--grid-total="{win.totalHeight}px">
+    <div class="window" style:--grid-offset="{win.offsetTop}px">
+      {#each entries as { slot, index, row } (slot)}
+        <div
+          id="{uid}-row-{slot}"
+          class="row"
+          role="row"
+          tabindex={index === tabStopIndex ? 0 : -1}
+          aria-rowindex={index + 2}
+          aria-level={row?.level}
+          aria-expanded={row?.expandable ? row.expanded : undefined}
+          aria-selected={row !== null && selected === row.id}
+          aria-disabled={row?.dimmed ? 'true' : undefined}
+          aria-busy={row === null ? 'true' : undefined}
+          data-index={index}
+          data-dimmed={row?.dimmed ? '' : undefined}
+          style:--grid-level={row ? row.level - 1 : 0}
+          onclick={(event) => onclick(event, index)}
+          onkeydown={(event) => onkeydown(event, index)}
+          onfocusin={() => (activeIndex = index)}
+        >
+          {#each columns as column, position (column.id)}
+            <div
+              class="cell"
+              role="gridcell"
+              data-end={column.align === 'end' ? '' : undefined}
+              data-tabular={column.tabular ? '' : undefined}
+            >
+              {#if position === 0}
+                <span class="chevron" data-chevron aria-hidden="true">
+                  {#if row?.expandable}
+                    <Icon name={row.expanded ? 'chevron-down' : 'chevron-right'} />
+                  {/if}
+                </span>
+              {/if}
+              {#if !row}
+                {#if position === 0}<span class="visually-hidden">Loading</span>{/if}
+                <span class="skeleton" aria-hidden="true"></span>
+              {:else}
+                {#if position === 0 && row.ordinal}<span class="ordinal">{row.ordinal}</span>{/if}
+                <span class="text">{row.cells[column.id] ?? ''}</span>
+                {#if position === 0 && row.marker}<Lamp state="playing" label="Playing" />{/if}
+              {/if}
+            </div>
+          {/each}
+        </div>
+      {/each}
+    </div>
+  </div>
+</div>
+{#each described as { slot, description } (slot)}
+  <Tooltip text={description} for="{uid}-row-{slot}" />
+{/each}
+
+<style>
+  @layer components {
+    .grid {
+      position: relative;
+      min-block-size: 0;
+      block-size: 100%;
+      overflow: hidden auto;
+      scroll-padding-block-start: var(--size-grid-row);
+    }
+
+    .header {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 1;
+      display: grid;
+      grid-template-columns: var(--grid-columns);
+      align-items: center;
+      block-size: var(--size-grid-row);
+      border-block-end: var(--size-line) solid var(--border);
+      background: var(--background);
+      color: var(--muted-foreground);
+      font-size: var(--text-small);
+      font-weight: var(--weight-medium);
+    }
+
+    .heading {
+      display: flex;
+      align-items: center;
+      min-inline-size: 0;
+      padding-inline: var(--space-3);
+    }
+
+    .heading[data-end],
+    .cell[data-end] {
+      justify-content: flex-end;
+      text-align: end;
+    }
+
+    .heading[aria-sort] {
+      color: var(--foreground);
+    }
+
+    .sort {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-1);
+      min-inline-size: 0;
+      color: inherit;
+      outline-offset: calc(-1 * var(--size-ring));
+    }
+
+    .sort:hover {
+      color: var(--foreground);
+    }
+
+    .caption {
+      min-inline-size: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .canvas {
+      position: relative;
+      block-size: var(--grid-total);
+    }
+
+    .window {
+      position: absolute;
+      inset-inline: 0;
+      inset-block-start: var(--grid-offset);
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: var(--grid-columns);
+      align-items: center;
+      block-size: var(--size-grid-row);
+      color: var(--foreground);
+      font-size: var(--text-body);
+      outline-offset: calc(-1 * var(--size-ring));
+    }
+
+    .row:hover {
+      background: var(--accent);
+    }
+
+    .row[aria-selected='true'] {
+      background: var(--selection);
+    }
+
+    .row[data-dimmed] {
+      color: var(--muted-foreground);
+    }
+
+    .cell {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      min-inline-size: 0;
+      padding-inline: var(--space-3);
+    }
+
+    .cell:first-child {
+      padding-inline-start: calc(var(--grid-level) * var(--size-indent) + var(--space-3));
+    }
+
+    .text {
+      min-inline-size: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .cell[data-tabular] .text {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .chevron {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      inline-size: var(--size-chevron);
+      color: var(--muted-foreground);
+    }
+
+    .row[aria-selected='true'] .chevron {
+      color: var(--foreground);
+    }
+
+    .ordinal {
+      flex: none;
+      color: var(--muted-foreground);
+      font-family: var(--font-mono);
+      font-size: var(--text-small);
+    }
+
+    .skeleton {
+      flex: none;
+      inline-size: 60%;
+      block-size: var(--space-3);
+      border-radius: var(--radius-sm);
+      background: var(--muted);
+    }
+  }
+</style>

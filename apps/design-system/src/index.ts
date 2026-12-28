@@ -53,6 +53,12 @@ export { default as SideNav } from './components/organisms/side-nav/SideNav.svel
 export { default as TopBar } from './components/organisms/top-bar/TopBar.svelte';
 export { default as ItemList } from './components/organisms/item-list/ItemList.svelte';
 export { default as Tree, type TreeRow } from './components/organisms/tree/Tree.svelte';
+export {
+  default as TreeGrid,
+  type TreeGridColumn,
+  type TreeGridRow,
+  type TreeGridSort,
+} from './components/organisms/tree-grid/TreeGrid.svelte';
 export { default as SelectableList } from './components/organisms/selectable-list/SelectableList.svelte';
 
 export { default as AppShell } from './components/templates/app-shell/AppShell.svelte';
