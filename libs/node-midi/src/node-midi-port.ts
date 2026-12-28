@@ -134,6 +134,26 @@ class ReleaseThreadPort implements NodeMidiPort {
 }
 
 /**
+ * The caller's clock minus this thread's, from the closest of a few pairs of readings. A pause
+ * between the two would shift every release of the port by its length for as long as it stays open,
+ * and nothing the release thread measures would show it.
+ */
+function callerOffsetMs(time: TimeSource): number {
+  let offsetMs = 0;
+  let closestMs = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < 5; i++) {
+    const beforeMs = performance.now();
+    const callerMs = time.now();
+    const afterMs = performance.now();
+    if (afterMs - beforeMs < closestMs) {
+      closestMs = afterMs - beforeMs;
+      offsetMs = callerMs - (beforeMs + afterMs) / 2;
+    }
+  }
+  return offsetMs;
+}
+
+/**
  * Starts a release thread, has it open the named output, and resolves with the port once it has.
  * Rejects `MidiOutputInUseError` when the output refuses to open, `MidiOutputMissingError` when it
  * is gone by the time the thread looks, and a plain `Error` when the thread cannot run at all.
@@ -142,14 +162,12 @@ export function openNodeMidiPort(request: OpenRequest): Promise<NodeMidiPort> {
   const { name, backend, workerUrl, options } = request;
   return new Promise((resolve, reject) => {
     const memory = createLaneMemory();
-    const performanceNowMs = performance.now();
-    const timeNowMs = options.time.now();
     const workerData: ReleaseWorkerData = {
       memory,
       name,
       backend,
       mainTimeOrigin: performance.timeOrigin,
-      timeOffsetMs: timeNowMs - performanceNowMs,
+      timeOffsetMs: callerOffsetMs(options.time),
     };
     const worker = new Worker(workerUrl, { workerData });
 

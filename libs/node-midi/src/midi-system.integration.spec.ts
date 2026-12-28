@@ -26,9 +26,9 @@ afterEach(async () => {
   await Promise.all(open.splice(0).map((port) => port.close()));
 });
 
-async function openFake(name = 'fake'): Promise<NodeMidiPort> {
+async function openFake(name = 'fake', clock: TimeSource = time): Promise<NodeMidiPort> {
   const system = createFakeMidiSystem([{ name }], { workerUrl });
-  const port = await system.open(name, { time });
+  const port = await system.open(name, { time: clock });
   open.push(port);
   return port;
 }
@@ -98,6 +98,38 @@ describe('releasing scheduled packets in real time', () => {
     expect(port.dropped).toBe(0);
     expect(port.pending).toBe(0);
   }, 15_000);
+});
+
+describe('the clock taken at open', () => {
+  it('stays the caller’s when the thread is held between the two clock readings', async () => {
+    // What a collection or a busy host does: the first reading of the caller's clock comes late.
+    let held = false;
+    const stalling: TimeSource = {
+      now: () => {
+        if (!held) {
+          held = true;
+          const until = performance.now() + 5;
+          while (performance.now() < until);
+        }
+        return time.now();
+      },
+    };
+    const port = await openFake('fake', stalling);
+    port.send(PACKET, time.now() + 20);
+
+    let ahead: number | null = null;
+    await drainUntil(
+      port,
+      () => ahead !== null,
+      2_000,
+      (_timestampMs, releasedAtMs, drainedAtMs) => {
+        ahead = releasedAtMs - drainedAtMs;
+      },
+    );
+
+    expect(ahead).not.toBeNull();
+    expect(ahead).toBeLessThanOrEqual(CLOCK_TOLERANCE_MS);
+  });
 });
 
 describe('cancel', () => {
