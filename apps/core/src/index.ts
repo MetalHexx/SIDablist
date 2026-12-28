@@ -6,3 +6,4 @@ export * from './messages/index.js';
 export * from './core/index.js';
 export * from './shell/index.js';
 export * from './collection/index.js';
+export * from './player/index.js';

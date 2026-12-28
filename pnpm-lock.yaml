@@ -154,6 +154,9 @@ importers:
       '@live-sid/core':
         specifier: workspace:*
         version: link:../core
+      '@sidablist/analysis':
+        specifier: workspace:*
+        version: link:../../libs/analysis
       '@sidablist/asid':
         specifier: workspace:*
         version: link:../../libs/asid
@@ -166,6 +169,9 @@ importers:
       '@sidablist/node-midi':
         specifier: workspace:*
         version: link:../../libs/node-midi
+      '@sidablist/tunes':
+        specifier: workspace:*
+        version: link:../../libs/tunes
     devDependencies:
       '@types/node':
         specifier: ^24.0.0

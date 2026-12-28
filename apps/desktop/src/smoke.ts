@@ -5,6 +5,8 @@ import { mainError } from './log.js';
 export interface PlaybackSmokeReply {
   readonly binding: boolean;
   readonly worker: boolean;
+  /** The analysis worker started and answered a ping. */
+  readonly analysis: boolean;
   readonly outputs: number;
 }
 
@@ -12,6 +14,7 @@ export interface SmokeResult {
   readonly ok: boolean;
   readonly storage: boolean;
   readonly midiLoaded: boolean;
+  readonly analysis: boolean;
   readonly outputs: number;
   readonly window: boolean;
 }
@@ -22,11 +25,12 @@ export const SMOKE_DEADLINE_MS = 15_000;
 /** Reads playback's smoke reply from a message main received from it, or null if it is another message. */
 export function parsePlaybackSmoke(message: unknown): PlaybackSmokeReply | null {
   if (typeof message !== 'object' || message === null) return null;
-  const { kind, binding, worker, outputs } = message as Record<string, unknown>;
+  const { kind, binding, worker, analysis, outputs } = message as Record<string, unknown>;
   if (kind !== 'smoke') return null;
   return {
     binding: binding === true,
     worker: worker === true,
+    analysis: analysis === true,
     outputs: typeof outputs === 'number' ? outputs : -1,
   };
 }
@@ -38,10 +42,12 @@ export function summarizeSmoke(input: {
   readonly window: boolean | null;
 }): SmokeResult {
   const midiLoaded = input.playback !== null && input.playback.binding && input.playback.worker;
+  const analysis = input.playback?.analysis === true;
   return {
-    ok: input.storage && midiLoaded && input.window !== false,
+    ok: input.storage && midiLoaded && analysis && input.window !== false,
     storage: input.storage,
     midiLoaded,
+    analysis,
     outputs: input.playback?.outputs ?? -1,
     window: input.window === true,
   };

@@ -4,6 +4,8 @@ import {
   type EmitterPortLike,
   type PlaybackInbound,
   type PlaybackOutbound,
+  type TuneStoreReply,
+  type TuneStoreRequest,
 } from '@live-sid/core';
 import type { EngineLog } from '@sidablist/core';
 import {
@@ -13,6 +15,7 @@ import {
   type FakeOutput,
   type MidiSystem,
 } from '@sidablist/node-midi';
+import { createWorkerAnalysis } from './analysis/worker-analysis.js';
 import { createPlaybackHost } from './host.js';
 import { createNodeTime } from './runtime/node-time.js';
 import { createNodeWake } from './runtime/node-wake.js';
@@ -54,7 +57,7 @@ function fakeOutputs(): readonly FakeOutput[] | null {
   return null;
 }
 
-/** The latest port to storage: P04-T02 serves the tune store over it. */
+/** The latest port to storage: a new one closes the one it replaces. */
 const storageLink = createStorageLink();
 
 const time = createNodeTime();
@@ -65,14 +68,24 @@ const binding = loadNativeBinding();
 if (!binding.loaded)
   log.error(`the native MIDI binding did not load: ${binding.error ?? 'unknown'}`);
 
+/**
+ * A file of its own beside this one (`dist/`, and `bundle/` when packaged): the bundle emits it as
+ * the entry `analysis.worker`. The thread starts on first use.
+ */
+const analysis = createWorkerAnalysis({
+  workerUrl: new URL('./analysis.worker.js', import.meta.url),
+});
+
 const fake = fakeOutputs();
 const host = createPlaybackHost({
   midi: fake === null ? native : createFakeMidiSystem(fake, { log }),
   time,
   wake: createNodeWake(),
+  playerWake: createNodeWake(),
   stall,
   timers: nodeTimers,
   log,
+  analysis,
 });
 
 /** Opens a release thread on a throwaway fake output and closes it: the worker file resolves from here. */
@@ -89,11 +102,14 @@ async function workerRuns(): Promise<boolean> {
 
 async function smoke(): Promise<void> {
   const worker = await workerRuns();
+  const analysisAlive = await analysis.ping();
+  if (!analysisAlive) log.error('the analysis worker did not answer');
   const outputs = native.listOutputs().length;
   parentPort?.postMessage({
     kind: 'smoke',
     binding: binding.loaded,
     worker,
+    analysis: analysisAlive,
     outputs: native.listingFailed ? -1 : outputs,
   });
 }
@@ -111,6 +127,7 @@ parentPort.on('message', (event) => {
       } else if (peer === 'storage') {
         log.warn('linked to storage');
         storageLink.replace(port);
+        host.connectStorage(linkFromEmitterPort<TuneStoreReply, TuneStoreRequest>(port));
       } else {
         log.error(`connect names no peer to serve: ${String(peer)}`);
       }

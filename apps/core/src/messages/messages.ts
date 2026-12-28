@@ -17,6 +17,7 @@ import type {
   Settings,
   WindowState,
 } from '../model/types.js';
+import type { PlayerState } from '../player/types.js';
 
 export const TEST_STEPS = ['Voice 1', 'Voice 2', 'Voice 3', 'Filter'] as const;
 
@@ -37,7 +38,15 @@ export type PlaybackInbound =
   /** The switched-on devices only. */
   | { readonly kind: 'devices'; readonly devices: readonly Device[] }
   | { readonly kind: 'test'; readonly device: DeviceId; readonly on: boolean }
-  | { readonly kind: 'inject-late-frame' };
+  | { readonly kind: 'inject-late-frame' }
+  /** Plays the tune on `device`, stopping whatever plays; `subtune` null is the file's start subtune. */
+  | {
+      readonly kind: 'play';
+      readonly device: DeviceId;
+      readonly sidHash: string;
+      readonly subtune: number | null;
+    }
+  | { readonly kind: 'stop-player' };
 
 export type PlaybackOutbound =
   | { readonly kind: 'device-types'; readonly types: readonly DeviceTypeInfo[] }
@@ -50,7 +59,10 @@ export type PlaybackOutbound =
   | { readonly kind: 'test-state'; readonly device: DeviceId | null; readonly step: number | null }
   | { readonly kind: 'activity'; readonly frames: number }
   | { readonly kind: 'timing'; readonly timing: TimingSnapshot }
-  | { readonly kind: 'late-frame'; readonly latenessMs: number };
+  | { readonly kind: 'late-frame'; readonly latenessMs: number }
+  | { readonly kind: 'player-state'; readonly state: PlayerState }
+  /** The high-rate path, at most once a second: `onPlayerPosition`, never the snapshot. */
+  | { readonly kind: 'player-position'; readonly elapsedMs: number };
 
 export interface StoredPatch {
   readonly settings?: Settings;

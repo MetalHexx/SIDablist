@@ -16,6 +16,8 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
   compared.
 - `layout/`, `keys/`, `devices/` — pure rules over those records. No timers, no I/O.
 - `messages/` — the message unions both processes speak, `Link`, and the adapters from a real port.
+- `player/` — `PlayerState`, and the rules over it: `playerDevice` (which device plays), `playability`
+  (the reasons a device cannot play a tune) and `NO_PLAYER_DEVICE`.
 - `core/` — `createAppCore`, the model and its choices behind `getSnapshot`/`subscribe`.
 
 ## Conventions
@@ -37,8 +39,12 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
 
 - **The snapshot is replaced, never mutated.** A UI reads it by identity. Mutating a record in place
   re-renders nothing.
-- **Activity and timing never touch the snapshot.** They arrive too often to re-render the app; a
-  change that routes them through `commit` makes the UI redraw on every frame.
+- **Activity, timing and the player's position never touch the snapshot.** They arrive too often to
+  re-render the app; a change that routes them through `commit` makes the UI redraw on every frame.
+  Only `player-state` is committed.
+- **`playability` judges chip count and FM only.** Those are the two reasons a row is dimmed. With no
+  device it refuses nothing, and the player alone says `NO_PLAYER_DEVICE`; `AppCore.play()` refuses
+  with no device or an unplayable tune, so playback is never asked to.
 - **Only the first `attachStorage` loads.** Core's in-memory model is the authority, so a re-forked
   storage process gets no reload. Making a later attach reload loses whatever was still unsaved.
 - **Saves are tracked to their answer.** `flush()` waits on them, and the shell calls it before the
@@ -68,7 +74,7 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
   checks `id`. Keep every record structured-cloneable. Detail: [`apps/storage/AGENTS.md`](../storage/AGENTS.md).
 
 - **Changed a playback message (`PlaybackInbound`, `PlaybackOutbound`, `DeviceStateEntry`,
-  `TimingSnapshot`) or `DeviceType`?** `apps/playback`'s host speaks those shapes to every linked
+  `TimingSnapshot`, `PlayerState`) or `DeviceType`?** `apps/playback`'s host speaks those shapes to every linked
   UI and builds its device types from `DeviceType`, so a renamed field compiles in the host and
   then plays wrong or goes unseen by the UI. Update the host and run
   `pnpm --filter @live-sid/playback test`. Detail: [`apps/playback/AGENTS.md`](../playback/AGENTS.md).

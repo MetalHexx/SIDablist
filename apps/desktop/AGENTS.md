@@ -34,7 +34,7 @@ process talk directly.
   Library packages (`libs/*`) are built by `pnpm build`, not watched; neither is `apps/core`'s output for
   the processes' sake: a core edit reaches playback and storage after their next restart.
 - `scripts/bundle.mjs` — `pnpm --filter @live-sid/desktop bundle`: esbuild bundles main, the preload,
-  playback, storage and the MIDI release worker into `bundle/` (gitignored) and copies the UI's
+  playback, storage and the MIDI release and analysis workers into `bundle/` (gitignored) and copies the UI's
   `dist/` to `bundle/ui`. It bundles the packages' compiled output, resolved by package name, so
   `pnpm build` comes first.
 - `electron-builder.config.mjs` — the unsigned installers from `bundle/`, written to `release/`
@@ -105,6 +105,11 @@ process talk directly.
   and `bundle.mjs` emits the worker there. Nothing but the packaged smoke notices a mistake: every
   port then fails to open. That is why `midiLoaded` is `binding && worker`, where `worker` is playback
   opening and closing a real release thread.
+- **The analysis worker's place is fixed by playback.** Its `process.ts` resolves
+  `new URL('./analysis.worker.js', import.meta.url)`, so `bundle.mjs` emits it as the entry
+  `analysis.worker`, beside `playback.js`. A mistake is noticed only by the packaged smoke: playing a
+  tune that is not yet scanned fails. That is why the smoke's `analysis` flag, which `ok` requires, is
+  playback's ping to the worker.
 - **`@julusian/midi` is the only production dependency; every `@live-sid/*` is a dev dependency.** The
   bundle inlines the workspace packages, and electron-builder ships each production dependency with
   its whole tree, so a workspace package left in `dependencies` puts `@sidablist/*` and what they
@@ -143,7 +148,7 @@ process talk directly.
 - **Changed the `./process` entry of `apps/playback` or `apps/storage`, a message it answers
   (`connect` with its `peer` and port, `smoke`, `shutdown`), or an environment name it reads (`LIVE_SID_MODE`,
   `LIVE_SID_DB`, `LIVE_SID_SEED`, `LIVE_SID_FAKE_MIDI`)?** This package forks them and speaks those
-  messages, and reads playback's smoke reply as `midiLoaded = binding && worker`; a mismatch leaves
+  messages, and reads playback's smoke reply as `midiLoaded = binding && worker` and `analysis`; a mismatch leaves
   the app with no storage or no MIDI and no compile error. Update `processes.ts`, `smoke.ts` and
   `mode.ts` in the same change. Detail: [`apps/playback/AGENTS.md`](../playback/AGENTS.md),
   [`apps/storage/AGENTS.md`](../storage/AGENTS.md).
@@ -172,7 +177,9 @@ process talk directly.
 - **Changed how the app is packaged or bundled, a process entry's name, or where the UI builds?**
   `bundle.mjs` names the entries, `main.ts` (`entryOf`, `resolveUiRoot`) names the bundled files and
   `installers.yml` names the `release/` folders it smokes. Run `pnpm build`, then
-  `pnpm --filter @live-sid/desktop package` and the unpacked app's `--smoke`: all four flags true.
+  `pnpm --filter @live-sid/desktop package` and the unpacked app's `--smoke`: all five flags true.
+- **Moved or renamed `analysis.worker.ts` in `apps/playback`?** `bundle.mjs` reads it from playback's
+  compiled folder and emits it where `process.ts`'s URL points; a mismatch fails the smoke's `analysis`.
 - **Moved the release worker, or changed `@julusian/midi`'s range in `libs/node-midi`?**
   `bundle.mjs` reads the worker from node-midi's compiled folder and emits it where node-midi's
   `workerUrl` default points, and this package's `@julusian/midi` range must equal node-midi's.

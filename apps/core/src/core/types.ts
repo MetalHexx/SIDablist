@@ -30,6 +30,7 @@ import type {
   ViewId,
   ZoomLevel,
 } from '../model/index.js';
+import type { PlayerState } from '../player/index.js';
 
 export type SettingsPage = 'devices' | 'look' | 'library' | 'developer';
 
@@ -52,6 +53,7 @@ export interface AppSnapshot {
   readonly collectionRevision: number;
   /** What the Browser has selected. Not persisted. */
   readonly selection: TuneSelection | null;
+  readonly player: PlayerState;
 }
 
 export interface AppCore {
@@ -61,6 +63,8 @@ export interface AppCore {
   onActivity(listener: (frames: number) => void): () => void;
   /** Never changes the snapshot. */
   onTiming(listener: (timing: TimingSnapshot) => void): () => void;
+  /** Elapsed milliseconds of what plays, about once a second. Never changes the snapshot. */
+  onPlayerPosition(listener: (elapsedMs: number) => void): () => void;
   /** The first call loads; a later one only replaces the link. */
   attachStorage(link: Link<StorageOutbound, StorageInbound>): Promise<void>;
   attachPlayback(link: Link<PlaybackOutbound, PlaybackInbound>): void;
@@ -89,6 +93,9 @@ export interface AppCore {
   rows(query: RowsQuery): Promise<RowsPage>;
   subtunes(sidHash: string): Promise<readonly SubtuneRow[]>;
   select(selection: TuneSelection | null): void;
+  /** Plays the selection on the first available switched-on device, when there is one and it can play the tune. */
+  play(): void;
+  stopPlayer(): void;
   /** Saves the settings at once, like `setTheme`. */
   setGrouping(id: GroupingId, on: boolean): void;
   /** `title` cannot be switched off. */

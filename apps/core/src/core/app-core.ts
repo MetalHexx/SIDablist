@@ -32,6 +32,7 @@ import {
   type ViewId,
   type ZoomLevel,
 } from '../model/index.js';
+import { STOPPED_PLAYER, playability, playerDevice } from '../player/index.js';
 import type { AppCore, AppCoreOptions, AppSnapshot, SettingsPage } from './types.js';
 
 const DEFAULT_SAVE_DELAY_MS = 250;
@@ -64,11 +65,13 @@ export function createAppCore(options: AppCoreOptions): AppCore {
     sources: [],
     collectionRevision: 0,
     selection: null,
+    player: STOPPED_PLAYER,
   };
 
   const listeners = new Set<() => void>();
   const activityListeners = new Set<(frames: number) => void>();
   const timingListeners = new Set<(timing: TimingSnapshot) => void>();
+  const positionListeners = new Set<(elapsedMs: number) => void>();
 
   let storage: Link<StorageOutbound, StorageInbound> | null = null;
   let storageOff: (() => void) | null = null;
@@ -309,6 +312,14 @@ export function createAppCore(options: AppCoreOptions): AppCore {
       case 'late-frame':
         if (!snapshot.lateWarning) commit({ lateWarning: true });
         break;
+      case 'player-state':
+        if (typeof message.state === 'object' && message.state !== null)
+          commit({ player: message.state });
+        break;
+      case 'player-position':
+        if (typeof message.elapsedMs === 'number')
+          for (const listener of [...positionListeners]) listener(message.elapsedMs);
+        break;
     }
   }
 
@@ -390,6 +401,13 @@ export function createAppCore(options: AppCoreOptions): AppCore {
       timingListeners.add(listener);
       return () => {
         timingListeners.delete(listener);
+      };
+    },
+
+    onPlayerPosition(listener) {
+      positionListeners.add(listener);
+      return () => {
+        positionListeners.delete(listener);
       };
     },
 
@@ -489,6 +507,23 @@ export function createAppCore(options: AppCoreOptions): AppCore {
       if (selection !== snapshot.selection) commit({ selection });
     },
 
+    play() {
+      const { selection } = snapshot;
+      if (selection === null) return;
+      const device = playerDevice(snapshot.devices, snapshot.states);
+      if (device === null || playability(selection, device) !== null) return;
+      playback?.send({
+        kind: 'play',
+        device: device.id,
+        sidHash: selection.sidHash,
+        subtune: selection.subtune,
+      });
+    },
+
+    stopPlayer() {
+      playback?.send({ kind: 'stop-player' });
+    },
+
     setGrouping(id: GroupingId, on: boolean) {
       const { library } = snapshot.settings;
       if (library.groupings[id] === on) return;
@@ -577,6 +612,7 @@ export function createAppCore(options: AppCoreOptions): AppCore {
       listeners.clear();
       activityListeners.clear();
       timingListeners.clear();
+      positionListeners.clear();
       for (const waiter of [...drainWaiters]) waiter();
     },
   };

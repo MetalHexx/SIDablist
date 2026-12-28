@@ -374,6 +374,104 @@ describe('playback', () => {
   });
 });
 
+describe('the player', () => {
+  const selection = {
+    sidHash: 'abc',
+    subtune: 2,
+    title: 'Delta',
+    fileTitle: 'Delta',
+    fileName: 'Delta.sid',
+    subtunes: 3,
+    sids: 1,
+    fm: false,
+  };
+
+  async function withDevice(chips: readonly ('6581' | '8580')[] = ['6581']) {
+    const ctx = await loaded();
+    ctx.core.switchOutput('Out A', true);
+    ctx.core.updateDevice('d1', { chips });
+    const playback = playbackEnd();
+    ctx.core.attachPlayback(playback.coreEnd);
+    playback.end.send({
+      kind: 'outputs',
+      outputs: ['Out A'],
+      states: [{ device: 'd1', state: 'available' }],
+    });
+    await drain();
+    playback.received.length = 0;
+    return { ...ctx, playback };
+  }
+
+  it('plays the selection on the first available device, and stops', async () => {
+    const { core, playback } = await withDevice();
+    core.select(selection);
+    core.play();
+    core.stopPlayer();
+    await drain();
+    expect(playback.received).toEqual([
+      { kind: 'play', device: 'd1', sidHash: 'abc', subtune: 2 },
+      { kind: 'stop-player' },
+    ]);
+  });
+
+  it('plays the start subtune of a file selected whole', async () => {
+    const { core, playback } = await withDevice();
+    core.select({ ...selection, subtune: null });
+    core.play();
+    await drain();
+    expect(playback.received).toEqual([
+      { kind: 'play', device: 'd1', sidHash: 'abc', subtune: null },
+    ]);
+  });
+
+  it('refuses with nothing selected, with no available device, and for a tune the device cannot play', async () => {
+    const { core, playback } = await withDevice();
+    core.play();
+    core.select({ ...selection, sids: 2 });
+    core.play();
+    core.select({ ...selection, fm: true });
+    core.play();
+    await drain();
+    expect(playback.received).toEqual([]);
+
+    const none = await loaded();
+    const idle = playbackEnd();
+    none.core.attachPlayback(idle.coreEnd);
+    none.core.select(selection);
+    none.core.play();
+    await drain();
+    expect(idle.received.filter((m) => m.kind === 'play')).toEqual([]);
+  });
+
+  it('takes the player state into the snapshot and the position past it', async () => {
+    const { core, playback } = await withDevice();
+    const before = core.getSnapshot();
+    expect(before.player.status).toBe('stopped');
+    const positions: number[] = [];
+    const off = core.onPlayerPosition((ms) => positions.push(ms));
+    playback.end.send({ kind: 'player-position', elapsedMs: 3000 });
+    await drain();
+    expect(positions).toEqual([3000]);
+    expect(core.getSnapshot()).toBe(before);
+
+    const state = {
+      status: 'playing',
+      sidHash: 'abc',
+      subtune: 2,
+      device: 'd1',
+      reason: null,
+    } as const;
+    playback.end.send({ kind: 'player-state', state });
+    await drain();
+    expect(core.getSnapshot().player).toEqual(state);
+
+    off();
+    playback.end.send({ kind: 'player-position', elapsedMs: 4000 });
+    await drain();
+    expect(positions).toEqual([3000]);
+  });
+});
+
 describe('actions', () => {
   it('maps view and panel actions onto the layout', async () => {
     const { core } = await loaded();
