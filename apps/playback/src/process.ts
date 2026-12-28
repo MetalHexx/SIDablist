@@ -1,0 +1,115 @@
+import {
+  linkFromEmitterPort,
+  type EmitterPortLike,
+  type PlaybackInbound,
+  type PlaybackOutbound,
+} from '@live-sid/core';
+import type { EngineLog } from '@sidablist/core';
+import {
+  createFakeMidiSystem,
+  createMidiSystem,
+  loadNativeBinding,
+  type FakeOutput,
+  type MidiSystem,
+} from '@sidablist/node-midi';
+import { createPlaybackHost } from './host.js';
+import { createNodeTime } from './runtime/node-time.js';
+import { createNodeWake } from './runtime/node-wake.js';
+import { stall } from './runtime/stall.js';
+import { nodeTimers } from './runtime/timers.js';
+
+/** The utility process's entry. Electron's `process.parentPort` is the only way in and out. */
+
+interface ParentPort {
+  on(
+    event: 'message',
+    listener: (event: { readonly data: unknown; readonly ports: EmitterPortLike[] }) => void,
+  ): void;
+  postMessage(message: unknown): void;
+}
+
+const parentPort = (process as unknown as { parentPort?: ParentPort }).parentPort;
+if (parentPort === undefined) {
+  throw new Error('playback runs as an Electron utility process: there is no parent port');
+}
+
+const log: EngineLog = {
+  warn: (message) => console.log(`[playback] warn: ${message}`),
+  error: (message) => console.log(`[playback] error: ${message}`),
+};
+
+/** `LIVE_SID_FAKE_MIDI` is `{ "outputs": FakeOutput[] }`, honored in development only. */
+function fakeOutputs(): readonly FakeOutput[] | null {
+  const raw = process.env['LIVE_SID_FAKE_MIDI'];
+  if (raw === undefined || process.env['LIVE_SID_MODE'] !== 'development') return null;
+  try {
+    const parsed = JSON.parse(raw) as { outputs?: FakeOutput[] };
+    if (Array.isArray(parsed.outputs)) return parsed.outputs;
+    log.error('LIVE_SID_FAKE_MIDI has no "outputs" list: using the native system');
+  } catch (error) {
+    log.error(`LIVE_SID_FAKE_MIDI is not JSON: using the native system (${String(error)})`);
+  }
+  return null;
+}
+
+const time = createNodeTime();
+const native: MidiSystem = createMidiSystem({ log });
+
+// A binding that does not load leaves the system listing nothing: playback still serves its links.
+const binding = loadNativeBinding();
+if (!binding.loaded)
+  log.error(`the native MIDI binding did not load: ${binding.error ?? 'unknown'}`);
+
+const fake = fakeOutputs();
+const host = createPlaybackHost({
+  midi: fake === null ? native : createFakeMidiSystem(fake, { log }),
+  time,
+  wake: createNodeWake(),
+  stall,
+  timers: nodeTimers,
+  log,
+});
+
+/** Opens a release thread on a throwaway fake output and closes it: the worker file resolves from here. */
+async function workerRuns(): Promise<boolean> {
+  try {
+    const port = await createFakeMidiSystem([{ name: 'smoke' }], { log }).open('smoke', { time });
+    await port.close();
+    return true;
+  } catch (error) {
+    log.error(`the MIDI release thread did not start: ${String(error)}`);
+    return false;
+  }
+}
+
+async function smoke(): Promise<void> {
+  const worker = await workerRuns();
+  const outputs = native.listOutputs().length;
+  parentPort?.postMessage({
+    kind: 'smoke',
+    binding: binding.loaded,
+    worker,
+    outputs: native.listingFailed ? -1 : outputs,
+  });
+}
+
+parentPort.on('message', (event) => {
+  const message = event.data as { readonly kind?: string } | null;
+  switch (message?.kind) {
+    case 'connect': {
+      const port = event.ports[0];
+      if (port === undefined) {
+        log.error('connect arrived without a port');
+        return;
+      }
+      host.connect(linkFromEmitterPort<PlaybackInbound, PlaybackOutbound>(port));
+      break;
+    }
+    case 'smoke':
+      void smoke();
+      break;
+    case 'shutdown':
+      void host.dispose().then(() => process.exit(0));
+      break;
+  }
+});

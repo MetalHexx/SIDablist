@@ -1,0 +1,105 @@
+<script lang="ts">
+  import type { AppCore, ShellBridge } from '@live-sid/core';
+  import { VIEWS, browserShowing, stripShowing } from '@live-sid/core';
+  import ShellPanels from '../shell/ShellPanels.svelte';
+  import ShellTopBar from '../shell/ShellTopBar.svelte';
+  import ViewPlaceholder from '../shell/ViewPlaceholder.svelte';
+  import SettingsDialog from '../settings/SettingsDialog.svelte';
+  import DeveloperPanel from '../developer/DeveloperPanel.svelte';
+  import { busyUiWhile } from '../developer/busy-ui-while.svelte.js';
+  import { createCoreState } from './core-state.svelte.js';
+
+  interface Props {
+    core: AppCore;
+    bridge: ShellBridge | undefined;
+  }
+
+  let { core, bridge }: Props = $props();
+
+  // `core` is fixed for the life of the app, so one adapter serves it.
+  // svelte-ignore state_referenced_locally
+  const coreState = createCoreState(core);
+
+  const snapshot = $derived(coreState.snapshot);
+  const layout = $derived(snapshot.layout);
+  // Busy UI is runtime-only: it is off at every start, and off whenever Developer mode is.
+  let busy = $state(false);
+  busyUiWhile(() => busy && snapshot.settings.developerMode);
+
+  // Under a shell the window shows its own background until storage has answered.
+  const ready = $derived(bridge === undefined || snapshot.loaded);
+</script>
+
+{#if ready}
+  <div class="app">
+    <ShellPanels
+      browserOpen={browserShowing(layout)}
+      stripOpen={stripShowing(layout)}
+      developerOpen={layout.developer}
+      developerMode={snapshot.settings.developerMode}
+      sizes={layout.sizes}
+      ontoggle={(panel) => core.togglePanel(panel)}
+      onresize={(panel, size, final) => core.resizePanel(panel, size, final)}
+    >
+      {#snippet top()}
+        <ShellTopBar
+          view={layout.view}
+          platform={bridge?.platform ?? 'windows'}
+          frame={bridge?.frame ?? 'custom'}
+          activity={coreState.activity}
+          warning={snapshot.lateWarning}
+          onview={(view) => core.setView(view)}
+          onacknowledge={() => core.acknowledgeLateFrame()}
+          onsettings={() => core.openSettings()}
+        />
+      {/snippet}
+      {#snippet main()}
+        {#each VIEWS as view (view)}
+          <ViewPlaceholder {view} active={layout.view === view} />
+        {/each}
+      {/snippet}
+      {#snippet developer()}
+        <DeveloperPanel
+          timing={coreState.timing}
+          {busy}
+          testing={snapshot.test !== null}
+          onbusy={(on) => (busy = on)}
+          oninject={() => core.injectLateFrame()}
+        />
+      {/snippet}
+    </ShellPanels>
+    <SettingsDialog
+      open={snapshot.settingsOpen}
+      page={snapshot.settingsPage}
+      theme={snapshot.settings.theme}
+      zoom={snapshot.settings.zoom}
+      developerMode={snapshot.settings.developerMode}
+      entries={snapshot.entries}
+      states={snapshot.states}
+      deviceTypes={snapshot.deviceTypes}
+      selectedDevice={snapshot.selectedDevice}
+      test={snapshot.test}
+      onclose={() => core.closeSettings()}
+      onpage={(page) => core.showSettingsPage(page)}
+      ontheme={(id) => core.setTheme(id)}
+      onzoom={(level) => core.setZoom(level)}
+      ondeveloper={(on) => core.setDeveloperMode(on)}
+      onswitch={(output, on) => core.switchOutput(output, on)}
+      onselect={(id) => core.selectDevice(id)}
+      onupdate={(id, patch) => core.updateDevice(id, patch)}
+      ontest={(id, on) => (on ? core.startTest(id) : core.stopTest())}
+    />
+  </div>
+{/if}
+
+<style>
+  @layer components {
+    /* Fills the window itself: the mount point above has no height to take a percentage of. Not
+       `position: fixed`, which gets its own layer and loses subpixel text smoothing. */
+    .app {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+  }
+</style>

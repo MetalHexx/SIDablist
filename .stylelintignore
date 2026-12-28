@@ -1,0 +1,6 @@
+**/dist/**
+**/storybook-static/**
+apps/desktop/bundle/**
+apps/desktop/release/**
+**/coverage/**
+**/node_modules/**

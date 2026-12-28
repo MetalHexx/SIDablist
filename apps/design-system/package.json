@@ -1,0 +1,28 @@
+{
+  "name": "@live-sid/design-system",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "svelte": "./src/index.ts",
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./styles.css": "./src/styling/css/index.css",
+    "./theming": "./src/styling/theming/index.ts",
+    "./tokens/*.json": "./src/styling/tokens/*.json",
+    "./themes/*.json": "./src/styling/themes/*.json"
+  },
+  "devDependencies": {
+    "@storybook/svelte-vite": "^11.1.0",
+    "@types/node": "^24.0.0",
+    "storybook": "^11.1.0",
+    "typescript": "^6.0.3",
+    "vitest": "^5.0.0"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "svelte-check --tsconfig ./tsconfig.json"
+  }
+}

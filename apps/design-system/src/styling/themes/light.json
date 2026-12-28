@@ -1,0 +1,140 @@
+{
+  "id": "light",
+  "label": "Light",
+  "scheme": "light",
+  "colors": {
+    "background": "white",
+    "foreground": "zinc-950",
+    "card": "zinc-50",
+    "card-foreground": "zinc-950",
+    "view": "zinc-300",
+    "view-muted-foreground": "zinc-600",
+    "popover": "white",
+    "popover-foreground": "zinc-950",
+    "primary": "zinc-900",
+    "primary-foreground": "zinc-50",
+    "secondary": "zinc-100",
+    "secondary-foreground": "zinc-900",
+    "muted": "zinc-100",
+    "muted-foreground": "zinc-600",
+    "accent": "zinc-100",
+    "accent-foreground": "zinc-900",
+    "destructive": "red-600",
+    "destructive-foreground": "white",
+    "border": "zinc-200",
+    "input": "zinc-200",
+    "ring": "zinc-400",
+    "overlay": {
+      "mix": "black",
+      "percent": 40
+    },
+    "selection": "zinc-200",
+    "titlebar": "zinc-50",
+    "field": "white",
+    "tab-active": "white",
+    "tab-active-border": {
+      "mix": "black",
+      "percent": 0
+    },
+    "switch-off": "zinc-200",
+    "switch-thumb": "white",
+    "switch-thumb-on": "white",
+    "ok": "emerald-600",
+    "playing": "emerald-600",
+    "warning": "amber-600",
+    "missing": "zinc-500",
+    "winctl-glyph": "zinc-600",
+    "winctl-hover": {
+      "mix": "black",
+      "percent": 6
+    },
+    "winctl-close": "win-close",
+    "winctl-close-glyph": "white",
+    "scrollbar": "zinc-300"
+  },
+  "effects": {
+    "shadow-xs": [
+      {
+        "x": 0,
+        "y": 1,
+        "blur": 2,
+        "spread": 0,
+        "color": {
+          "mix": "black",
+          "percent": 5
+        }
+      }
+    ],
+    "shadow-sm": [
+      {
+        "x": 0,
+        "y": 1,
+        "blur": 3,
+        "spread": 0,
+        "color": {
+          "mix": "black",
+          "percent": 10
+        }
+      },
+      {
+        "x": 0,
+        "y": 1,
+        "blur": 2,
+        "spread": 0,
+        "color": {
+          "mix": "black",
+          "percent": 6
+        }
+      }
+    ],
+    "shadow-md": [
+      {
+        "x": 0,
+        "y": 6,
+        "blur": 16,
+        "spread": 0,
+        "color": {
+          "mix": "black",
+          "percent": 10
+        }
+      },
+      {
+        "x": 0,
+        "y": 2,
+        "blur": 4,
+        "spread": 0,
+        "color": {
+          "mix": "black",
+          "percent": 6
+        }
+      }
+    ],
+    "shadow-lg": [
+      {
+        "x": 0,
+        "y": 20,
+        "blur": 56,
+        "spread": 0,
+        "color": {
+          "mix": "black",
+          "percent": 16
+        }
+      },
+      {
+        "x": 0,
+        "y": 6,
+        "blur": 16,
+        "spread": 0,
+        "color": {
+          "mix": "black",
+          "percent": 8
+        }
+      }
+    ]
+  },
+  "window": {
+    "background": "zinc-50",
+    "overlay": "clear",
+    "symbol": "zinc-600"
+  }
+}

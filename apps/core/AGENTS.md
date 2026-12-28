@@ -1,0 +1,87 @@
+# core (Live SID)
+
+The framework-free core of Live SID: the model, the key map, the layout and device rules, the
+device-type interface and the message contract the UI shares with the playback and storage
+processes. It knows no DOM, no Electron and no make of hardware.
+
+## How it works
+
+The public surface is `src/index.ts`. `./testing` is a separate subpath (see `package.json`'s
+`exports`), so production code never pulls in a test double.
+
+- `model/` — the stored records and their defaults, and `normalizeSnapshot`, the one reader of
+  whatever storage held.
+- `layout/`, `keys/`, `devices/` — pure rules over those records. No timers, no I/O.
+- `messages/` — the message unions both processes speak, `Link`, and the adapters from a real port.
+- `core/` — `createAppCore`, the model and its choices behind `getSnapshot`/`subscribe`.
+
+## Conventions
+
+- Every message and every stored record is plain data: no class instances, `Map`, `Set`, functions,
+  or `undefined` carrying meaning. They cross structured clone between the renderer and two Node
+  processes. `testing/`'s `createLinkPair` clones on send, so a slip throws in a spec.
+- Core reads no global timer and no browser global. Time comes in as `CoreTimers`; the environment
+  comes in as a `Link`. `eslint.config.mjs` restricts `window`, `document`, `navigator` and the
+  storage globals here.
+- `createLinkPair` is the way specs fake a process. Do not stub a `Link` by hand: a hand-made one
+  skips the clone and the microtask hop, which is where the seam bugs are.
+- A device type's id and label reach core from playback as `DeviceTypeInfo`. Core names no make.
+- Reach a library only through its package exports (`eslint.config.mjs` refuses `src/`, `dist/`
+  and paths into `libs/`).
+- Relative imports carry `.js` extensions; specs sit beside the module as `*.spec.ts`.
+
+## Hazards
+
+- **The snapshot is replaced, never mutated.** A UI reads it by identity. Mutating a record in place
+  re-renders nothing.
+- **Activity and timing never touch the snapshot.** They arrive too often to re-render the app; a
+  change that routes them through `commit` makes the UI redraw on every frame.
+- **Only the first `attachStorage` loads.** Core's in-memory model is the authority, so a re-forked
+  storage process gets no reload. Making a later attach reload loses whatever was still unsaved.
+- **Saves are tracked to their answer.** `flush()` waits on them, and the shell calls it before the
+  app quits and on `pagehide`. A save that is sent without an id in `outstanding` is a save `flush()`
+  will not wait for.
+- **Ctrl+Alt is AltGr on many Windows layouts.** `resolveKey` matches the modifier set exactly and
+  matches letters on `code`, deliberately. Do not loosen either to make one layout work.
+- **Panel limits have one home.** `PANEL_LIMITS` in `model/defaults.ts`. The UI reads them from
+  here rather than restating drag limits.
+
+## When a change here ripples
+
+- **Changed a storage message (`StorageInbound`, `StorageOutbound`, `StoredPatch`) or a stored
+  record (`Settings`, `Device`, `Layout`, `WindowState`, `StoredSnapshot`)?** `apps/storage`'s
+  handler reads and writes those shapes, and what it already wrote to disk is read back through
+  `normalizeSnapshot`, so a renamed field loads as its default with no compile error. Update the
+  handler, keep `normalizeSnapshot` tolerant of the old shape, and run core's tests and storage's.
+  `apps/desktop` reads the first snapshot through `normalizeSnapshot` and saves `window` through
+  `StoredPatch`, so update its `storage-client.ts` and `window.ts` too. Detail:
+  [`apps/storage/AGENTS.md`](../storage/AGENTS.md).
+
+- **Changed a playback message (`PlaybackInbound`, `PlaybackOutbound`, `DeviceStateEntry`,
+  `TimingSnapshot`) or `DeviceType`?** `apps/playback`'s host speaks those shapes to every linked
+  UI and builds its device types from `DeviceType`, so a renamed field compiles in the host and
+  then plays wrong or goes unseen by the UI. Update the host and run
+  `pnpm --filter @live-sid/playback test`. Detail: [`apps/playback/AGENTS.md`](../playback/AGENTS.md).
+
+- **Changed `ShellBridge`?** `apps/desktop/src/preload.cts` implements it and the UI calls it through
+  `window.liveSid`; a renamed member compiles in the preload and breaks the page, or the reverse
+  when the UI is written against a stale type. Update the preload and rebuild core before
+  `apps/desktop`. Detail: [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md).
+
+- **Changed `AppSnapshot` or `AppCore`?** `apps/ui` renders the snapshot by identity and calls every
+  method; a renamed field or method compiles here and breaks the renderer, or the reverse when the UI
+  is written against a stale type. Rebuild core, then run `pnpm --filter @live-sid/ui typecheck` and
+  `test`. Detail: [`apps/ui/AGENTS.md`](../ui/AGENTS.md).
+
+## Commands
+
+```
+pnpm --filter @live-sid/core build
+pnpm --filter @live-sid/core test
+pnpm --filter @live-sid/core typecheck
+```
+
+## Further reading
+
+- [`AGENTS.md`](../../AGENTS.md) — the root map, and the invariant that keeps the app beside the
+  libraries.

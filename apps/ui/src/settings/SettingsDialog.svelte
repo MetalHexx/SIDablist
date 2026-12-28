@@ -1,0 +1,96 @@
+<script lang="ts">
+  import type {
+    DeviceEntry,
+    DeviceId,
+    DevicePatch,
+    DeviceState,
+    DeviceTypeInfo,
+    SettingsPage,
+    ZoomLevel,
+  } from '@live-sid/core';
+  import { SettingsLayout, SideNav } from '@live-sid/design-system';
+  import DeveloperPage from './DeveloperPage.svelte';
+  import DevicesPage from './DevicesPage.svelte';
+  import LookAndFeelPage from './LookAndFeelPage.svelte';
+
+  interface Props {
+    open: boolean;
+    page: SettingsPage;
+    theme: string;
+    zoom: ZoomLevel;
+    developerMode: boolean;
+    entries: readonly DeviceEntry[];
+    states: Readonly<Record<DeviceId, DeviceState>>;
+    deviceTypes: readonly DeviceTypeInfo[];
+    selectedDevice: DeviceId | null;
+    test: { readonly device: DeviceId; readonly step: number | null } | null;
+    onclose: () => void;
+    onpage: (page: SettingsPage) => void;
+    ontheme: (id: string) => void;
+    onzoom: (level: ZoomLevel) => void;
+    ondeveloper: (on: boolean) => void;
+    onswitch: (output: string, on: boolean) => void;
+    onselect: (id: DeviceId) => void;
+    onupdate: (id: DeviceId, patch: DevicePatch) => void;
+    ontest: (id: DeviceId, on: boolean) => void;
+  }
+
+  let {
+    open,
+    page,
+    theme,
+    zoom,
+    developerMode,
+    entries,
+    states,
+    deviceTypes,
+    selectedDevice,
+    test,
+    onclose,
+    onpage,
+    ontheme,
+    onzoom,
+    ondeveloper,
+    onswitch,
+    onselect,
+    onupdate,
+    ontest,
+  }: Props = $props();
+
+  const PAGES: readonly { id: SettingsPage; label: string }[] = [
+    { id: 'devices', label: 'Devices' },
+    { id: 'look', label: 'Look & Feel' },
+    { id: 'developer', label: 'Developer' },
+  ];
+
+  function select(id: string) {
+    const next = PAGES.find((candidate) => candidate.id === id);
+    if (next !== undefined) onpage(next.id);
+  }
+</script>
+
+{#snippet nav()}
+  <SideNav label="Settings sections" items={PAGES} current={page} onselect={select} />
+{/snippet}
+
+{#snippet content()}
+  {#if page === 'look'}
+    <LookAndFeelPage {theme} {zoom} {ontheme} {onzoom} />
+  {:else if page === 'developer'}
+    <DeveloperPage {developerMode} {ondeveloper} />
+  {:else}
+    <DevicesPage
+      {entries}
+      {states}
+      {deviceTypes}
+      {selectedDevice}
+      {test}
+      {onswitch}
+      {onselect}
+      {onupdate}
+      {ontest}
+    />
+  {/if}
+{/snippet}
+
+<SettingsLayout {open} title="Settings" {onclose} {nav} page={content} />

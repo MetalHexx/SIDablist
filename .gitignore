@@ -4,3 +4,8 @@ dist/
 coverage/
 *.log
 .DS_Store
+storybook-static/
+storybook.lock
+.dev-app/
+apps/desktop/bundle/
+apps/desktop/release/

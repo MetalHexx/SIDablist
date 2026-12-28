@@ -1,0 +1,66 @@
+<script module lang="ts">
+  import { defineMeta } from '@storybook/svelte-vite';
+  import { expect, fn, userEvent } from 'storybook/test';
+  import DeveloperPanel from './DeveloperPanel.svelte';
+
+  const TIMING = { jitterMs: 0.42, worstGapMs: 3.5, lateFrames: 0, driftMs: 0.12, released: 480 };
+
+  const { Story } = defineMeta({
+    title: 'Developer/DeveloperPanel',
+    component: DeveloperPanel,
+    args: { timing: null, busy: false, testing: false, onbusy: fn(), oninject: fn() },
+  });
+</script>
+
+<Story
+  name="No timing"
+  play={async ({ canvas }) => {
+    for (const name of ['Jitter', 'Worst gap', 'Late frames', 'Drift']) {
+      await expect(canvas.getByRole('status', { name })).toHaveTextContent('—');
+    }
+  }}
+/>
+
+<Story
+  name="Live timing"
+  args={{ timing: TIMING, testing: true }}
+  play={async ({ canvas, args }) => {
+    await expect(canvas.getByRole('status', { name: 'Jitter' })).toHaveTextContent('0.42ms');
+    await expect(canvas.getByRole('status', { name: 'Worst gap' })).toHaveTextContent('3.50ms');
+    await expect(canvas.getByRole('status', { name: 'Late frames' })).toHaveTextContent('0');
+    await expect(canvas.getByRole('status', { name: 'Drift' })).toHaveTextContent('0.12ms');
+    await expect(canvas.queryByText('Warning')).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: 'Inject late frame' }));
+    await expect(args.oninject).toHaveBeenCalledTimes(1);
+  }}
+/>
+
+<Story
+  name="Late frames"
+  args={{ timing: { ...TIMING, lateFrames: 3 }, testing: true }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByRole('status', { name: 'Late frames' })).toHaveTextContent('3');
+    await expect(canvas.getByText('Warning')).toBeInTheDocument();
+  }}
+/>
+
+<Story
+  name="Busy on"
+  args={{ timing: TIMING, busy: true }}
+  play={async ({ canvas, args }) => {
+    const busy = canvas.getByRole('switch', { name: 'Busy UI' });
+    await expect(busy).toBeChecked();
+    await userEvent.click(busy);
+    await expect(args.onbusy).toHaveBeenCalledWith(false);
+  }}
+/>
+
+<Story
+  name="Inject disabled"
+  args={{ timing: TIMING }}
+  play={async ({ canvas, args }) => {
+    const inject = canvas.getByRole('button', { name: 'Inject late frame' });
+    await expect(inject).toBeDisabled();
+    await expect(args.oninject).not.toHaveBeenCalled();
+  }}
+/>

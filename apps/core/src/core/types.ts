@@ -1,0 +1,89 @@
+import type { DeviceEntry, DevicePatch, DeviceTypeInfo } from '../devices/index.js';
+import type { ActionId } from '../keys/index.js';
+import type {
+  Link,
+  PlaybackInbound,
+  PlaybackOutbound,
+  StorageInbound,
+  StorageOutbound,
+  TimingSnapshot,
+} from '../messages/index.js';
+import type {
+  Device,
+  DeviceId,
+  DeviceState,
+  Layout,
+  PanelId,
+  Settings,
+  ViewId,
+  ZoomLevel,
+} from '../model/index.js';
+
+export type SettingsPage = 'devices' | 'look' | 'developer';
+
+export interface AppSnapshot {
+  readonly loaded: boolean;
+  readonly settings: Settings;
+  readonly layout: Layout;
+  readonly devices: readonly Device[];
+  readonly entries: readonly DeviceEntry[];
+  readonly states: Readonly<Record<DeviceId, DeviceState>>;
+  readonly deviceTypes: readonly DeviceTypeInfo[];
+  readonly settingsOpen: boolean;
+  readonly settingsPage: SettingsPage;
+  readonly selectedDevice: DeviceId | null;
+  readonly test: { readonly device: DeviceId; readonly step: number | null } | null;
+  readonly lateWarning: boolean;
+  readonly playbackConnected: boolean;
+}
+
+export interface AppCore {
+  getSnapshot(): AppSnapshot;
+  subscribe(listener: () => void): () => void;
+  /** Never changes the snapshot. */
+  onActivity(listener: (frames: number) => void): () => void;
+  /** Never changes the snapshot. */
+  onTiming(listener: (timing: TimingSnapshot) => void): () => void;
+  /** The first call loads; a later one only replaces the link. */
+  attachStorage(link: Link<StorageOutbound, StorageInbound>): Promise<void>;
+  attachPlayback(link: Link<PlaybackOutbound, PlaybackInbound>): void;
+  dispatch(action: ActionId): void;
+  setView(view: ViewId): void;
+  togglePanel(panel: PanelId): void;
+  resizePanel(panel: PanelId, px: number, final?: boolean): void;
+  openSettings(page?: SettingsPage): void;
+  closeSettings(): void;
+  showSettingsPage(page: SettingsPage): void;
+  setDeveloperMode(on: boolean): void;
+  setTheme(id: string): void;
+  setZoom(level: ZoomLevel): void;
+  switchOutput(output: string, on: boolean): void;
+  updateDevice(id: DeviceId, patch: DevicePatch): void;
+  selectDevice(id: DeviceId | null): void;
+  startTest(id: DeviceId): void;
+  stopTest(): void;
+  injectLateFrame(): void;
+  acknowledgeLateFrame(): void;
+  /** Sends any save still waiting out its delay, at once, and resolves when storage has answered every outstanding save (or after 1 s). */
+  flush(): Promise<void>;
+  dispose(): void;
+}
+
+export interface CoreTimers {
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+}
+
+export interface CoreLog {
+  warn(message: string): void;
+  error(message: string): void;
+}
+
+export interface AppCoreOptions {
+  readonly newId: () => string;
+  /** Core reads no global timer: the layout save delay and the load timeout run on these. */
+  readonly timers: CoreTimers;
+  readonly log?: CoreLog;
+  /** Quiet time before a layout save goes out. Defaults to 250 ms. */
+  readonly saveDelayMs?: number;
+}

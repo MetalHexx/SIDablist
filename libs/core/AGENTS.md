@@ -646,6 +646,16 @@ rate` specs in `player/create-sid-player.spec.ts` catch it.
   lands its commands through these, and a change that moves them leaves a deck whose rewound frames
   differ from straight play, with no compile error. Run `pnpm --filter @sidablist/dj test`, whose
   rewind-exactness spec catches it. Detail: [`libs/dj/AGENTS.md`](../dj/AGENTS.md).
+- **Changed `TimeSource` or `EngineLog` (`ports/time.ts`, `ports/log.ts`)?** `libs/node-midi`'s port
+  options take both: `NodeMidiPortOptions.time` is the timeline every `send` timestamp is on, and a
+  full lane or a failing listing is reported to the log. A changed meaning of `now()` shifts every
+  release by a constant its own readings cannot show. Update its options and run
+  `pnpm --filter @sidablist/node-midi test`, whose integration spec checks releases against the
+  caller's `time.now()`. Detail: [`libs/node-midi/AGENTS.md`](../node-midi/AGENTS.md).
+- **Changed `parseSidFile`, `createC64Machine` or `createClockStats`?** `apps/playback`'s test tune is a PSID played on the real machine, and its timing meter reads clock stats; a change that shifts what they report breaks the tune's steps or the meter with no compile error. Run `pnpm --filter @live-sid/playback test`. Detail: [`apps/playback/AGENTS.md`](../../apps/playback/AGENTS.md).
+- **Changed `parseSidFile` or the `SidFile` shape?** `libs/tunes`'s `inserter.ts` and `resolver.ts`
+  parse a tune with `parseSidFile` and carry a `SidFile`, so a field that changes meaning reaches what
+  tunes index and resolve, with no compile error. Run `pnpm --filter @sidablist/tunes test`. Detail: [`libs/tunes/AGENTS.md`](../tunes/AGENTS.md).
 
 ## Commands
 

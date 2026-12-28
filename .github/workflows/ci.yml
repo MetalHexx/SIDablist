@@ -1,5 +1,6 @@
 # CI. Two required checks gate every pull request:
-#   - verify: install, lint, typecheck, test, build, then publint and attw --pack per package.
+#   - verify: install, lint, typecheck, test, the end-to-end suite, build, then publint and attw --pack per library
+#     (libs/* only: app packages are private and not published).
 #   - core-isolated: builds and tests libs/core from a copy outside the workspace, with npm and
 #     nothing else installed — the executable form of core's zero-runtime-dependency rule.
 #
@@ -47,16 +48,36 @@ jobs:
       - name: Typecheck
         run: pnpm run typecheck
 
+      # The workbench runs every story in headless Chromium; the browser is not part of node_modules.
+      - name: Install Chromium for the workbench
+        run: pnpm --filter @live-sid/storybook exec playwright install --with-deps chromium
+
       - name: Test
         run: pnpm run test
 
+      # The end-to-end suite launches the real app: Electron loads the built UI, and the smoke spec's
+      # native MIDI binding needs libasound.
+      - name: Install the audio library for the native MIDI binding
+        run: sudo apt-get install -y libasound2t64
+
+      # Ubuntu 24.04 runners restrict unprivileged user namespaces, so Electron's sandbox aborts at
+      # launch from node_modules. This relaxes the runner only: the app keeps `sandbox: true`, and no
+      # `--no-sandbox` is ever added to it.
+      - name: Allow Electron's sandbox on the runner
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      # Electron loads the UI that "Build before validating" built.
+      - name: End-to-end
+        run: xvfb-run -a pnpm --filter @live-sid/desktop test:e2e
+
+      # App packages (apps/*) are private and not published, so the publish checks cover libs/* only.
       - name: Lint package publish contents (publint)
-        run: pnpm -r exec publint run .
+        run: pnpm -r --filter "./libs/*" exec publint run .
 
       - name: Check published types (attw)
         # esm-only: these packages are ESM-only by design, so the CJS-facing checks
         # (node10, node16-from-CJS) that "strict" applies are not relevant here.
-        run: pnpm -r exec attw --pack . --profile esm-only
+        run: pnpm -r --filter "./libs/*" exec attw --pack . --profile esm-only
 
   core-isolated:
     name: core (isolated)

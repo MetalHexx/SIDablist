@@ -342,7 +342,7 @@ supplies everything environmental.
   last frame rendered before its landing frame, before any shaping; `sent` is the package's own
   shaped output and would lock against itself.
 - **A command is a press unless `Deck.refusal` lets it through.** A press is refused on a deck that is
-  empty, loading or failed. Four kinds of command pass with no phase check: `load`; the releases
+  empty, loading or failed. These kinds of command pass with no phase check: `load`; the releases
   (`voice-hold` with `held: false`, `tap-end`, `nudge` 0, `hand-lift`, `let-go`, `stop-loop`,
   `cancel-queued`); `settings`, which is a host's panic; and the moves and switches that need no tune
   (`repeat`, `targets`, `slip`, `hand-move`). Anything else is a press. A new release that is not
@@ -397,6 +397,12 @@ supplies everything environmental.
 - **Changed `libs/asid`'s sink (`passedCount`, `replaceFrom`, `deliver`, `reset`)?** This package takes
   `@sidablist/asid` as a dev dependency for one spec, and a deck's rewind rests on those counts. Run
   `pnpm --filter @sidablist/dj test`. Detail: [`src/proof/asid-sink.spec.ts`](./src/proof/asid-sink.spec.ts)
+
+- **Changed `DjPlugs`, `Wake`, `DeckOutput` or the report shapes (`DeckUpdate`, `loaded`,
+  `load-failed`)?** `apps/playback`'s test runner builds the desk on those plugs, reads each
+  `update`'s `position` and stops on `load-failed`, so a changed shape breaks it with no compile
+  error where a field is only read. Run `pnpm --filter @live-sid/playback test`. Detail:
+  [`apps/playback/AGENTS.md`](../../apps/playback/AGENTS.md).
 
 ## Commands
 

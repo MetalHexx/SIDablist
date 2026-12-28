@@ -1,0 +1,158 @@
+{
+  "id": "dark",
+  "label": "Dark",
+  "scheme": "dark",
+  "colors": {
+    "background": "zinc-950",
+    "foreground": "zinc-50",
+    "card": "zinc-900",
+    "card-foreground": "zinc-50",
+    "view": "zinc-950",
+    "view-muted-foreground": "zinc-400",
+    "popover": "zinc-900",
+    "popover-foreground": "zinc-50",
+    "primary": "zinc-50",
+    "primary-foreground": "zinc-900",
+    "secondary": "zinc-800",
+    "secondary-foreground": "zinc-50",
+    "muted": "zinc-800",
+    "muted-foreground": "zinc-400",
+    "accent": "zinc-800",
+    "accent-foreground": "zinc-50",
+    "destructive": "red-600",
+    "destructive-foreground": "white",
+    "border": {
+      "mix": "white",
+      "percent": 10
+    },
+    "input": {
+      "mix": "white",
+      "percent": 15
+    },
+    "ring": "zinc-500",
+    "overlay": {
+      "mix": "black",
+      "percent": 55
+    },
+    "selection": {
+      "mix": "white",
+      "percent": 20
+    },
+    "titlebar": "zinc-950",
+    "field": {
+      "mix": "white",
+      "percent": 4.5
+    },
+    "tab-active": {
+      "mix": "white",
+      "percent": 7
+    },
+    "tab-active-border": {
+      "mix": "white",
+      "percent": 15
+    },
+    "switch-off": {
+      "mix": "white",
+      "percent": 14
+    },
+    "switch-thumb": "zinc-50",
+    "switch-thumb-on": "zinc-900",
+    "ok": "emerald-400",
+    "playing": "emerald-400",
+    "warning": "amber-400",
+    "missing": "zinc-400",
+    "winctl-glyph": "zinc-400",
+    "winctl-hover": {
+      "mix": "white",
+      "percent": 8
+    },
+    "winctl-close": "win-close",
+    "winctl-close-glyph": "white",
+    "scrollbar": "zinc-700"
+  },
+  "effects": {
+    "shadow-xs": [
+      {
+        "x": 0,
+        "y": 1,
+        "blur": 2,
+        "spread": 0,
+        "color": {
+          "mix": "black",
+          "percent": 30
+        }
+      }
+    ],
+    "shadow-sm": [
+      {
+        "x": 0,
+        "y": 1,
+        "blur": 3,
+        "spread": 0,
+        "color": {
+          "mix": "black",
+          "percent": 35
+        }
+      },
+      {
+        "x": 0,
+        "y": 1,
+        "blur": 2,
+        "spread": 0,
+        "color": {
+          "mix": "black",
+          "percent": 25
+        }
+      }
+    ],
+    "shadow-md": [
+      {
+        "x": 0,
+        "y": 6,
+        "blur": 16,
+        "spread": 0,
+        "color": {
+          "mix": "black",
+          "percent": 40
+        }
+      },
+      {
+        "x": 0,
+        "y": 2,
+        "blur": 4,
+        "spread": 0,
+        "color": {
+          "mix": "black",
+          "percent": 25
+        }
+      }
+    ],
+    "shadow-lg": [
+      {
+        "x": 0,
+        "y": 20,
+        "blur": 56,
+        "spread": 0,
+        "color": {
+          "mix": "black",
+          "percent": 55
+        }
+      },
+      {
+        "x": 0,
+        "y": 6,
+        "blur": 16,
+        "spread": 0,
+        "color": {
+          "mix": "black",
+          "percent": 30
+        }
+      }
+    ]
+  },
+  "window": {
+    "background": "zinc-950",
+    "overlay": "clear",
+    "symbol": "zinc-400"
+  }
+}

@@ -1,0 +1,444 @@
+import { deviceEntries, switchOutput, updateDevice } from '../devices/index.js';
+import { resizePanel, setView, stepView, togglePanel } from '../layout/layout-rules.js';
+import type { ActionId } from '../keys/index.js';
+import type {
+  Link,
+  PlaybackInbound,
+  PlaybackOutbound,
+  StorageInbound,
+  StorageOutbound,
+  StoredPatch,
+  TimingSnapshot,
+} from '../messages/index.js';
+import {
+  DEFAULT_LAYOUT,
+  DEFAULT_SETTINGS,
+  ZOOM_LEVELS,
+  normalizeSnapshot,
+  type Device,
+  type DeviceId,
+  type DeviceState,
+  type Layout,
+  type PanelId,
+  type StoredSnapshot,
+  type ViewId,
+  type ZoomLevel,
+} from '../model/index.js';
+import type { AppCore, AppCoreOptions, AppSnapshot, SettingsPage } from './types.js';
+
+const DEFAULT_SAVE_DELAY_MS = 250;
+const LOAD_TIMEOUT_MS = 2000;
+const FLUSH_TIMEOUT_MS = 1000;
+
+type LoadState = 'idle' | 'loading' | 'done';
+
+/** Creates the app's model and its choices, observable without any framework. */
+export function createAppCore(options: AppCoreOptions): AppCore {
+  const { newId, timers, log } = options;
+  const saveDelayMs = options.saveDelayMs ?? DEFAULT_SAVE_DELAY_MS;
+
+  let outputs: readonly string[] = [];
+  let snapshot: AppSnapshot = {
+    loaded: false,
+    settings: DEFAULT_SETTINGS,
+    layout: DEFAULT_LAYOUT,
+    devices: [],
+    entries: [],
+    states: {},
+    deviceTypes: [],
+    settingsOpen: false,
+    settingsPage: 'devices',
+    selectedDevice: null,
+    test: null,
+    lateWarning: false,
+    playbackConnected: false,
+  };
+
+  const listeners = new Set<() => void>();
+  const activityListeners = new Set<(frames: number) => void>();
+  const timingListeners = new Set<(timing: TimingSnapshot) => void>();
+
+  let storage: Link<StorageOutbound, StorageInbound> | null = null;
+  let storageOff: (() => void) | null = null;
+  let playback: Link<PlaybackOutbound, PlaybackInbound> | null = null;
+  let playbackOff: (() => void) | null = null;
+
+  let nextMessageId = 1;
+  let loadState: LoadState = 'idle';
+  let loadId = 0;
+  let loadHandle: unknown = null;
+  let loadDone: (() => void) | null = null;
+  let loadPromise: Promise<void> = Promise.resolve();
+
+  const outstanding = new Set<number>();
+  const drainWaiters = new Set<() => void>();
+  let layoutHandle: unknown = null;
+  let disposed = false;
+
+  function notify(): void {
+    for (const listener of [...listeners]) {
+      try {
+        listener();
+      } catch (error) {
+        log?.error(`listener failed: ${String(error)}`);
+      }
+    }
+  }
+
+  function commit(partial: Partial<AppSnapshot>): void {
+    snapshot = { ...snapshot, ...partial };
+    notify();
+  }
+
+  function setDevices(devices: readonly Device[]): void {
+    commit({ devices, entries: deviceEntries(devices, outputs) });
+    sendDevices();
+  }
+
+  function sendDevices(): void {
+    // Until storage answers the list is empty only because it is unknown. Sending it would make a
+    // playback that is already running drop its devices, and the test tune with them.
+    if (!snapshot.loaded) return;
+    playback?.send({ kind: 'devices', devices: snapshot.devices.filter((d) => d.on) });
+  }
+
+  // --- storage ---
+
+  function settleOutstanding(id: number): void {
+    if (!outstanding.delete(id) || outstanding.size > 0) return;
+    for (const waiter of [...drainWaiters]) waiter();
+  }
+
+  function save(patch: StoredPatch): void {
+    if (storage === null || !snapshot.loaded) return;
+    const id = nextMessageId++;
+    outstanding.add(id);
+    storage.send({ kind: 'save', id, patch });
+  }
+
+  function cancelLayoutSave(): boolean {
+    if (layoutHandle === null) return false;
+    timers.clearTimeout(layoutHandle);
+    layoutHandle = null;
+    return true;
+  }
+
+  function saveLayoutNow(): void {
+    cancelLayoutSave();
+    save({ layout: snapshot.layout });
+  }
+
+  function scheduleLayoutSave(): void {
+    cancelLayoutSave();
+    layoutHandle = timers.setTimeout(() => {
+      layoutHandle = null;
+      save({ layout: snapshot.layout });
+    }, saveDelayMs);
+  }
+
+  function setLayout(layout: Layout): void {
+    if (layout === snapshot.layout) return;
+    commit({ layout });
+    scheduleLayoutSave();
+  }
+
+  function finishLoad(stored: StoredSnapshot): void {
+    if (loadHandle !== null) timers.clearTimeout(loadHandle);
+    loadHandle = null;
+    loadState = 'done';
+    commit({
+      loaded: true,
+      settings: stored.settings,
+      layout: stored.layout,
+      devices: stored.devices,
+      entries: deviceEntries(stored.devices, outputs),
+    });
+    sendDevices();
+    loadDone?.();
+    loadDone = null;
+  }
+
+  function loadFailed(reason: string): void {
+    log?.warn(`storage load fell back to defaults: ${reason}`);
+    finishLoad(normalizeSnapshot(undefined));
+  }
+
+  function onStorageMessage(message: StorageOutbound): void {
+    if (typeof message !== 'object' || message === null || typeof message.id !== 'number') return;
+    switch (message.kind) {
+      case 'loaded':
+        if (loadState === 'loading' && message.id === loadId)
+          finishLoad(normalizeSnapshot(message.snapshot));
+        break;
+      case 'saved':
+        settleOutstanding(message.id);
+        break;
+      case 'failed':
+        if (loadState === 'loading' && message.id === loadId) {
+          loadFailed(message.reason);
+        } else {
+          log?.error(`storage save failed: ${message.reason}`);
+          settleOutstanding(message.id);
+        }
+        break;
+    }
+  }
+
+  function startLoad(link: Link<StorageOutbound, StorageInbound>): Promise<void> {
+    loadState = 'loading';
+    loadId = nextMessageId++;
+    loadPromise = new Promise<void>((resolve) => {
+      loadDone = resolve;
+    });
+    loadHandle = timers.setTimeout(() => {
+      loadHandle = null;
+      loadFailed('no answer');
+    }, LOAD_TIMEOUT_MS);
+    link.send({ kind: 'load', id: loadId });
+    return loadPromise;
+  }
+
+  // --- playback ---
+
+  function onPlaybackMessage(message: PlaybackOutbound): void {
+    if (typeof message !== 'object' || message === null) return;
+    switch (message.kind) {
+      case 'device-types':
+        if (Array.isArray(message.types)) commit({ deviceTypes: message.types });
+        break;
+      case 'outputs': {
+        if (!Array.isArray(message.outputs) || !Array.isArray(message.states)) break;
+        outputs = message.outputs;
+        const states: Record<DeviceId, DeviceState> = {};
+        for (const entry of message.states) states[entry.device] = entry.state;
+        commit({ states, entries: deviceEntries(snapshot.devices, outputs) });
+        break;
+      }
+      case 'test-state':
+        commit({
+          test: message.device === null ? null : { device: message.device, step: message.step },
+        });
+        break;
+      case 'activity':
+        for (const listener of [...activityListeners]) listener(message.frames);
+        break;
+      case 'timing':
+        for (const listener of [...timingListeners]) listener(message.timing);
+        break;
+      case 'late-frame':
+        if (!snapshot.lateWarning) commit({ lateWarning: true });
+        break;
+    }
+  }
+
+  // --- commands ---
+
+  function openSettings(page?: SettingsPage): void {
+    commit({ settingsOpen: true, settingsPage: page ?? snapshot.settingsPage });
+  }
+
+  function stopTest(): void {
+    const { test } = snapshot;
+    if (test !== null) playback?.send({ kind: 'test', device: test.device, on: false });
+  }
+
+  function setZoom(level: ZoomLevel): void {
+    if (!ZOOM_LEVELS.includes(level) || level === snapshot.settings.zoom) return;
+    const settings = { ...snapshot.settings, zoom: level };
+    commit({ settings });
+    save({ settings });
+  }
+
+  function stepZoom(direction: 1 | -1): void {
+    const index = ZOOM_LEVELS.indexOf(snapshot.settings.zoom);
+    const next = ZOOM_LEVELS[Math.min(ZOOM_LEVELS.length - 1, Math.max(0, index + direction))];
+    setZoom(next);
+  }
+
+  function dispatch(action: ActionId): void {
+    switch (action) {
+      case 'view.next':
+        setLayout(stepView(snapshot.layout, 1));
+        break;
+      case 'view.previous':
+        setLayout(stepView(snapshot.layout, -1));
+        break;
+      case 'settings.toggle':
+        if (snapshot.settingsOpen) commit({ settingsOpen: false });
+        else openSettings();
+        break;
+      case 'settings.close':
+        if (snapshot.settingsOpen) commit({ settingsOpen: false });
+        break;
+      case 'panel.browser.toggle':
+        setLayout(togglePanel(snapshot.layout, 'browser'));
+        break;
+      case 'panel.strip.toggle':
+        setLayout(togglePanel(snapshot.layout, 'strip'));
+        break;
+      case 'zoom.in':
+        stepZoom(1);
+        break;
+      case 'zoom.out':
+        stepZoom(-1);
+        break;
+      case 'zoom.reset':
+        setZoom(100);
+        break;
+    }
+  }
+
+  return {
+    getSnapshot: () => snapshot,
+
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+
+    onActivity(listener) {
+      activityListeners.add(listener);
+      return () => {
+        activityListeners.delete(listener);
+      };
+    },
+
+    onTiming(listener) {
+      timingListeners.add(listener);
+      return () => {
+        timingListeners.delete(listener);
+      };
+    },
+
+    attachStorage(link) {
+      storageOff?.();
+      // Saves sent on the old link will never be answered.
+      const orphaned = [...outstanding];
+      outstanding.clear();
+      if (orphaned.length > 0) for (const waiter of [...drainWaiters]) waiter();
+
+      storage = link;
+      storageOff = link.onMessage(onStorageMessage);
+      if (loadState === 'idle') return startLoad(link);
+      if (loadState === 'loading') {
+        link.send({ kind: 'load', id: loadId });
+        return loadPromise;
+      }
+      return Promise.resolve();
+    },
+
+    attachPlayback(link) {
+      playbackOff?.();
+      playback = link;
+      playbackOff = link.onMessage(onPlaybackMessage);
+      commit({ playbackConnected: true });
+      sendDevices();
+    },
+
+    dispatch,
+
+    setView: (view: ViewId) => setLayout(setView(snapshot.layout, view)),
+    togglePanel: (panel: PanelId) => setLayout(togglePanel(snapshot.layout, panel)),
+
+    resizePanel(panel, px, final = false) {
+      setLayout(resizePanel(snapshot.layout, panel, px));
+      if (final) saveLayoutNow();
+    },
+
+    openSettings,
+    closeSettings: () => {
+      if (snapshot.settingsOpen) commit({ settingsOpen: false });
+    },
+    showSettingsPage: (page) => {
+      if (snapshot.settingsPage !== page) commit({ settingsPage: page });
+    },
+
+    setDeveloperMode(on) {
+      if (on === snapshot.settings.developerMode) return;
+      const settings = { ...snapshot.settings, developerMode: on };
+      const showPanel = on && !snapshot.layout.developer;
+      commit({ settings, ...(showPanel && { layout: { ...snapshot.layout, developer: true } }) });
+      save({ settings });
+      if (showPanel) scheduleLayoutSave();
+    },
+
+    setTheme(id) {
+      if (id === '' || id === snapshot.settings.theme) return;
+      const settings = { ...snapshot.settings, theme: id };
+      commit({ settings });
+      save({ settings });
+    },
+
+    setZoom,
+
+    switchOutput(output, on) {
+      const before = snapshot.devices;
+      const devices = switchOutput(before, output, on, newId);
+      if (devices === before) return;
+      setDevices(devices);
+      save({ devices });
+      if (!on) {
+        const off = devices.find((d) => d.output === output);
+        if (off === undefined) return;
+        if (snapshot.selectedDevice === off.id) commit({ selectedDevice: null });
+        if (snapshot.test?.device === off.id) stopTest();
+      }
+    },
+
+    updateDevice(id, patch) {
+      const before = snapshot.devices;
+      const devices = updateDevice(before, id, patch);
+      if (devices === before) return;
+      setDevices(devices);
+      save({ devices });
+    },
+
+    selectDevice(id) {
+      if (id !== snapshot.selectedDevice) commit({ selectedDevice: id });
+    },
+
+    startTest(id) {
+      if (snapshot.states[id] !== 'available') return;
+      playback?.send({ kind: 'test', device: id, on: true });
+    },
+
+    stopTest,
+
+    injectLateFrame() {
+      if (snapshot.settings.developerMode) playback?.send({ kind: 'inject-late-frame' });
+    },
+
+    acknowledgeLateFrame() {
+      if (snapshot.lateWarning) commit({ lateWarning: false });
+    },
+
+    flush() {
+      if (cancelLayoutSave()) save({ layout: snapshot.layout });
+      if (outstanding.size === 0) return Promise.resolve();
+      return new Promise<void>((resolve) => {
+        const done = (): void => {
+          timers.clearTimeout(handle);
+          drainWaiters.delete(done);
+          resolve();
+        };
+        const handle = timers.setTimeout(done, FLUSH_TIMEOUT_MS);
+        drainWaiters.add(done);
+      });
+    },
+
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      cancelLayoutSave();
+      if (loadHandle !== null) timers.clearTimeout(loadHandle);
+      storageOff?.();
+      playbackOff?.();
+      listeners.clear();
+      activityListeners.clear();
+      timingListeners.clear();
+      for (const waiter of [...drainWaiters]) waiter();
+    },
+  };
+}
