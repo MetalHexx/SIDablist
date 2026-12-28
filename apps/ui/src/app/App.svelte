@@ -56,6 +56,14 @@
     }
   }
 
+  async function removeSource(id: string) {
+    try {
+      await core.removeSource(id);
+    } catch (error) {
+      console.error('Could not remove the folder', error);
+    }
+  }
+
   // Under a shell the window shows its own background until storage has answered.
   const ready = $derived(bridge === undefined || snapshot.loaded);
 </script>
@@ -156,6 +164,8 @@
       theme={snapshot.settings.theme}
       zoom={snapshot.settings.zoom}
       developerMode={snapshot.settings.developerMode}
+      sources={snapshot.sources}
+      library={snapshot.settings.library}
       entries={snapshot.entries}
       states={snapshot.states}
       deviceTypes={snapshot.deviceTypes}
@@ -170,6 +180,10 @@
       onselect={(id) => core.selectDevice(id)}
       onupdate={(id, patch) => core.updateDevice(id, patch)}
       ontest={(id, on) => (on ? core.startTest(id) : core.stopTest())}
+      onaddfolder={addFolder}
+      onremovesource={removeSource}
+      ongrouping={(id, on) => core.setGrouping(id, on)}
+      oncolumn={(id, on) => core.setColumn(id, on)}
     />
   </div>
 {/if}

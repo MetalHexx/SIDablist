@@ -1,16 +1,21 @@
 <script lang="ts">
   import type {
+    ColumnId,
     DeviceEntry,
     DeviceId,
     DevicePatch,
     DeviceState,
     DeviceTypeInfo,
+    GroupingId,
+    LibrarySettings,
     SettingsPage,
+    SourceInfo,
     ZoomLevel,
   } from '@live-sid/core';
   import { SettingsLayout, SideNav } from '@live-sid/design-system';
   import DeveloperPage from './DeveloperPage.svelte';
   import DevicesPage from './DevicesPage.svelte';
+  import LibraryPage from './LibraryPage.svelte';
   import LookAndFeelPage from './LookAndFeelPage.svelte';
 
   interface Props {
@@ -19,6 +24,8 @@
     theme: string;
     zoom: ZoomLevel;
     developerMode: boolean;
+    sources: readonly SourceInfo[];
+    library: LibrarySettings;
     entries: readonly DeviceEntry[];
     states: Readonly<Record<DeviceId, DeviceState>>;
     deviceTypes: readonly DeviceTypeInfo[];
@@ -33,6 +40,10 @@
     onselect: (id: DeviceId) => void;
     onupdate: (id: DeviceId, patch: DevicePatch) => void;
     ontest: (id: DeviceId, on: boolean) => void;
+    onaddfolder: () => void;
+    onremovesource: (id: string) => void;
+    ongrouping: (id: GroupingId, on: boolean) => void;
+    oncolumn: (id: ColumnId, on: boolean) => void;
   }
 
   let {
@@ -41,6 +52,8 @@
     theme,
     zoom,
     developerMode,
+    sources,
+    library,
     entries,
     states,
     deviceTypes,
@@ -55,10 +68,15 @@
     onselect,
     onupdate,
     ontest,
+    onaddfolder,
+    onremovesource,
+    ongrouping,
+    oncolumn,
   }: Props = $props();
 
   const PAGES: readonly { id: SettingsPage; label: string }[] = [
     { id: 'devices', label: 'Devices' },
+    { id: 'library', label: 'Library' },
     { id: 'look', label: 'Look & Feel' },
     { id: 'developer', label: 'Developer' },
   ];
@@ -76,6 +94,15 @@
 {#snippet content()}
   {#if page === 'look'}
     <LookAndFeelPage {theme} {zoom} {ontheme} {onzoom} />
+  {:else if page === 'library'}
+    <LibraryPage
+      {sources}
+      {library}
+      onadd={onaddfolder}
+      onremove={onremovesource}
+      {ongrouping}
+      {oncolumn}
+    />
   {:else if page === 'developer'}
     <DeveloperPage {developerMode} {ondeveloper} />
   {:else}
