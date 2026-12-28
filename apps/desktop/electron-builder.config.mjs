@@ -25,7 +25,9 @@ export default {
     // every installer is built on its own OS.
     '!**/node_modules/@julusian/midi/prebuilds/!(midi-${platform}-${arch})/**',
   ],
-  extraMetadata: { main: 'bundle/main.js' },
+  // The packaged name is what names the Windows install folder and the Linux package. The workspace
+  // name, `@live-sid/desktop`, would make both `@live-siddesktop`.
+  extraMetadata: { name: 'live-sid', main: 'bundle/main.js' },
 
   // N-API prebuilds already cover every target, so nothing is rebuilt against Electron.
   npmRebuild: false,
