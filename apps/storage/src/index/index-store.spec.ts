@@ -9,7 +9,7 @@ import { MASTER_AND_SERVANT, RSID_12345, sidBytes, withHeader } from '../__fixtu
 import { createCollection, type Collection } from '../collection/collection.js';
 import { windows1252Bytes } from '../hvsc/__fixtures__/documents.js';
 import { openDatabase } from '../store.js';
-import type { Grouping } from './groupings.js';
+import { memberBit, type Grouping } from './groupings.js';
 import { deriveScan } from './scan-records.js';
 
 const silent = { warn: () => undefined, error: () => undefined };
@@ -62,10 +62,10 @@ async function settled(collection: Collection, index = 0): Promise<void> {
   });
 }
 
-/** A grouping's nodes as `parent > child` value paths with their counts. */
+/** A grouping's nodes under its root, as `parent > child` value paths with their counts. */
 function nodes(db: DatabaseSync, grouping: Grouping): Record<string, number> {
   const rows = db
-    .prepare('SELECT id, parent, value, count FROM index_nodes WHERE grouping = ?')
+    .prepare('SELECT id, parent, value, count FROM index_nodes WHERE grouping = ? AND parent >= 0')
     .all(grouping);
   const byId = new Map(rows.map((row) => [Number(row['id']), row]));
   const pathOf = (row: Record<string, unknown>): string => {
@@ -95,6 +95,37 @@ function expectConsistent(db: DatabaseSync): void {
     )
     .get();
   expect(Number(orphans?.['n'])).toBe(0);
+}
+
+/**
+ * Each tune's `sk_members` is the bits of the roots and buckets it is a member of, and its
+ * `sk_folder_id` the folder of its first place.
+ */
+function expectKeysFollowMembers(db: DatabaseSync): void {
+  const tunes = db.prepare('SELECT sid_hash, sk_members, sk_folder_id FROM tunes').all();
+  expect(tunes.length).toBeGreaterThan(0);
+  for (const tune of tunes) {
+    const nodes = db
+      .prepare(
+        `SELECT n.grouping, n.parent, n.value FROM index_members m JOIN index_nodes n ON n.id = m.node
+         WHERE m.sid_hash = ? AND m.place = 0 AND n.parent <= 0`,
+      )
+      .all(tune['sid_hash']);
+    const bits = nodes.map(
+      (node) =>
+        memberBit(
+          node['grouping'] as Grouping,
+          node['parent'] === -1 ? [] : [String(node['value'])],
+        ) ?? 0,
+    );
+    expect(Number(tune['sk_members'])).toBe(bits.reduce((sum, bit) => sum + bit, 0));
+    const folder = db
+      .prepare(
+        "SELECT folder FROM places WHERE sid_hash = ? AND read_state = 'read' ORDER BY id LIMIT 1",
+      )
+      .get(tune['sid_hash']);
+    expect(tune['sk_folder_id']).toBe(folder?.['folder'] ?? null);
+  }
 }
 
 const FIVE = (() => {
@@ -168,6 +199,31 @@ describe('membership and counts on a collection', () => {
     });
     expect(Object.values(nodes(db, 'chip')).every((n) => n === 2)).toBe(true);
     expectConsistent(db);
+  });
+
+  it('keeps a root node per grouping holding each of its tunes once, and drops it with the last', async () => {
+    const hvsc = join(base, 'C64Music');
+    writeHvsc(hvsc);
+    const { db, collection } = open();
+    await collection.addFolder(hvsc);
+    await settled(collection);
+    await waitFor(() => expect(nodes(db, 'covers')['Depeche Mode']).toBe(2));
+
+    const roots = (): Record<string, number> =>
+      Object.fromEntries(
+        db
+          .prepare("SELECT grouping, count FROM index_nodes WHERE parent = -1 AND value = ''")
+          .all()
+          .map((row) => [String(row['grouping']), Number(row['count'])]),
+      );
+    // Composers is two tunes under three nodes (one has a STIL author as well): the root counts them once.
+    expect(roots()).toMatchObject({ composers: 2, groups: 2, years: 2, covers: 2, length: 1 });
+    expect(roots()['sources']).toBeUndefined();
+    expectConsistent(db);
+    expectKeysFollowMembers(db);
+
+    await collection.removeSource(collection.sources()[0]!.id);
+    await waitFor(() => expect(roots()).toEqual({}));
   });
 
   it('keeps a song node to the files with that song, inside its artist', async () => {
@@ -352,6 +408,7 @@ describe('scan records', () => {
       sk_key: 17,
     });
     expectConsistent(db);
+    expectKeysFollowMembers(db);
 
     unlinkSync(join(root, 'ms.sid'));
     await waitFor(() => expect(nodes(db, 'key')).toEqual({}));

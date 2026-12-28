@@ -3,9 +3,19 @@ import { stat } from 'node:fs/promises';
 import { basename, isAbsolute, resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { TuneIndexRecord } from '@sidablist/analysis';
-import type { SourceId, SourceInfo, SourceStatus } from '@live-sid/core';
+import type {
+  NodeRef,
+  RowsPage,
+  RowsQuery,
+  SourceId,
+  SourceInfo,
+  SourceStatus,
+  SubtuneRow,
+  TreeNodeInfo,
+} from '@live-sid/core';
 import { createDocuments } from '../hvsc/documents.js';
 import { createIndexStore } from '../index/index-store.js';
+import { createQueries } from '../index/queries.js';
 import { createScanRecords } from '../index/scan-records.js';
 import { createFolderSource, type FolderSourceOptions } from '../sources/folder-source.js';
 import { isSidPath, type Source, type SourceChange, type SourceFile } from '../sources/source.js';
@@ -55,6 +65,13 @@ export interface Collection {
   putScanRecord(record: TuneIndexRecord): void;
   /** The stored record, or null. It outlives its tune's removal. */
   getScanRecord(sidHash: string, subtune: number): TuneIndexRecord | null;
+  /**
+   * The Browser's three questions, answered from the index in one synchronous call each. `tree` and
+   * `rows` throw for a node that is not there; see `Queries` in `index/queries.ts`.
+   */
+  tree(node: NodeRef | null): readonly TreeNodeInfo[];
+  rows(query: RowsQuery): RowsPage;
+  subtunes(sidHash: string): readonly SubtuneRow[];
   /** Stops watchers, timers and jobs. Does not close the database. Idempotent. */
   close(): void;
 }
@@ -133,6 +150,7 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
   const index = createIndexStore(db);
   tables.onTunesChanged((hashes) => index.reindex(hashes));
   const scanRecords = createScanRecords(db, index, dataChanged);
+  const queries = createQueries(db);
   const runtimes = new Map<SourceId, Runtime>();
   const sourceListeners = new Set<(sources: readonly SourceInfo[]) => void>();
   const changeListeners = new Set<(revision: number) => void>();
@@ -493,6 +511,18 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
 
     getScanRecord(sidHash, subtune) {
       return scanRecords.getScanRecord(sidHash, subtune);
+    },
+
+    tree(node) {
+      return queries.tree(node);
+    },
+
+    rows(query) {
+      return queries.rows(query);
+    },
+
+    subtunes(sidHash) {
+      return queries.subtunes(sidHash);
     },
 
     close() {

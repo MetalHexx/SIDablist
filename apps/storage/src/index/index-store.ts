@@ -5,6 +5,7 @@ import {
   type Grouping,
   type NodePath,
   type PathStep,
+  type SortKeys,
   type TuneFacts,
 } from './groupings.js';
 
@@ -19,7 +20,12 @@ export interface IndexStore {
 }
 
 /** The parent of a grouping's top-level nodes. */
-const ROOT = 0;
+export const TOP_LEVEL = 0;
+/**
+ * The parent of a grouping's root node (value ''), which every tune the grouping holds is a member
+ * of, so a grouping's whole membership is one node to count and to page through. Sources has none.
+ */
+export const GROUPING_ROOT = -1;
 
 const text = (value: unknown): string => String(value ?? '');
 const maybeNumber = (value: unknown): number | null =>
@@ -32,6 +38,9 @@ export function createIndexStore(db: DatabaseSync): IndexStore {
   );
   const insertNode = db.prepare(
     'INSERT INTO index_nodes (grouping, parent, value, label, count) VALUES (?, ?, ?, ?, 0)',
+  );
+  const insertRoot = db.prepare(
+    "INSERT INTO index_nodes (grouping, parent, value, label, count) VALUES (?, ?, '', '', 0)",
   );
   const addToCount = db.prepare('UPDATE index_nodes SET count = count + ? WHERE id = ?');
   const dropEmptyNode = db.prepare('DELETE FROM index_nodes WHERE id = ? AND count <= 0');
@@ -54,19 +63,20 @@ export function createIndexStore(db: DatabaseSync): IndexStore {
     'SELECT subtune, bpm, camelot FROM scan_records WHERE sid_hash = ? ORDER BY subtune',
   );
   const selectPlaces = db.prepare(
-    `SELECT places.id AS id, places.path AS path, places.source AS source, sources.name AS name
+    `SELECT places.id AS id, places.path AS path, places.source AS source, sources.name AS name,
+       places.folder AS folder_id
      FROM places JOIN sources ON sources.id = places.source
      WHERE places.sid_hash = ? AND places.read_state = 'read' ORDER BY places.id`,
   );
   const updateSortKeys = db.prepare(
     `UPDATE tunes SET sk_title = ?, sk_composer = ?, sk_artist = ?, sk_year = ?, sk_group = ?,
        sk_folder = ?, sk_length = ?, sk_bpm = ?, sk_key = ?, sk_chip = ?, sk_clock = ?,
-       sk_subtunes = ?, sk_sids = ? WHERE sid_hash = ?`,
+       sk_subtunes = ?, sk_sids = ?, sk_members = ?, sk_folder_id = ? WHERE sid_hash = ?`,
   );
 
   /** The id of the node at the end of `steps`, creating it and any ancestors that are missing. */
   function ensurePath(grouping: Grouping, steps: readonly PathStep[], chain: number[]): void {
-    let parent = ROOT;
+    let parent = TOP_LEVEL;
     for (const step of steps) {
       const found = selectNode.get(grouping, parent, step.value);
       parent =
@@ -75,6 +85,13 @@ export function createIndexStore(db: DatabaseSync): IndexStore {
           : Number(found['id']);
       chain.push(parent);
     }
+  }
+
+  function ensureGroupingRoot(grouping: Grouping): number {
+    const found = selectNode.get(grouping, GROUPING_ROOT, '');
+    return found === undefined
+      ? Number(insertRoot.run(grouping, GROUPING_ROOT).lastInsertRowid)
+      : Number(found['id']);
   }
 
   function factsOf(hash: string, tune: Record<string, unknown>): TuneFacts {
@@ -113,6 +130,7 @@ export function createIndexStore(db: DatabaseSync): IndexStore {
         first === undefined
           ? ''
           : `${text(first['name'])}${folderPath === '' ? '' : `/${folderPath}`}`,
+      folderId: first === undefined ? null : Number(first['folder_id']),
     };
   }
 
@@ -128,28 +146,53 @@ export function createIndexStore(db: DatabaseSync): IndexStore {
     if (tune !== undefined) {
       const facts = factsOf(hash, tune);
       const paths: NodePath[] = membershipOf(facts);
+      const groupings = new Set<Grouping>();
       for (const path of paths) {
         const chain: number[] = [];
         ensurePath(path.grouping, path.steps, chain);
         for (const node of chain) want(node, 0);
+        groupings.add(path.grouping);
       }
-      const keys = sortKeysOf(facts);
-      updateSortKeys.run(
-        keys.title,
-        keys.composer,
-        keys.artist,
-        keys.year,
-        keys.group,
-        keys.folder,
-        keys.length,
-        keys.bpm,
-        keys.key,
-        keys.chip,
-        keys.clock,
-        keys.subtunes,
-        keys.sids,
-        hash,
-      );
+      for (const grouping of groupings) want(ensureGroupingRoot(grouping), 0);
+      const keys = sortKeysOf(facts, paths);
+      const stored: Record<keyof SortKeys, unknown> = {
+        title: tune['sk_title'],
+        composer: tune['sk_composer'],
+        artist: tune['sk_artist'],
+        year: tune['sk_year'],
+        group: tune['sk_group'],
+        folder: tune['sk_folder'],
+        length: tune['sk_length'],
+        bpm: tune['sk_bpm'],
+        key: tune['sk_key'],
+        chip: tune['sk_chip'],
+        clock: tune['sk_clock'],
+        subtunes: tune['sk_subtunes'],
+        sids: tune['sk_sids'],
+        members: tune['sk_members'],
+        folderId: tune['sk_folder_id'],
+      };
+      // Each key is in two indexes, so a write that changes nothing is not free.
+      if ((Object.keys(stored) as (keyof SortKeys)[]).some((key) => stored[key] !== keys[key])) {
+        updateSortKeys.run(
+          keys.title,
+          keys.composer,
+          keys.artist,
+          keys.year,
+          keys.group,
+          keys.folder,
+          keys.length,
+          keys.bpm,
+          keys.key,
+          keys.chip,
+          keys.clock,
+          keys.subtunes,
+          keys.sids,
+          keys.members,
+          keys.folderId,
+          hash,
+        );
+      }
     }
     for (const place of selectPlaces.all(hash)) {
       const folders = text(place['path']).split('/').slice(0, -1);

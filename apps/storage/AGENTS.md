@@ -31,8 +31,11 @@ owns no opinion about what a valid settings record is.
   when documents or roots land after the tunes). `collection.ts` calls it after each walk.
 - `src/index/` — the collection index: `groupings.ts` (the pure membership rules and sort keys: tune
   facts in, node paths out, plus the bucket ids and labels), `index-store.ts` (`reindex(hashes)`:
-  nodes, membership and counts, run from an `onTunesChanged` hook after the STIL join) and
-  `scan-records.ts` (`putScanRecord`, `getScanRecord` and the BPM/key derivation).
+  nodes, membership and counts, run from an `onTunesChanged` hook after the STIL join),
+  `scan-records.ts` (`putScanRecord`, `getScanRecord` and the BPM/key derivation) and `queries.ts`
+  (`createQueries`: `tree`, `rows` and `subtunes`, which `Collection` exposes and `serveCollection`
+  answers over the link).
+- `scripts/bench-collection.mjs` — times those queries over a real folder; see Commands.
 - `src/__fixtures__/sids.ts` — the four HVSC files storage's specs use, `withTitle` and `withHeader`.
 
 ## Conventions
@@ -49,7 +52,18 @@ owns no opinion about what a valid settings record is.
   `index_nodes.count` is the number of `index_members` rows under the node, kept by `reindex` inside the
   transaction of the change that moved the tune (or of `putScanRecord`). Nothing else writes
   `index_nodes`, `index_members` or the `sk_*` sort-key columns; a node whose count reaches 0 is deleted.
-  Under Sources a member is a place, not a tune, so a duplicate counts once per place.
+  Under Sources a member is a place, not a tune, so a duplicate counts once per place. Every grouping
+  but Sources also has a root node (parent `-1`, value `''`) that each of its tunes is a member of once:
+  its count is the grouping's tunes, and `rows` pages it like any node. Top-level nodes have parent `0`.
+- **`rows` is ordered by the database, in one fixed order:** a missing key last (NULL, a blank text key, and
+  a chip or clock of `unknown`), then the key, then title, then `sid_hash` (then place under Sources),
+  with title and hash ascending in both directions. Each `tunes_by_<column>` and `_desc` index is that
+  order in full, built on the key expressions in `queries.ts`. A page of a big node is read off one, a
+  small node is joined to its members and sorted whole. The scan tells a node's tunes by a bit of
+  `tunes.sk_members` (a grouping's root, and each bucket of BPM, key, length and chip: `MEMBER_NODES`), by
+  `tunes.sk_folder_id` being under the folder (Sources, while no two places share a hash), or else by
+  looking each tune up in `index_members`. Both columns are the last of every sort index, so the test never
+  leaves the index entry; `reindex` keeps them with the membership, and only writes them when they change.
 - A source's own data shapes stop at its edge. Paths that cross `Source` are relative to its root and
   `/`-separated; nothing outside `folder-source.ts` and `within-root.ts` touches a root's real path,
   except `hvsc/detect.ts`, which must look at a folder's ancestors for HVSC's documents and does so
@@ -80,6 +94,21 @@ owns no opinion about what a valid settings record is.
   the watcher's changes write `ROW_CHUNK` rows per transaction and yield through `createYielder`
   (`collection/slices.ts`) once about 8 ms have run, rather than counting rows. Size a new loop
   against a file, not `:memory:`.
+- **A deep page of a node with no bit and no folder costs a probe per tune the scan passes.** That is a composer, group,
+  year or cover node past `scanFrom` members, and any Sources node once two places share a hash. The middle of
+  one passes up to half the collection, and more when its members sit at one end of the order: 25 to 45 ms on
+  HVSC's 62k tunes, against 5 to 10 for the same page by bit or folder. The probe is fast only while it stays in
+  memory: `openDatabase` sets `cache_size` and `mmap_size` for it, and without them it takes five times as long.
+  The statements name their index (`INDEXED BY`, and `CROSS JOIN` for the order of tables) rather than leave it to
+  the planner, so no `ANALYZE` is run and a key expression that no longer matches its index fails loudly.
+- **The queries run on the thread the links share.** `tree`, `rows` and `subtunes` are synchronous, so what they
+  cost every other request waits for. Each is one SQLite call: slicing one would let the collection change under the page.
+- **A tune with two places is a row for each under Sources, and the sort index has one entry for it.** A page is read
+  by tune and its place looked up after, which is right only if no tune has two places in the node. `sk_folder_id`
+  is the folder of the first place, so it answers for a node only while no two places share a hash anywhere
+  (`placesAreTunes`); after that a page is read by probing the node, and a page near an end (or of a node with a
+  duplicate in it) joins the places in and sorts what it passes. HVSC has no duplicates; a collection with some is
+  slower under Sources, not wrong.
 - **A root that is gone is not a root that is empty.** A walk that ends with the root unreachable
   sweeps nothing (`catchUp` returns `unavailable`), and the source goes `offline` with its places and
   tunes kept. Reading the half walk as "everything was deleted" would wipe the collection.
@@ -134,6 +163,13 @@ owns no opinion about what a valid settings record is.
   forks this process and speaks those messages, and holds the shutdown order described above; a
   mismatch leaves the app with no storage. Update `apps/desktop/src/processes.ts` and `main.ts` in
   the same change. Detail: [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md).
+- **Changed a sort key in `sortKeysOf`, a key expression in `index/queries.ts`, or a `tunes_by_*` index?** The
+  three are one thing: the index is only used when its expressions are the query's. Change them together, in a
+  new migration that drops and recreates the indexes, and run the bench.
+- **Changed a bucket id, or added a bucket or a grouping, in `index/groupings.ts`?** `BUCKET_ORDER` is both the
+  order of a grouping's children and (with the roots) the list of `MEMBER_NODES`, whose position is a bit of
+  `sk_members`. Adding or reordering one moves the bits of the rest: a migration that sets `sk_members` again, and
+  no more than 52 of them.
 - **Changed a membership rule, a bucket id or label in `index/groupings.ts`, or a column `reindex` reads?**
   Stored membership and `sk_*` keys are only recomputed for a tune when a hook touches it, so existing
   rows keep the old rules until a re-read or `touchTunes`. The ids and labels are what the tree returns
@@ -148,6 +184,7 @@ owns no opinion about what a valid settings record is.
 pnpm --filter @live-sid/storage build
 pnpm --filter @live-sid/storage test
 pnpm --filter @live-sid/storage typecheck
+node apps/storage/scripts/bench-collection.mjs <C64Music>   # after build; reads the folder (minutes), prints a JSON report, exits 1 over 50 ms
 ```
 
 ## Further reading

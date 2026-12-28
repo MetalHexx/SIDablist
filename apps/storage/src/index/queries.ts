@@ -1,0 +1,555 @@
+import type { DatabaseSync, StatementSync } from 'node:sqlite';
+import {
+  COLUMNS,
+  GROUPING_LABELS,
+  type ColumnId,
+  type FileRow,
+  type NodeRef,
+  type RowsPage,
+  type RowsQuery,
+  type SubtuneRow,
+  type TreeNodeInfo,
+} from '@live-sid/core';
+import {
+  BUCKET_ORDER,
+  groupOf,
+  GROUPINGS,
+  memberBit,
+  yearText,
+  type Grouping,
+} from './groupings.js';
+import { GROUPING_ROOT, TOP_LEVEL } from './index-store.js';
+
+export interface QueriesOptions {
+  /**
+   * A node with more members than this has its pages read off the tunes' sort index; a smaller one
+   * is joined to its tunes and sorted whole. For a node whose members the scan has to look up one by
+   * one in the member table: default 8000, where the two cost the same.
+   */
+  readonly scanFrom?: number;
+  /** The same, for a node whose members the scan can tell from the index entry alone: default 1000. */
+  readonly cheapScanFrom?: number;
+  /**
+   * A page this close to either end of a large Sources node is read with its places joined in, which
+   * sorts every row the scan passes: exact when a tune has two places in the node, but dearer the
+   * deeper the page. Default 2000.
+   */
+  readonly nearEnd?: number;
+}
+
+export interface Queries {
+  /** The children of `node`, in display order; `null` is the grouping roots, then one node per source. Throws for a node that is not there. */
+  tree(node: NodeRef | null): readonly TreeNodeInfo[];
+  /** One sorted page of a node's rows, and the node's total. Throws for a node that is not there or a malformed query. */
+  rows(query: RowsQuery): RowsPage;
+  /** One row per subtune, 1 to N; empty for a tune that is not there. */
+  subtunes(sidHash: string): readonly SubtuneRow[];
+}
+
+const DEFAULT_SCAN_FROM = 8000;
+const DEFAULT_CHEAP_SCAN_FROM = 1000;
+const DEFAULT_NEAR_END = 2000;
+/** The member table's primary key, named so a probe for one tune in one node cannot fall back to the by-hash index. */
+const MEMBER_KEY = 'sqlite_autoindex_index_members_1';
+
+const blankAsMissing = (column: string): string => `NULLIF(t.${column}, '')`;
+const unknownAsMissing = (column: string): string => `NULLIF(NULLIF(t.${column}, ''), 'unknown')`;
+
+/**
+ * Each column's sort key over a `tunes` row aliased `t`. A blank key sorts as missing, like NULL; the
+ * expressions are the ones the `tunes_by_*` indexes are built on, so they must match them.
+ */
+const KEYS: Readonly<Record<ColumnId, string>> = {
+  title: blankAsMissing('sk_title'),
+  composer: blankAsMissing('sk_composer'),
+  artist: blankAsMissing('sk_artist'),
+  year: blankAsMissing('sk_year'),
+  group: blankAsMissing('sk_group'),
+  folder: blankAsMissing('sk_folder'),
+  length: 't.sk_length',
+  bpm: 't.sk_bpm',
+  key: 't.sk_key',
+  chip: unknownAsMissing('sk_chip'),
+  clock: unknownAsMissing('sk_clock'),
+  subtunes: 't.sk_subtunes',
+  sids: 't.sk_sids',
+};
+
+/** Groupings whose nodes have none beneath them, so their children need no look for grandchildren. */
+const FLAT: ReadonlySet<Grouping> = new Set([
+  'composers',
+  'groups',
+  'years',
+  'bpm',
+  'key',
+  'length',
+  'chip',
+]);
+
+const text = (value: unknown): string => String(value ?? '');
+const maybeNumber = (value: unknown): number | null =>
+  value === null || value === undefined ? null : Number(value);
+const compare = <T extends string | number>(a: T, b: T): number => (a < b ? -1 : a > b ? 1 : 0);
+
+interface Position {
+  readonly id: number;
+  readonly count: number;
+}
+
+/**
+ * One row of a page, as the row statement takes it: the tune's hash, the place (0 when not known),
+ * and, for a place not known, the node to take the tune's first place in (0 for its first place read).
+ */
+type Entry = readonly [hash: string, place: number, node: number];
+
+/** The key a node's children order by, then by value; a grouping's children all have the same type of key. */
+function childKey(grouping: Grouping, value: string, label: string): string | number {
+  const order = BUCKET_ORDER[grouping];
+  if (order !== undefined) {
+    const rank = order.indexOf(value);
+    return rank < 0 ? order.length : rank;
+  }
+  if (grouping === 'years') return value;
+  return label.toLowerCase();
+}
+
+const CHIP_MODELS: Readonly<Record<string, FileRow['chipModel']>> = {
+  mos6581: '6581',
+  mos8580: '8580',
+  any: 'any',
+};
+const CLOCKS: Readonly<Record<string, FileRow['clock']>> = { pal: 'pal', ntsc: 'ntsc', any: 'any' };
+
+/** The tree, row and subtune queries over the collection index on `db`. */
+export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Queries {
+  const scanFrom = options.scanFrom ?? DEFAULT_SCAN_FROM;
+  const cheapScanFrom = options.cheapScanFrom ?? DEFAULT_CHEAP_SCAN_FROM;
+  const nearEnd = options.nearEnd ?? DEFAULT_NEAR_END;
+  const groupingSet: ReadonlySet<string> = new Set(GROUPINGS);
+  const columnSet: ReadonlySet<string> = new Set(COLUMNS);
+
+  const statements = new Map<string, StatementSync>();
+  const prepare = (sql: string): StatementSync => {
+    let statement = statements.get(sql);
+    if (statement === undefined) {
+      statement = db.prepare(sql);
+      statements.set(sql, statement);
+    }
+    return statement;
+  };
+
+  const selectNode = db.prepare(
+    'SELECT id, count FROM index_nodes WHERE grouping = ? AND parent = ? AND value = ?',
+  );
+  const selectChildren = db.prepare(
+    'SELECT value, label, count, 0 AS has_children FROM index_nodes WHERE grouping = ? AND parent = ?',
+  );
+  const selectChildrenWithChildren = db.prepare(
+    `SELECT n.value, n.label, n.count,
+       EXISTS (SELECT 1 FROM index_nodes c WHERE c.grouping = n.grouping AND c.parent = n.id) AS has_children
+     FROM index_nodes n WHERE n.grouping = ? AND n.parent = ?`,
+  );
+  const selectAnyChild = db.prepare(
+    "SELECT 1 FROM index_nodes WHERE grouping = 'sources' AND parent = ? LIMIT 1",
+  );
+  const selectRoots = db.prepare('SELECT grouping, count FROM index_nodes WHERE parent = ?');
+  const selectSources = db.prepare(
+    "SELECT id, name, status FROM sources WHERE status <> 'removing' ORDER BY rowid",
+  );
+  const selectSourceStatus = db.prepare('SELECT status FROM sources WHERE id = ?');
+
+  const selectTune = db.prepare('SELECT * FROM tunes WHERE sid_hash = ?');
+  /**
+   * The row of each `Entry` of the JSON array it is given, in that order. The start subtune's length
+   * and scan record, and the original artist (the start subtune's first cover, else any subtune's),
+   * are looked up beside the tune.
+   */
+  const selectRows = db.prepare(
+    `SELECT t.sid_hash AS hash, t.title, t.composer, t.released, t.songs, t.start_song, t.clock,
+       t.chip_model, t.sid_count, t.fm, t.readable,
+       p.id AS place, p.file_name, p.path, s.name AS source,
+       u.length_ms, r.bpm, r.camelot,
+       (SELECT c.artist FROM subtune_covers c
+        WHERE c.sid_hash = t.sid_hash AND TRIM(c.artist) <> ''
+        ORDER BY (c.subtune = COALESCE(t.start_song, 1)) DESC, c.subtune, c.position LIMIT 1) AS artist
+     FROM json_each(?) j
+     CROSS JOIN tunes t ON t.sid_hash = json_extract(j.value, '$[0]')
+     LEFT JOIN places p ON p.id = CASE
+       WHEN json_extract(j.value, '$[1]') > 0 THEN json_extract(j.value, '$[1]')
+       WHEN json_extract(j.value, '$[2]') > 0 THEN
+         (SELECT MIN(place) FROM index_members WHERE node = json_extract(j.value, '$[2]') AND sid_hash = t.sid_hash)
+       ELSE (SELECT id FROM places WHERE sid_hash = t.sid_hash AND read_state = 'read' ORDER BY id LIMIT 1)
+     END
+     LEFT JOIN sources s ON s.id = p.source
+     LEFT JOIN subtunes u ON u.sid_hash = t.sid_hash AND u.subtune = COALESCE(t.start_song, 1)
+     LEFT JOIN scan_records r ON r.sid_hash = t.sid_hash AND r.subtune = COALESCE(t.start_song, 1)
+     ORDER BY j.key`,
+  );
+  /** Equal when no two places share a hash, in any source: then no node has a tune twice. */
+  const selectPlacesAreTunes = db.prepare(
+    `SELECT (SELECT COUNT(*) FROM tunes) =
+       (SELECT COUNT(*) FROM places INDEXED BY places_by_hash WHERE sid_hash IS NOT NULL) AS same`,
+  );
+  const selectDuplicate = db.prepare(
+    'SELECT 1 FROM index_members WHERE node = ? GROUP BY sid_hash HAVING COUNT(*) > 1 LIMIT 1',
+  );
+  const selectSubtunes = db.prepare(
+    'SELECT subtune, length_ms, stil_name FROM subtunes WHERE sid_hash = ? ORDER BY subtune',
+  );
+  const selectCovers = db.prepare(
+    'SELECT subtune, song, artist FROM subtune_covers WHERE sid_hash = ? ORDER BY subtune, position',
+  );
+  const selectScans = db.prepare(
+    'SELECT subtune, bpm, camelot FROM scan_records WHERE sid_hash = ?',
+  );
+
+  function notANode(ref: unknown): never {
+    throw new Error(`no such node: ${JSON.stringify(ref)}`);
+  }
+
+  /** The node a ref names: a grouping's root when its path is empty, else the end of the path. */
+  function resolve(ref: NodeRef): Position {
+    if (
+      typeof ref !== 'object' ||
+      ref === null ||
+      !groupingSet.has(ref.grouping) ||
+      !Array.isArray(ref.path) ||
+      ref.path.some((value) => typeof value !== 'string')
+    ) {
+      return notANode(ref);
+    }
+    if (ref.path.length === 0) {
+      if (ref.grouping === 'sources') return notANode(ref);
+      const root = selectNode.get(ref.grouping, GROUPING_ROOT, '');
+      return {
+        id: root === undefined ? 0 : Number(root['id']),
+        count: Number(root?.['count'] ?? 0),
+      };
+    }
+    let parent = TOP_LEVEL;
+    let found: Position = { id: 0, count: 0 };
+    for (const value of ref.path) {
+      const row = selectNode.get(ref.grouping, parent, value);
+      if (row === undefined) return notANode(ref);
+      found = { id: Number(row['id']), count: Number(row['count']) };
+      parent = found.id;
+    }
+    return found;
+  }
+
+  // ---- tree
+
+  const sourceIsOffline = (id: string): boolean =>
+    selectSourceStatus.get(id)?.['status'] === 'offline';
+
+  function tree(node: NodeRef | null): readonly TreeNodeInfo[] {
+    if (node === null) return roots();
+    const position = resolve(node);
+    const parent = node.path.length === 0 ? TOP_LEVEL : position.id;
+    const grouping = node.grouping as Grouping;
+    const offline = grouping === 'sources' && sourceIsOffline(node.path[0]!);
+    const rows = (FLAT.has(grouping) ? selectChildren : selectChildrenWithChildren).all(
+      grouping,
+      parent,
+    );
+    return rows
+      .map((row) => ({
+        sort: childKey(grouping, text(row['value']), text(row['label'])),
+        value: text(row['value']),
+        info: {
+          ref: { grouping: node.grouping, path: [...node.path, text(row['value'])] },
+          label: text(row['label']),
+          count: Number(row['count']),
+          hasChildren: Number(row['has_children']) === 1,
+          offline,
+        } satisfies TreeNodeInfo,
+      }))
+      .sort((a, b) => compare(a.sort, b.sort) || compare(a.value, b.value))
+      .map((child) => child.info);
+  }
+
+  function roots(): TreeNodeInfo[] {
+    const counts = new Map(
+      selectRoots.all(GROUPING_ROOT).map((row) => [text(row['grouping']), Number(row['count'])]),
+    );
+    const nodes: TreeNodeInfo[] = GROUPINGS.filter((grouping) => grouping !== 'sources').map(
+      (grouping) => {
+        const count = counts.get(grouping) ?? 0;
+        return {
+          ref: { grouping, path: [] },
+          label: GROUPING_LABELS[grouping],
+          count,
+          hasChildren: count > 0,
+          offline: false,
+        };
+      },
+    );
+    for (const source of selectSources.all()) {
+      const id = text(source['id']);
+      const node = selectNode.get('sources', TOP_LEVEL, id);
+      nodes.push({
+        ref: { grouping: 'sources', path: [id] },
+        label: text(source['name']),
+        count: Number(node?.['count'] ?? 0),
+        hasChildren: node !== undefined && selectAnyChild.get(Number(node['id'])) !== undefined,
+        offline: source['status'] === 'offline',
+      });
+    }
+    return nodes;
+  }
+
+  // ---- rows
+
+  /** The `ORDER BY` of a page: missing keys last, then the key, title and hash, each flipped when `reversed`. */
+  function orderBy(
+    column: ColumnId,
+    descending: boolean,
+    reversed: boolean,
+    withPlace: boolean,
+  ): string {
+    const flip = reversed ? ' DESC' : '';
+    const key = KEYS[column];
+    const terms = [`(${key} IS NULL)${flip}`, `${key}${descending !== reversed ? ' DESC' : ''}`];
+    if (column !== 'title') terms.push(`t.sk_title${flip}`);
+    terms.push(`t.sid_hash${flip}`);
+    if (withPlace) terms.push(`m.place${flip}`);
+    return terms.join(', ');
+  }
+
+  const sortIndex = (column: ColumnId, descending: boolean): string =>
+    `tunes_by_${column}${descending ? '_desc' : ''}`;
+
+  /** A node's tunes in order, from its members sorted whole. */
+  function sorted(withPlace: boolean, column: ColumnId, descending: boolean): StatementSync {
+    return prepare(
+      `SELECT t.sid_hash AS hash${withPlace ? ', m.place AS place' : ''}
+       FROM index_members m CROSS JOIN tunes t ON t.sid_hash = m.sid_hash
+       WHERE m.node = ? ORDER BY ${orderBy(column, descending, false, withPlace)} LIMIT ? OFFSET ?`,
+    );
+  }
+
+  /** How a scan of the sort index tells the tunes in a node: `args` fill the clause's `?`s. */
+  interface Filter {
+    readonly clause: string;
+    readonly args: readonly (string | number)[];
+  }
+
+  /** Any node: looks the tune up in the member table, which is a seek for each tune the scan passes. */
+  const probe = (node: number): Filter => ({
+    clause: `EXISTS (
+      SELECT 1 FROM index_members m INDEXED BY ${MEMBER_KEY}
+      WHERE m.node = ? AND m.sid_hash = t.sid_hash)`,
+    args: [node],
+  });
+
+  /** A root or bucket with a bit in `sk_members`: the bit is in the index entry. */
+  const hasBit = (bit: number): Filter => ({ clause: '(t.sk_members & ?) <> 0', args: [bit] });
+
+  /**
+   * A Sources node of tunes with one place each: the tune's first place is under the folder, which is
+   * its `sk_folder_id` being one of the folder and the folders below it. The set is small and built once.
+   */
+  const underFolder = (source: string, folder: string): Filter => ({
+    clause:
+      folder === ''
+        ? 't.sk_folder_id IN (SELECT id FROM folders WHERE source = ?)'
+        : `t.sk_folder_id IN (
+            SELECT id FROM folders WHERE source = ? AND (path = ? OR (path >= ? AND path < ?)))`,
+    args: folder === '' ? [source] : [source, folder, `${folder}/`, `${folder}0`],
+  });
+
+  /** A node's tunes in order, from the tunes' sort index, keeping those `filter` accepts. One row per tune. */
+  function scanned(
+    filter: Filter,
+    column: ColumnId,
+    descending: boolean,
+    reversed: boolean,
+  ): StatementSync {
+    return prepare(
+      `SELECT t.sid_hash AS hash FROM tunes t INDEXED BY ${sortIndex(column, descending)}
+       WHERE ${filter.clause}
+       ORDER BY ${orderBy(column, descending, reversed, false)} LIMIT ? OFFSET ?`,
+    );
+  }
+
+  /** Like `scanned` for a Sources node, with a row for each place of a tune in it. */
+  function scannedWithPlaces(
+    column: ColumnId,
+    descending: boolean,
+    reversed: boolean,
+  ): StatementSync {
+    return prepare(
+      `SELECT t.sid_hash AS hash, m.place AS place
+       FROM tunes t INDEXED BY ${sortIndex(column, descending)}
+       CROSS JOIN index_members m INDEXED BY ${MEMBER_KEY}
+         ON m.node = ? AND m.sid_hash = t.sid_hash
+       ORDER BY ${orderBy(column, descending, reversed, true)} LIMIT ? OFFSET ?`,
+    );
+  }
+
+  /** True when no two places in the collection share a hash, so no tune is in a node twice. */
+  const placesAreTunes = (): boolean => Number(selectPlacesAreTunes.get()?.['same']) === 1;
+
+  /** How to read a page: the node's members sorted whole, a scan with a filter, or a scan joined to places. */
+  type Plan =
+    | { readonly how: 'sort' }
+    | { readonly how: 'places' }
+    | { readonly how: 'scan'; readonly filter: Filter; readonly via: number };
+  const SORT: Plan = { how: 'sort' };
+
+  function planOf(node: Position, ref: NodeRef, nearTheEnd: boolean): Plan {
+    const { grouping, path } = ref;
+    if (grouping !== 'sources') {
+      const bit = memberBit(grouping, path);
+      if (bit !== null) {
+        return node.count > cheapScanFrom ? { how: 'scan', filter: hasBit(bit), via: 0 } : SORT;
+      }
+      return node.count > scanFrom ? { how: 'scan', filter: probe(node.id), via: 0 } : SORT;
+    }
+    if (placesAreTunes()) {
+      const filter = underFolder(path[0]!, path.slice(1).join('/'));
+      return node.count > cheapScanFrom ? { how: 'scan', filter, via: node.id } : SORT;
+    }
+    if (node.count <= scanFrom) return SORT;
+    if (!nearTheEnd && selectDuplicate.get(node.id) === undefined) {
+      return { how: 'scan', filter: probe(node.id), via: node.id };
+    }
+    return { how: 'places' };
+  }
+
+  /** The rows `start` to `start + count` of the node, in the order of `query`. */
+  function entriesOf(node: Position, query: RowsQuery, start: number, count: number): Entry[] {
+    const { column, direction } = query.sort;
+    const descending = direction === 'descending';
+    const entry = (row: Record<string, unknown>, via = 0): Entry => [
+      text(row['hash']),
+      Number(row['place'] ?? 0),
+      via,
+    ];
+
+    // A deep page is read from whichever end is nearer, flipped, and put right way round after.
+    const after = node.count - (start + count);
+    const reversed = after < start;
+    const skip = reversed ? after : start;
+    const plan = planOf(node, query.node, Math.min(start, after) <= nearEnd);
+    if (plan.how === 'sort') {
+      return sorted(query.node.grouping === 'sources', column, descending)
+        .all(node.id, count, start)
+        .map((row) => entry(row));
+    }
+    const entries =
+      plan.how === 'places'
+        ? scannedWithPlaces(column, descending, reversed)
+            .all(node.id, count, skip)
+            .map((row) => entry(row))
+        : scanned(plan.filter, column, descending, reversed)
+            .all(...plan.filter.args, count, skip)
+            .map((row) => entry(row, plan.via));
+    return reversed ? entries.reverse() : entries;
+  }
+
+  function fileRow(row: Record<string, unknown>, sources: boolean): FileRow {
+    const hash = text(row['hash']);
+    const placeId = Number(row['place'] ?? 0);
+    const fileName = text(row['file_name']);
+    const folders = text(row['path']).split('/').slice(0, -1).join('/');
+    const released = text(row['released']);
+    const title = text(row['title']);
+    const camelot = row['camelot'];
+    return {
+      rowKey: sources ? String(placeId) : hash,
+      sidHash: hash,
+      place: placeId,
+      fileName,
+      title: title.trim() === '' ? fileName : title,
+      composer: text(row['composer']),
+      artist: text(row['artist']),
+      year: yearText(released),
+      group: groupOf(released) ?? '',
+      folder:
+        row['source'] == null ? '' : `${text(row['source'])}${folders === '' ? '' : `/${folders}`}`,
+      lengthMs: maybeNumber(row['length_ms']),
+      bpm: maybeNumber(row['bpm']),
+      musicalKey: camelot == null ? null : text(camelot),
+      chipModel: CHIP_MODELS[text(row['chip_model'])] ?? null,
+      clock: CLOCKS[text(row['clock'])] ?? null,
+      subtunes: Number(row['songs'] ?? 0),
+      startSubtune: Number(row['start_song'] ?? 1),
+      sids: Number(row['sid_count'] ?? 0),
+      fm: Number(row['fm']) === 1,
+      readable: Number(row['readable']) === 1,
+    };
+  }
+
+  function rows(query: RowsQuery): RowsPage {
+    const given = query as Partial<Record<keyof RowsQuery, unknown>> | null;
+    const sort = given?.sort as Partial<RowsQuery['sort']> | undefined;
+    if (
+      typeof given !== 'object' ||
+      given === null ||
+      !columnSet.has(String(sort?.column)) ||
+      (sort?.direction !== 'ascending' && sort?.direction !== 'descending') ||
+      !Number.isInteger(query.offset) ||
+      query.offset < 0 ||
+      !Number.isInteger(query.limit) ||
+      query.limit < 0
+    ) {
+      throw new Error(`not a rows query: ${JSON.stringify(query)}`);
+    }
+    const node = resolve(query.node);
+    const sources = query.node.grouping === 'sources';
+    const start = query.offset;
+    const count = Math.min(query.limit, node.count - start);
+    if (count <= 0) return { total: node.count, rows: [] };
+    return {
+      total: node.count,
+      rows: selectRows
+        .all(JSON.stringify(entriesOf(node, query, start, count)))
+        .map((row) => fileRow(row, sources)),
+    };
+  }
+
+  // ---- subtunes
+
+  function subtunes(sidHash: string): readonly SubtuneRow[] {
+    if (typeof sidHash !== 'string') throw new Error('not a tune hash');
+    const songs = Number(selectTune.get(sidHash)?.['songs'] ?? 0);
+    if (songs <= 0) return [];
+    const lengths = new Map<number, { length: number | null; name: string }>();
+    for (const row of selectSubtunes.all(sidHash)) {
+      lengths.set(Number(row['subtune']), {
+        length: maybeNumber(row['length_ms']),
+        name: text(row['stil_name']).trim(),
+      });
+    }
+    const covers = new Map<number, { songs: string[]; artists: string[] }>();
+    for (const row of selectCovers.all(sidHash)) {
+      const subtune = Number(row['subtune']);
+      const entry = covers.get(subtune) ?? { songs: [], artists: [] };
+      const song = text(row['song']).trim();
+      const artist = text(row['artist']).trim();
+      if (song !== '') entry.songs.push(song);
+      if (artist !== '' && !entry.artists.includes(artist)) entry.artists.push(artist);
+      covers.set(subtune, entry);
+    }
+    const scans = new Map(
+      selectScans.all(sidHash).map((row) => [Number(row['subtune']), row] as const),
+    );
+    return Array.from({ length: songs }, (_, index): SubtuneRow => {
+      const subtune = index + 1;
+      const known = lengths.get(subtune);
+      const cover = covers.get(subtune);
+      const scan = scans.get(subtune);
+      return {
+        subtune,
+        title: cover?.songs.length ? cover.songs.join(' / ') : (known?.name ?? ''),
+        artist: cover?.artists.join(' / ') ?? '',
+        lengthMs: known?.length ?? null,
+        bpm: maybeNumber(scan?.['bpm']),
+        musicalKey: scan?.['camelot'] == null ? null : text(scan['camelot']),
+      };
+    });
+  }
+
+  return { tree, rows, subtunes };
+}

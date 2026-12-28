@@ -54,6 +54,8 @@ export interface TuneFacts {
   readonly lengthsMs: ReadonlyMap<number, number | null>;
   /** Source name plus the relative folder of the tune's first place, or '' without a place. */
   readonly folder: string;
+  /** The `folders` row of the tune's first place, or null without a place. */
+  readonly folderId: number | null;
 }
 
 /** The values `tunes` keeps for sorting; text is lower-cased so ordering ignores case. */
@@ -71,6 +73,10 @@ export interface SortKeys {
   readonly clock: string;
   readonly subtunes: number | null;
   readonly sids: number | null;
+  /** The nodes the tune is in that have a bit, as the sum of their bits; see `memberBit`. */
+  readonly members: number;
+  /** The `folders` row of the tune's first place: the folder its place is under, for Sources. */
+  readonly folderId: number | null;
 }
 
 const UNKNOWN = '<?>';
@@ -187,6 +193,57 @@ export function membershipOf(facts: TuneFacts): NodePath[] {
   return [...paths.values()];
 }
 
+/** The fixed order of the buckets of the groupings that have only buckets. */
+export const BUCKET_ORDER: Readonly<Partial<Record<Grouping, readonly string[]>>> = {
+  bpm: ['<80', '80', '90', '100', '110', '120', '130', '140', '150', '160+'],
+  key: Array.from(
+    { length: 24 },
+    (_, index) => `${Math.floor(index / 2) + 1}${index % 2 === 0 ? 'A' : 'B'}`,
+  ),
+  length: ['<0:30', '0:30', '2:00', '>5:00'],
+  chip: ['6581', '8580', '2', '3', '4+', 'fm'],
+};
+
+/**
+ * The nodes whose membership is also kept as a bit of `tunes.sk_members`: each grouping's root, then
+ * each bucket of BPM, key, length and chip. A page of one of them is read off the sort index by
+ * testing the bit, with no look at the member table. 52 bits: the sum of them is still an exact number.
+ */
+export const MEMBER_NODES: readonly {
+  readonly grouping: Grouping;
+  /** The bucket id, or null for the grouping's root. */
+  readonly value: string | null;
+  readonly bit: number;
+}[] = [
+  ...GROUPINGS.filter((grouping) => grouping !== 'sources').map((grouping) => ({
+    grouping,
+    value: null,
+  })),
+  ...(['bpm', 'key', 'length', 'chip'] as const).flatMap((grouping) =>
+    BUCKET_ORDER[grouping]!.map((value) => ({ grouping, value })),
+  ),
+].map((node, index) => ({ ...node, bit: 2 ** index }));
+
+const BITS: ReadonlyMap<string, number> = new Map(
+  MEMBER_NODES.map(({ grouping, value, bit }) => [`${grouping}\0${value ?? ''}`, bit]),
+);
+
+/** The bit of the node at `path` in `grouping` (a root when it is empty), or null when it has none. */
+export function memberBit(grouping: Grouping, path: readonly string[]): number | null {
+  return path.length > 1 ? null : (BITS.get(`${grouping}\0${path[0] ?? ''}`) ?? null);
+}
+
+function memberBits(paths: readonly NodePath[]): number {
+  const bits = new Set<number>();
+  for (const { grouping, steps } of paths) {
+    const bucket = steps.length === 1 ? memberBit(grouping, [steps[0]!.value]) : null;
+    for (const bit of [memberBit(grouping, []), bucket]) if (bit !== null) bits.add(bit);
+  }
+  let sum = 0;
+  for (const bit of bits) sum += bit;
+  return sum;
+}
+
 /** Camelot order: 1A, 1B, 2A, … 12B. Null for anything that is not a Camelot key. */
 export function camelotRank(camelot: string | null): number | null {
   const match = /^(\d{1,2})([AB])$/i.exec(camelot ?? '');
@@ -196,7 +253,11 @@ export function camelotRank(camelot: string | null): number | null {
 
 const lower = (text: string): string => text.trim().toLowerCase();
 
-export function sortKeysOf(facts: TuneFacts): SortKeys {
+/** `paths` is `membershipOf(facts)`, when the caller has it already. */
+export function sortKeysOf(
+  facts: TuneFacts,
+  paths: readonly NodePath[] = membershipOf(facts),
+): SortKeys {
   const startCover = facts.covers.find(
     (cover) => cover.subtune === facts.startSong && cover.artist.trim() !== '',
   );
@@ -216,5 +277,7 @@ export function sortKeysOf(facts: TuneFacts): SortKeys {
     clock: facts.clock ?? '',
     subtunes: facts.songs,
     sids: facts.sidCount,
+    members: memberBits(paths),
+    folderId: facts.folderId,
   };
 }

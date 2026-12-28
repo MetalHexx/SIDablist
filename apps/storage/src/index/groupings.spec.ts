@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BUCKET_ORDER,
+  MEMBER_NODES,
   bpmBucket,
   camelotRank,
   groupOf,
   lengthBucket,
+  memberBit,
   membershipOf,
   sortKeysOf,
   yearText,
@@ -26,6 +29,7 @@ const facts = (overrides: Partial<TuneFacts> = {}): TuneFacts => ({
   scans: [],
   lengthsMs: new Map(),
   folder: '',
+  folderId: null,
   ...overrides,
 });
 
@@ -168,5 +172,70 @@ describe('sort keys', () => {
       }),
     );
     expect(keys).toMatchObject({ length: 2000, bpm: 140.5, key: 7, year: '198?', group: 'ocean' });
+  });
+});
+
+describe('bucket order and member bits', () => {
+  const buckets = (grouping: Grouping, overrides: Partial<TuneFacts>): string[] =>
+    membershipOf(facts(overrides))
+      .filter((path) => path.grouping === grouping)
+      .map((path) => path.steps[0]!.value);
+
+  it('lists every bucket the rules can make, and the Camelot keys in their order', () => {
+    const made = new Set<string>();
+    for (let bpm = 0; bpm <= 400; bpm += 0.5) made.add(bpmBucket(bpm).value);
+    expect([...made].sort()).toEqual([...BUCKET_ORDER.bpm!].sort());
+    const lengths = new Set(
+      [0, 29_999, 30_000, 119_999, 120_000, 299_999, 300_000].map((ms) => lengthBucket(ms)!.value),
+    );
+    expect([...lengths].sort()).toEqual([...BUCKET_ORDER.length!].sort());
+    const chips = new Set([
+      ...['mos6581', 'mos8580', 'any'].flatMap((chipModel) => buckets('chip', { chipModel })),
+      ...[2, 3, 4, 7].flatMap((sidCount) => buckets('chip', { sidCount })),
+      ...buckets('chip', { fm: true }),
+    ]);
+    expect([...chips].sort()).toEqual([...BUCKET_ORDER.chip!].sort());
+    expect(BUCKET_ORDER.key!.map(camelotRank)).toEqual(
+      Array.from({ length: 24 }, (_, index) => index + 2),
+    );
+  });
+
+  it('gives each root and bucket a bit of its own, below the 53 a number holds exactly', () => {
+    expect(MEMBER_NODES).toHaveLength(52);
+    expect(MEMBER_NODES.map((node) => node.bit)).toEqual(
+      Array.from({ length: 52 }, (_, index) => 2 ** index),
+    );
+    expect(memberBit('composers', [])).toBe(1);
+    expect(memberBit('bpm', ['<80'])).toBe(2 ** 8);
+    expect(memberBit('sources', [])).toBeNull();
+    expect(memberBit('composers', ['someone'])).toBeNull();
+    expect(memberBit('covers', ['Madonna', 'vogue'])).toBeNull();
+    expect(memberBit('years', ['1990'])).toBeNull();
+  });
+
+  it('sums the bits of the roots and buckets a tune is in into its sort keys', () => {
+    const keys = sortKeysOf(
+      facts({
+        composer: 'Someone',
+        released: '1990 Group',
+        scans: [{ subtune: 1, bpm: 100, camelot: '5A' }],
+        lengthsMs: new Map([[1, 100_000]]),
+        folderId: 9,
+      }),
+    );
+    const bits = [
+      memberBit('composers', []),
+      memberBit('groups', []),
+      memberBit('years', []),
+      memberBit('bpm', []),
+      memberBit('bpm', ['100']),
+      memberBit('key', []),
+      memberBit('key', ['5A']),
+      memberBit('length', []),
+      memberBit('length', ['0:30']),
+    ];
+    expect(keys.members).toBe(bits.reduce((sum: number, bit) => sum + bit!, 0));
+    expect(keys.folderId).toBe(9);
+    expect(sortKeysOf(facts()).members).toBe(0);
   });
 });

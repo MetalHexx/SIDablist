@@ -1,6 +1,7 @@
 import { existsSync, renameSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import type { StoredPatch } from '@live-sid/core';
+import { MEMBER_NODES } from './index/groupings.js';
 
 /** What the database held, parsed but not validated: `null` where a record is missing or unreadable. */
 export interface RawSnapshot {
@@ -26,6 +27,16 @@ export interface StoreLog {
 export interface OpenStoreOptions {
   readonly log?: StoreLog;
 }
+
+/** Sets `tunes.sk_members` from the member rows a tune already has: the bit of each of its nodes in `MEMBER_NODES`. */
+const MEMBER_BITS_BACKFILL = `UPDATE tunes SET sk_members = COALESCE((
+     SELECT SUM(CASE ${MEMBER_NODES.map(({ grouping, value, bit }) =>
+       value === null
+         ? `WHEN n.grouping = '${grouping}' AND n.parent = -1 THEN ${bit}`
+         : `WHEN n.grouping = '${grouping}' AND n.parent = 0 AND n.value = '${value}' THEN ${bit}`,
+     ).join(' ')} ELSE 0 END)
+     FROM index_members m JOIN index_nodes n ON n.id = m.node
+     WHERE m.sid_hash = tunes.sid_hash AND m.place = 0), 0);`;
 
 /** Applied in order; `PRAGMA user_version` is the count already applied. Append, never edit. */
 const MIGRATIONS: readonly string[] = [
@@ -204,6 +215,71 @@ const MIGRATIONS: readonly string[] = [
    CREATE INDEX tunes_by_clock ON tunes (sk_clock);
    CREATE INDEX tunes_by_subtunes ON tunes (sk_subtunes);
    CREATE INDEX tunes_by_sids ON tunes (sk_sids);`,
+  // A root node per grouping but Sources: parent -1, value '', and every tune the grouping holds as
+  // a member (place 0), so its count is the grouping's tunes. `reindex` keeps them from here on; this
+  // files the tunes an earlier index already holds.
+  `INSERT INTO index_nodes (grouping, parent, value, label, count)
+     SELECT n.grouping, -1, '', '', COUNT(DISTINCT m.sid_hash)
+     FROM index_nodes n JOIN index_members m ON m.node = n.id
+     WHERE n.parent = 0 AND n.grouping <> 'sources'
+     GROUP BY n.grouping;
+   INSERT INTO index_members (node, sid_hash, place)
+     SELECT DISTINCT r.id, m.sid_hash, 0
+     FROM index_nodes n
+     JOIN index_members m ON m.node = n.id
+     JOIN index_nodes r ON r.grouping = n.grouping AND r.parent = -1
+     WHERE n.parent = 0 AND n.grouping <> 'sources';`,
+  // The sort indexes the rows query pages through, one per column and direction, replacing the single
+  // column ones. Each is the order `rows` asks for in full: a missing key last (a blank text key, and a
+  // chip or clock that is 'unknown', are missing like a NULL), then the key, then title, then hash; the
+  // descending index keeps title ascending. The key expressions are the ones in `index/queries.ts`.
+  // The two columns at the end of each index are tested in the scan itself: `sk_members` holds a bit
+  // for each node of `MEMBER_NODES` the tune is in, `sk_folder_id` the folder of the tune's first place.
+  `ALTER TABLE tunes ADD COLUMN sk_members INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE tunes ADD COLUMN sk_folder_id INTEGER;
+   ${MEMBER_BITS_BACKFILL}
+   UPDATE tunes SET sk_folder_id = (
+     SELECT folder FROM places WHERE sid_hash = tunes.sid_hash AND read_state = 'read'
+     ORDER BY id LIMIT 1);
+   DROP INDEX tunes_by_title;
+   DROP INDEX tunes_by_composer;
+   DROP INDEX tunes_by_artist;
+   DROP INDEX tunes_by_year;
+   DROP INDEX tunes_by_group;
+   DROP INDEX tunes_by_folder;
+   DROP INDEX tunes_by_length;
+   DROP INDEX tunes_by_bpm;
+   DROP INDEX tunes_by_key;
+   DROP INDEX tunes_by_chip;
+   DROP INDEX tunes_by_clock;
+   DROP INDEX tunes_by_subtunes;
+   DROP INDEX tunes_by_sids;
+   CREATE INDEX tunes_by_title ON tunes ((NULLIF(sk_title, '') IS NULL), NULLIF(sk_title, ''), sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_title_desc ON tunes ((NULLIF(sk_title, '') IS NULL), NULLIF(sk_title, '') DESC, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_composer ON tunes ((NULLIF(sk_composer, '') IS NULL), NULLIF(sk_composer, ''), sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_composer_desc ON tunes ((NULLIF(sk_composer, '') IS NULL), NULLIF(sk_composer, '') DESC, sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_artist ON tunes ((NULLIF(sk_artist, '') IS NULL), NULLIF(sk_artist, ''), sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_artist_desc ON tunes ((NULLIF(sk_artist, '') IS NULL), NULLIF(sk_artist, '') DESC, sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_year ON tunes ((NULLIF(sk_year, '') IS NULL), NULLIF(sk_year, ''), sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_year_desc ON tunes ((NULLIF(sk_year, '') IS NULL), NULLIF(sk_year, '') DESC, sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_group ON tunes ((NULLIF(sk_group, '') IS NULL), NULLIF(sk_group, ''), sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_group_desc ON tunes ((NULLIF(sk_group, '') IS NULL), NULLIF(sk_group, '') DESC, sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_folder ON tunes ((NULLIF(sk_folder, '') IS NULL), NULLIF(sk_folder, ''), sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_folder_desc ON tunes ((NULLIF(sk_folder, '') IS NULL), NULLIF(sk_folder, '') DESC, sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_length ON tunes ((sk_length IS NULL), sk_length, sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_length_desc ON tunes ((sk_length IS NULL), sk_length DESC, sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_bpm ON tunes ((sk_bpm IS NULL), sk_bpm, sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_bpm_desc ON tunes ((sk_bpm IS NULL), sk_bpm DESC, sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_key ON tunes ((sk_key IS NULL), sk_key, sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_key_desc ON tunes ((sk_key IS NULL), sk_key DESC, sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_chip ON tunes ((NULLIF(NULLIF(sk_chip, ''), 'unknown') IS NULL), NULLIF(NULLIF(sk_chip, ''), 'unknown'), sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_chip_desc ON tunes ((NULLIF(NULLIF(sk_chip, ''), 'unknown') IS NULL), NULLIF(NULLIF(sk_chip, ''), 'unknown') DESC, sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_clock ON tunes ((NULLIF(NULLIF(sk_clock, ''), 'unknown') IS NULL), NULLIF(NULLIF(sk_clock, ''), 'unknown'), sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_clock_desc ON tunes ((NULLIF(NULLIF(sk_clock, ''), 'unknown') IS NULL), NULLIF(NULLIF(sk_clock, ''), 'unknown') DESC, sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_subtunes ON tunes ((sk_subtunes IS NULL), sk_subtunes, sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_subtunes_desc ON tunes ((sk_subtunes IS NULL), sk_subtunes DESC, sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_sids ON tunes ((sk_sids IS NULL), sk_sids, sk_title, sid_hash, sk_members, sk_folder_id);
+   CREATE INDEX tunes_by_sids_desc ON tunes ((sk_sids IS NULL), sk_sids DESC, sk_title, sid_hash, sk_members, sk_folder_id);`,
 ];
 
 const RECORD_KEYS = ['settings', 'layout', 'window'] as const;
@@ -215,6 +291,10 @@ function openAndMigrate(path: string): DatabaseSync {
   const db = new DatabaseSync(path);
   try {
     db.exec('PRAGMA journal_mode = WAL');
+    // A deep page of the rows query probes the member index tens of thousands of times. With SQLite's
+    // default 2 MB cache and no map each probe is a file read and the page takes five times as long.
+    db.exec('PRAGMA cache_size = -65536');
+    db.exec('PRAGMA mmap_size = 1073741824');
     const row = db.prepare('PRAGMA user_version').get();
     const applied = Number(row?.['user_version'] ?? 0);
     for (let version = applied; version < MIGRATIONS.length; version++) {

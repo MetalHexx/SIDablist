@@ -112,7 +112,7 @@ describe('serveCollection', () => {
   it('leaves load and save to the settings handler on the same link, and ignores kinds it does not own', async () => {
     const { coreEnd, of, received } = connect();
     coreEnd.send({ kind: 'load', id: 1 });
-    coreEnd.send({ kind: 'tree', id: 2, node: null });
+    coreEnd.send({ kind: 'not-a-kind', id: 2 } as unknown as StorageInbound);
     await waitFor(() => expect(of('loaded')).toHaveLength(1));
     expect(received.map((m) => m.kind).filter((kind) => kind !== 'sources')).toEqual(['loaded']);
   });

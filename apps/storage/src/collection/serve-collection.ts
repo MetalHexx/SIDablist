@@ -6,10 +6,11 @@ function reasonOf(error: unknown): string {
 }
 
 /**
- * Answers `add-folder` and `remove-source` over `link`, sends `sources` on connect and whenever it
- * changes, and `collection-changed` as the collection reports it. Kinds it does not own are
- * ignored, so it sits beside `serveStorage` on the same link. Returns the function that stops
- * serving this link.
+ * Answers `add-folder`, `remove-source`, `tree`, `rows` and `subtunes` over `link` (a query that
+ * throws, such as one for a node that is not there, is answered `failed`), sends `sources` on
+ * connect and whenever it changes, and `collection-changed` as the collection reports it. Kinds it
+ * does not own are ignored, so it sits beside `serveStorage` on the same link. Returns the function
+ * that stops serving this link.
  */
 export function serveCollection(
   collection: Collection,
@@ -25,6 +26,15 @@ export function serveCollection(
       link.send(message);
     } catch {
       stop();
+    }
+  };
+
+  /** Answers a query now: its result, or `failed` with the reason it threw. */
+  const answer = (id: number, query: () => StorageOutbound): void => {
+    try {
+      send(query());
+    } catch (error) {
+      send({ kind: 'failed', id, reason: reasonOf(error) });
     }
   };
 
@@ -45,6 +55,27 @@ export function serveCollection(
             () => send({ kind: 'source-removed', id: message.id }),
             (error: unknown) => send({ kind: 'failed', id: message.id, reason: reasonOf(error) }),
           );
+          return;
+        case 'tree':
+          answer(message.id, () => ({
+            kind: 'tree-result',
+            id: message.id,
+            nodes: collection.tree(message.node),
+          }));
+          return;
+        case 'rows':
+          answer(message.id, () => ({
+            kind: 'rows-result',
+            id: message.id,
+            page: collection.rows(message.query),
+          }));
+          return;
+        case 'subtunes':
+          answer(message.id, () => ({
+            kind: 'subtunes-result',
+            id: message.id,
+            subtunes: collection.subtunes(message.sidHash),
+          }));
           return;
         default:
           return;
