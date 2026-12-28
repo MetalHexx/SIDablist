@@ -22,6 +22,9 @@ holds no model of its own: core is the authority, and persistence is a process b
 
 - **Compositions never import the core object**, only its types, constants and pure rules. `App.svelte`
   maps snapshot to props and callbacks to core calls.
+- **The Browser's collection state is one controller**, `src/browser/collection-view.svelte.ts`
+  (tree, table pages, sort, open files). `App.svelte` hands it `AppCore`'s queries as callbacks, so
+  neither it nor the compositions import core's state.
 - **The renderer persists nothing.** `localStorage`, `sessionStorage` and `indexedDB` are lint errors.
 - **Escape belongs to the settings dialog.** `keyboard.ts` removes every Escape binding from the key map
   it resolves against; the dialog's native `cancel` closes settings. A picker or tooltip open inside
@@ -40,6 +43,10 @@ holds no model of its own: core is the authority, and persistence is a process b
 - **Core ignores saves before it has loaded.** A key press before `loaded` is overwritten by the load.
 - **Runes in a Node test need the client build.** `vitest.environment.ts` makes tests transform as the
   client; without it `$effect.root` silently runs nothing and a test passes without asserting.
+- **Node refs go back to storage exactly as `tree` returned them.** Never build a path or bucket id
+  in the renderer; the controller keys nodes by `nodeKey` and looks the ref up.
+- **The table never holds the whole list and never sorts.** It keeps a few pages of 200 and asks
+  `core.rows` for every order; sorting in the renderer would be wrong past the first page.
 - **The page's CSP is `style-src 'self'`.** Themes arrive through a constructable stylesheet and a
   changing value as a custom property; an inline `<style>` or `style` attribute is blocked.
 

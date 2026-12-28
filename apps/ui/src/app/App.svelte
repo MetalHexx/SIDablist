@@ -1,8 +1,13 @@
 <script lang="ts">
   import type { AppCore, ShellBridge } from '@live-sid/core';
   import { VIEWS, browserShowing, stripShowing } from '@live-sid/core';
+  import { EmptyState } from '@live-sid/design-system';
   import BrowserPanel from '../browser/BrowserPanel.svelte';
+  import BrowseTree from '../browser/BrowseTree.svelte';
+  import Breadcrumb from '../browser/Breadcrumb.svelte';
   import ReadingStatus from '../browser/ReadingStatus.svelte';
+  import TuneTable from '../browser/TuneTable.svelte';
+  import { createCollectionView } from '../browser/collection-view.svelte.js';
   import ShellPanels from '../shell/ShellPanels.svelte';
   import ShellTopBar from '../shell/ShellTopBar.svelte';
   import ViewPlaceholder from '../shell/ViewPlaceholder.svelte';
@@ -29,6 +34,17 @@
   busyUiWhile(() => busy && snapshot.settings.developerMode);
 
   const reading = $derived(snapshot.sources.find((source) => source.status === 'reading'));
+
+  const collection = createCollectionView({
+    tree: (node) => core.tree(node),
+    rows: (query) => core.rows(query),
+    subtunes: (sidHash) => core.subtunes(sidHash),
+    select: (selection) => core.select(selection),
+    enabled: () => snapshot.sources.length > 0,
+    revision: () => snapshot.collectionRevision,
+    library: () => snapshot.settings.library,
+    onerror: (error) => console.error('Could not read the collection', error),
+  });
 
   async function addFolder() {
     if (bridge === undefined) return;
@@ -80,7 +96,44 @@
           ontogglebrowse={() => core.togglePanel('browse')}
           onresizebrowse={(size, final) => core.resizePanel('browse', size, final)}
           onaddfolder={addFolder}
-        />
+        >
+          {#snippet tree()}
+            <BrowseTree
+              items={collection.treeItems}
+              selected={collection.selectedKey}
+              onselect={collection.selectNode}
+              onexpand={collection.toggleNode}
+            />
+          {/snippet}
+          {#snippet table()}
+            {#if collection.selectedKey === null}
+              <EmptyState
+                icon="folder"
+                title="Nothing selected"
+                description="Pick a grouping or a folder in Browse."
+              />
+            {:else}
+              <div class="collection">
+                <Breadcrumb labels={collection.trail} count={collection.count} />
+                <TuneTable
+                  columns={snapshot.settings.library.columns}
+                  rowCount={collection.rowCount}
+                  rowAt={collection.rowAt}
+                  sort={collection.sort}
+                  selected={collection.selectedRowId}
+                  devices={snapshot.devices}
+                  states={snapshot.states}
+                  player={snapshot.player}
+                  resetKey={collection.resetKey}
+                  onrange={collection.range}
+                  onsort={collection.sortBy}
+                  onselect={collection.selectRow}
+                  onexpand={collection.toggleRow}
+                />
+              </div>
+            {/if}
+          {/snippet}
+        </BrowserPanel>
       {/snippet}
       {#snippet browserActions()}
         {#if reading}
@@ -129,6 +182,13 @@
       position: absolute;
       inset: 0;
       overflow: hidden;
+    }
+
+    .collection {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      block-size: 100%;
+      min-block-size: 0;
     }
   }
 </style>
