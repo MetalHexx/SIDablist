@@ -149,6 +149,19 @@ describe('adding a folder', () => {
     expect(collection.sources()[0]).toMatchObject({ read: 2, total: 2, tunes: 2 });
   });
 
+  it('does not read a file too large to be a SID, and leaves it failed rather than a tune', async () => {
+    put('huge.sid', new Uint8Array(5 * 1024 * 1024));
+    put('good.sid', sidBytes(RSID_12345));
+    const { db, collection } = open();
+    await collection.addFolder(root);
+    await settled(collection);
+    expect(rows(db, 'SELECT file_name, read_state FROM places ORDER BY file_name')).toEqual([
+      { file_name: 'good.sid', read_state: 'read' },
+      { file_name: 'huge.sid', read_state: 'failed' },
+    ]);
+    expect(collection.sources()[0]).toMatchObject({ read: 2, total: 2, tunes: 1 });
+  });
+
   it('refuses a path that is not an existing folder, is relative, or is already a source', async () => {
     put('file.sid', sidBytes(RSID_12345));
     const { collection } = open();
@@ -349,6 +362,7 @@ describe('removing a source', () => {
 
     await collection.removeSource(first.id);
     expect(collection.sources().map((s) => s.path)).toEqual([other]);
+    await waitFor(() => expect(count(db, 'sources')).toBe(1));
     expect(paths(db)).toEqual(['shared.sid']);
     expect(rows(db, 'SELECT DISTINCT source FROM folders')).toEqual([
       { source: collection.sources()[0]!.id },
@@ -366,10 +380,42 @@ describe('removing a source', () => {
     const { db, collection } = open();
     const added = await collection.addFolder(root);
     await collection.removeSource(added.id);
+    await waitFor(() => expect(count(db, 'sources')).toBe(0));
     expect(count(db, 'places')).toBe(0);
     expect(count(db, 'tunes')).toBe(0);
     expect(count(db, 'folders')).toBe(0);
-    expect(count(db, 'sources')).toBe(0);
+  });
+
+  it('answers once the source is hidden and finishes deleting in the background', async () => {
+    for (let i = 0; i < 40; i++) put(`t${i}.sid`, withTitle(sidBytes(RSID_12345), `tune ${i}`));
+    const { db, collection } = open();
+    const added = await collection.addFolder(root);
+    await settled(collection);
+
+    await collection.removeSource(added.id);
+    expect(collection.sources()).toEqual([]);
+    await waitFor(() => expect(count(db, 'sources')).toBe(0));
+    expect(count(db, 'places')).toBe(0);
+    expect(count(db, 'tunes')).toBe(0);
+  });
+
+  it('finishes a removal a closed collection left half done, and does not bring the source back', async () => {
+    for (let i = 0; i < 40; i++) put(`t${i}.sid`, withTitle(sidBytes(RSID_12345), `tune ${i}`));
+    const dbPath = join(dir, 'collection.db');
+    const first = open(dbPath);
+    const added = await first.collection.addFolder(root);
+    await settled(first.collection);
+    // What removeSource leaves behind when storage quits before the deletion has run.
+    first.collection.close();
+    first.db.prepare('UPDATE sources SET status = ? WHERE id = ?').run('removing', added.id);
+    first.db.close();
+
+    const second = open(dbPath);
+    second.collection.resume();
+    await waitFor(() => expect(count(second.db, 'sources')).toBe(0));
+    expect(second.collection.sources()).toEqual([]);
+    expect(count(second.db, 'places')).toBe(0);
+    expect(count(second.db, 'tunes')).toBe(0);
   });
 });
 
@@ -419,6 +465,7 @@ describe('onTunesChanged', () => {
 
     seen.clear();
     await collection.removeSource(added.id);
+    await waitFor(() => expect(count(db, 'sources')).toBe(0));
     expect(seen).toEqual(
       new Set([md5(withTitle(sidBytes(RSID_12345), 'after!')), md5(sidBytes(DECLINE_FM))]),
     );

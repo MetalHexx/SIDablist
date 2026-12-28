@@ -56,6 +56,25 @@ describe('createStorageClient', () => {
     expect(result.snapshot.window).toBeNull();
   });
 
+  it('loads through the collection broadcasts that carry no id', async () => {
+    const { client, servers } = setup();
+    client.connect();
+    servers[0]!.onMessage((message) => {
+      if (message.kind === 'load') {
+        servers[0]!.send({ kind: 'sources', sources: [] });
+        servers[0]!.send({ kind: 'collection-changed', revision: 1 });
+        servers[0]!.send({
+          kind: 'loaded',
+          id: message.id,
+          snapshot: { settings: { theme: 'light' } },
+        });
+      }
+    });
+    const result = await client.load(2000);
+    expect(result.loaded).toBe(true);
+    expect(result.snapshot.settings.theme).toBe('light');
+  });
+
   it('falls back to the defaults when storage does not answer in time', async () => {
     const { client, logs } = setup();
     client.connect();

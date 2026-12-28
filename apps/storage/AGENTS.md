@@ -14,7 +14,8 @@ owns no opinion about what a valid settings record is.
   and hands back the shared `database` beside it.
 - `src/process.ts` — the Electron utility-process entry (`./process` export). Reads `LIVE_SID_DB`,
   `LIVE_SID_MODE` and `LIVE_SID_SEED`, builds the collection and resumes its sources, serves
-  `serveStorage` and `serveCollection` on each `connect` message with a port, and closes the
+  `serveStorage` and `serveCollection` on each `connect` message with a port (stopping the latter when
+  that port closes), and closes the
   collection then the store on `shutdown`.
 - `src/sources/` — `Source`, the interface a place for SID files implements and the only thing the
   collection knows of where files live; `createFolderSource`, the `node:fs` implementation;
@@ -65,7 +66,11 @@ owns no opinion about what a valid settings record is.
   that they were closed before they touch the database, and that check only holds if `close()` ran.
 - **Everything shares one thread with the links.** A synchronous run longer than about 10 ms delays
   every query behind it. Keep a transaction to tens of rows and `setImmediate` between batches; do
-  not widen a batch to go faster.
+  not widen a batch to go faster. On a database file a row costs about 0.2 ms (12.9 ms per 64 reads
+  and 41.6 ms per 200 deletes measured, 9 times the in-memory cost), so the reader, the removal and
+  the watcher's changes write `ROW_CHUNK` rows per transaction and yield through `createYielder`
+  (`collection/slices.ts`) once about 8 ms have run, rather than counting rows. Size a new loop
+  against a file, not `:memory:`.
 - **A root that is gone is not a root that is empty.** A walk that ends with the root unreachable
   sweeps nothing (`catchUp` returns `unavailable`), and the source goes `offline` with its places and
   tunes kept. Reading the half walk as "everything was deleted" would wipe the collection.
@@ -80,8 +85,13 @@ owns no opinion about what a valid settings record is.
   `libs/tunes`'s `md5Hex`; a different hash re-keys every tune and orphans what hangs off them.
 - **A place that could not be read has no hash.** It is `failed`, counts as read, is not a tune in
   `SourceInfo.tunes`, and goes back to `pending` at the next catch-up.
-- **Removing a source deletes places first and its row last,** in chunks. A crash in between leaves
-  the source and a partial set of places; the next start catches it up.
+- **Removing a source answers once it is hidden, and deletes in the background.** `removeSource`
+  marks the row `removing`, drops the runtime and replies; places go first and the row last, in time
+  slices, with `collection-changed` as they go (a core request times out after 5 s and an HVSC-sized
+  delete takes about 12 s). A start that finds a `removing` row finishes the delete in `resume()`
+  instead of reading the source again.
+- **A file past 4 MB is not read.** The reader marks its place `failed` (retried at each catch-up, which
+  costs no read) rather than loading it whole; it is not a tune.
 - **The hook runs inside the transaction.** A throw rolls the change back and fails the job that made
   it. Do not `BEGIN` or `COMMIT` in one. It receives hashes only, and not at all for a change no hash
   is part of (a place listed but not yet read).

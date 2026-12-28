@@ -9,6 +9,7 @@ import { isSidPath, type Source, type SourceChange, type SourceFile } from '../s
 import type { StoreLog } from '../store.js';
 import { catchUp } from './catch-up.js';
 import { readPending } from './reader.js';
+import { createYielder, ROW_CHUNK } from './slices.js';
 import { createTables, type SourceRow, type Tables, type TunesChangedHook } from './tables.js';
 
 export interface CollectionOptions {
@@ -30,7 +31,11 @@ export interface Collection {
   sources(): readonly SourceInfo[];
   /** Rejects with a reason when `path` is not an existing folder, or is already a source. */
   addFolder(path: string): Promise<SourceInfo>;
-  /** Resolves once the source's folders, places and any tune left with no place are gone. */
+  /**
+   * Resolves once the source is no longer one: gone from `sources()` and no longer read or watched.
+   * Its places, folders and any tune left with no place are deleted afterwards in the background, in
+   * short slices, with `collection-changed` as they go; a start that finds one half deleted finishes it.
+   */
   removeSource(id: SourceId): Promise<void>;
   /** Starts every persisted source: a catch-up for each, or offline when its root is missing. */
   resume(): void;
@@ -51,7 +56,7 @@ const DEFAULT_OFFLINE_POLL_MS = 5000;
 const DEFAULT_WATCH_RETRY_MS = 5000;
 const DEFAULT_CHANGED_INTERVAL_MS = 500;
 const DEFAULT_PROGRESS_INTERVAL_MS = 250;
-/** Watcher changes statted at once, and places written per transaction. */
+/** Watcher changes statted at once. */
 const CHANGE_BATCH = 200;
 
 interface Runtime {
@@ -67,8 +72,6 @@ interface Runtime {
   /** The pending offline check, or the pending watcher restart. */
   timer: NodeJS.Timeout | undefined;
 }
-
-const yieldToLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 function reasonOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -245,9 +248,32 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
     items: readonly T[],
     run: (chunk: readonly T[]) => void,
   ): Promise<void> {
-    for (let from = 0; from < items.length && !stopped(rt); from += CHANGE_BATCH) {
-      run(items.slice(from, from + CHANGE_BATCH));
-      await yieldToLoop();
+    const pause = createYielder();
+    for (let from = 0; from < items.length && !stopped(rt); from += ROW_CHUNK) {
+      run(items.slice(from, from + ROW_CHUNK));
+      await pause();
+    }
+  }
+
+  /**
+   * Deletes a hidden source's places in time-sliced chunks, then its folders and row. Waits for the
+   * source's last job first. Stops quietly when the collection closes: the row is still marked
+   * removing, so the next start finishes it.
+   */
+  async function finishRemoval(id: SourceId, jobsDone: Promise<void>): Promise<void> {
+    try {
+      await jobsDone;
+      const pause = createYielder();
+      while (!closed && tables.removeSourcePlaces(id, ROW_CHUNK) > 0) {
+        dataChanged();
+        await pause();
+      }
+      if (closed) return;
+      documents.forget(id);
+      tables.deleteSource(id);
+      dataChanged();
+    } catch (error) {
+      log.error(`removing source ${id}: ${reasonOf(error)}`);
     }
   }
 
@@ -410,27 +436,25 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
     },
 
     async removeSource(id) {
+      if (closed) throw new Error('storage is shutting down');
       const rt = runtimes.get(id);
       if (!rt) throw new Error(`no source ${id}`);
       rt.removed = true;
       runtimes.delete(id);
       stopWatching(rt);
       clearTimer(rt);
-      await rt.tail;
-      while (!closed && tables.removeSourcePlaces(id, CHANGE_BATCH) > 0) {
-        dataChanged();
-        await yieldToLoop();
-      }
-      if (closed) throw new Error('storage is shutting down');
-      documents.forget(id);
-      tables.deleteSource(id);
-      dataChanged();
+      tables.setSourceStatus(id, 'removing');
       progress.now();
+      void finishRemoval(id, rt.tail);
     },
 
     resume() {
       for (const row of tables.sources()) {
-        if (!runtimes.has(row.id)) void begin(register(row));
+        if (row.status === 'removing') {
+          void finishRemoval(row.id, Promise.resolve());
+        } else if (!runtimes.has(row.id)) {
+          void begin(register(row));
+        }
       }
     },
 

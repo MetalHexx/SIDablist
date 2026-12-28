@@ -10,14 +10,16 @@ import { serveStorage } from './handler.js';
 import { openProcessStore } from './seed.js';
 import type { StoreLog } from './store.js';
 
+/** A `MessagePortMain` also emits `close` when the other end goes away, which `Link` does not surface. */
+interface ClosingPort extends EmitterPortLike {
+  once(event: 'close', listener: () => void): unknown;
+}
+
 /** Electron's `process.parentPort`, structurally: the utility-process end of the channel to main. */
 interface ParentPort {
   on(
     event: 'message',
-    listener: (event: {
-      readonly data: unknown;
-      readonly ports: readonly EmitterPortLike[];
-    }) => void,
+    listener: (event: { readonly data: unknown; readonly ports: readonly ClosingPort[] }) => void,
   ): unknown;
 }
 
@@ -52,7 +54,9 @@ parentPort.on('message', ({ data, ports }) => {
   if (kind === 'connect' && ports[0]) {
     const link = linkFromEmitterPort<StorageInbound, StorageOutbound>(ports[0]);
     serveStorage(store, link);
-    serveCollection(collection, link);
+    const stopServing = serveCollection(collection, link);
+    // A page that reloads leaves its port behind; stop broadcasting to it.
+    ports[0].once('close', stopServing);
   } else if (kind === 'shutdown') {
     // Main sends this only after the saves it cares about were answered, so nothing is in flight.
     closeAll();

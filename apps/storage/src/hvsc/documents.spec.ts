@@ -176,7 +176,10 @@ describe('joining a tune to HVSC', () => {
     const hvsc = await collection.addFolder(root);
     await settled(collection);
     await collection.removeSource(hvsc.id);
-    expect(db.prepare('SELECT COUNT(*) AS n FROM tunes').get()).toEqual({ n: 0 });
+    await vi.waitFor(
+      () => expect(db.prepare('SELECT COUNT(*) AS n FROM tunes').get()).toEqual({ n: 0 }),
+      { timeout: 8000, interval: 15 },
+    );
 
     await collection.addFolder(join(base, 'loose'));
     await settled(collection);

@@ -147,6 +147,8 @@ const MIGRATIONS: readonly string[] = [
      artist TEXT NOT NULL,
      PRIMARY KEY (sid_hash, subtune, position)
    ) WITHOUT ROWID;`,
+  // Songlengths is read by hash only; the path index was a write per row for no reader.
+  'DROP INDEX hvsc_songlengths_by_path;',
 ];
 
 const RECORD_KEYS = ['settings', 'layout', 'window'] as const;

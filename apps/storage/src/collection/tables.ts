@@ -9,7 +9,8 @@ export interface SourceRow {
   readonly kind: 'folder';
   readonly path: string;
   readonly name: string;
-  readonly status: SourceStatus;
+  /** `removing` is stored only: the source is hidden and its rows are being deleted. */
+  readonly status: SourceStatus | 'removing';
   readonly lastCaughtUp: number | null;
 }
 
@@ -74,7 +75,7 @@ export interface Tables {
 
   insertSource(row: SourceRow): void;
   sources(): readonly SourceRow[];
-  setSourceStatus(id: SourceId, status: SourceStatus): void;
+  setSourceStatus(id: SourceId, status: SourceRow['status']): void;
   setCaughtUp(id: SourceId, ms: number): void;
   counts(id: SourceId): SourceCounts;
   /** Drops the `sources` row; the source's folders and places go first, in chunks. */
@@ -264,7 +265,7 @@ export function createTables(db: DatabaseSync): Tables {
         kind: 'folder' as const,
         path: String(row['path']),
         name: String(row['name']),
-        status: String(row['status']) as SourceStatus,
+        status: String(row['status']) as SourceRow['status'],
         lastCaughtUp: row['last_caught_up'] === null ? null : Number(row['last_caught_up']),
       }));
     },
