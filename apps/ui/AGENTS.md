@@ -13,7 +13,7 @@ holds no model of its own: core is the authority, and persistence is a process b
   delivers as `{ liveSidPort }` window messages.
 - `src/app/core-state.svelte.ts` is the runes adapter. `snapshot` is `$state.raw`; `activity` and
   `timing` are separate, so the high-rate streams never re-render the app.
-- `src/shell/`, `src/settings/` and `src/developer/` are presentational compositions: props and callbacks,
+- `src/shell/`, `src/browser/`, `src/settings/` and `src/developer/` are presentational compositions: props and callbacks,
   never core. Each has stories, run by `apps/storybook`.
 - `src/app/dev-hook.ts` puts `globalThis.__liveSidDev` (`snapshot()`, `timing()`) on the page, only when
   the shell reports `production === false`; `.claude/skills/dev-app/scripts/timing.mjs` reads it.

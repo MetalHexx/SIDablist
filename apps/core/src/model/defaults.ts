@@ -20,16 +20,16 @@ export const DEFAULT_LAYOUT: Layout = {
   view: 'session',
   browse: true,
   browser: { session: true, arrangement: false, dj: false },
-  strip: { shared: true, dj: false },
+  strip: { shared: false, dj: false },
   developer: false,
-  sizes: { browser: 248, browse: 268, strip: 180, developer: 264 },
+  sizes: { browser: 320, browse: 268, strip: 180, developer: 264 },
 };
 
 /** The prototype's drag limits, the one home for them. */
 export const PANEL_LIMITS: Readonly<
   Record<PanelId, { readonly min: number; readonly max: number }>
 > = {
-  browser: { min: 180, max: 480 },
+  browser: { min: 160, max: 720 },
   browse: { min: 180, max: 480 },
   strip: { min: 96, max: 400 },
   developer: { min: 220, max: 440 },

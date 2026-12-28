@@ -14,6 +14,10 @@
     onresize: (panel: PanelId, size: number, final: boolean) => void;
     top: Snippet;
     main: Snippet;
+    /** The Browser's content. */
+    browser?: Snippet;
+    /** Controls in the Browser's header, beside its fold button. */
+    browserActions?: Snippet;
     /** The Developer panel's content. */
     developer?: Snippet;
   }
@@ -28,6 +32,8 @@
     onresize,
     top,
     main,
+    browser,
+    browserActions,
     developer,
   }: Props = $props();
 </script>
@@ -38,6 +44,7 @@
   title: string,
   open: boolean,
   content?: Snippet,
+  actions?: Snippet,
 )}
   <Panel
     {edge}
@@ -48,6 +55,7 @@
     max={PANEL_LIMITS[panel].max}
     ontoggle={() => ontoggle(panel)}
     onresize={(size, final) => onresize(panel, size, final)}
+    {actions}
   >
     {@render content?.()}
   </Panel>
@@ -55,10 +63,10 @@
 
 <AppShell {top} {main}>
   {#snippet left()}
-    {@render dock('browser', 'left', 'Browser', browserOpen)}
+    {@render dock('strip', 'left', 'Track Strip', stripOpen)}
   {/snippet}
   {#snippet bottom()}
-    {@render dock('strip', 'bottom', 'Track Strip', stripOpen)}
+    {@render dock('browser', 'bottom', 'Browser', browserOpen, browser, browserActions)}
   {/snippet}
   {#snippet right()}
     {#if developerMode}

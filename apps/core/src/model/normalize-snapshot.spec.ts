@@ -33,12 +33,12 @@ describe('normalizeSnapshot', () => {
   it('keeps what is valid and defaults the rest of a partial record', () => {
     const { settings, layout } = normalizeSnapshot({
       settings: { developerMode: true, theme: 7 },
-      layout: { view: 'dj', browser: { dj: true }, strip: { shared: false } },
+      layout: { view: 'dj', browser: { dj: true }, strip: { shared: true } },
     });
     expect(settings).toEqual({ ...DEFAULT_SETTINGS, developerMode: true });
     expect(layout.view).toBe('dj');
     expect(layout.browser).toEqual({ session: true, arrangement: false, dj: true });
-    expect(layout.strip).toEqual({ shared: false, dj: false });
+    expect(layout.strip).toEqual({ shared: true, dj: false });
   });
 
   it('clamps sizes, snaps zoom and keeps any non-empty theme', () => {

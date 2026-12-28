@@ -21,8 +21,12 @@ describe('layout rules', () => {
   });
 
   it('shares one strip between Session and Arrangement, with its own in DJ', () => {
-    expect(stripShowing(DEFAULT_LAYOUT)).toBe(true);
-    const folded = togglePanel(DEFAULT_LAYOUT, 'strip');
+    expect(stripShowing(DEFAULT_LAYOUT)).toBe(false);
+    const shown = togglePanel(DEFAULT_LAYOUT, 'strip');
+    expect(stripShowing(shown)).toBe(true);
+    expect(stripShowing(setView(shown, 'arrangement'))).toBe(true);
+    expect(stripShowing(setView(shown, 'dj'))).toBe(false);
+    const folded = togglePanel(shown, 'strip');
     expect(stripShowing(folded)).toBe(false);
     expect(stripShowing(setView(folded, 'arrangement'))).toBe(false);
     expect(stripShowing(setView(folded, 'dj'))).toBe(false);

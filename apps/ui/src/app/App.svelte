@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { AppCore, ShellBridge } from '@live-sid/core';
   import { VIEWS, browserShowing, stripShowing } from '@live-sid/core';
+  import BrowserPanel from '../browser/BrowserPanel.svelte';
+  import ReadingStatus from '../browser/ReadingStatus.svelte';
   import ShellPanels from '../shell/ShellPanels.svelte';
   import ShellTopBar from '../shell/ShellTopBar.svelte';
   import ViewPlaceholder from '../shell/ViewPlaceholder.svelte';
@@ -25,6 +27,18 @@
   // Busy UI is runtime-only: it is off at every start, and off whenever Developer mode is.
   let busy = $state(false);
   busyUiWhile(() => busy && snapshot.settings.developerMode);
+
+  const reading = $derived(snapshot.sources.find((source) => source.status === 'reading'));
+
+  async function addFolder() {
+    if (bridge === undefined) return;
+    try {
+      const path = await bridge.pickFolder();
+      if (path !== null) await core.addFolder(path);
+    } catch (error) {
+      console.error('Could not add the folder', error);
+    }
+  }
 
   // Under a shell the window shows its own background until storage has answered.
   const ready = $derived(bridge === undefined || snapshot.loaded);
@@ -57,6 +71,21 @@
         {#each VIEWS as view (view)}
           <ViewPlaceholder {view} active={layout.view === view} />
         {/each}
+      {/snippet}
+      {#snippet browser()}
+        <BrowserPanel
+          hasSources={snapshot.sources.length > 0}
+          browseOpen={layout.browse}
+          browseSize={layout.sizes.browse}
+          ontogglebrowse={() => core.togglePanel('browse')}
+          onresizebrowse={(size, final) => core.resizePanel('browse', size, final)}
+          onaddfolder={addFolder}
+        />
+      {/snippet}
+      {#snippet browserActions()}
+        {#if reading}
+          <ReadingStatus name={reading.name} read={reading.read} total={reading.total} />
+        {/if}
       {/snippet}
       {#snippet developer()}
         <DeveloperPanel

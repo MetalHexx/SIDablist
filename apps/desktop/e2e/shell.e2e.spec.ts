@@ -1,7 +1,11 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { readThemeColors, themeById, windowColors } from '@live-sid/design-system/theming';
 import type { ElectronApplication, Locator, Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TOP_BAR_HEIGHT_PX } from '../src/theme.js';
+import { sid } from './fixtures/sid.js';
 import { launchApp, type LaunchedApp } from './launch.js';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -20,13 +24,10 @@ async function currentView(page: Page): Promise<string | undefined> {
   return undefined;
 }
 
-const panel = (page: Page, name: string): Locator => page.getByRole('region', { name });
+const panel = (page: Page, name: string): Locator =>
+  page.getByRole('region', { name, exact: true });
 const isOpen = (region: Locator): Promise<boolean> =>
   region.evaluate((element) => element.hasAttribute('data-open'));
-const gripValue = async (page: Page, name: string): Promise<number> =>
-  Number(
-    await page.getByRole('separator', { name: `Resize ${name}` }).getAttribute('aria-valuenow'),
-  );
 const sizeOf = async (region: Locator, axis: 'width' | 'height'): Promise<number> =>
   Math.round((await region.boundingBox())?.[axis] ?? 0);
 
@@ -84,7 +85,9 @@ const contentBounds = (app: ElectronApplication) =>
 
 /** Drags a resize grip by a distance along its axis, in steps so the page sees the motion. */
 async function dragGrip(page: Page, name: string, dx: number, dy: number): Promise<void> {
-  const box = await page.getByRole('separator', { name: `Resize ${name}` }).boundingBox();
+  const box = await page
+    .getByRole('separator', { name: `Resize ${name}`, exact: true })
+    .boundingBox();
   if (box === null) throw new Error(`no grip for ${name}`);
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
@@ -94,14 +97,30 @@ async function dragGrip(page: Page, name: string, dx: number, dy: number): Promi
   await page.mouse.up();
 }
 
+/**
+ * Adds a folder holding one tune through the Browser's empty state. The native picker is a modal a
+ * test cannot drive, so main's `dialog.showOpenDialog` is stubbed to answer with the folder.
+ */
+async function addFolder(launched: LaunchedApp, folder: string): Promise<void> {
+  await launched.app.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+  }, folder);
+  await launched.page.getByRole('button', { name: 'Add a folder', exact: true }).click();
+  await panel(launched.page, 'Browse').waitFor();
+}
+
 describe('shell', () => {
   let launched: LaunchedApp;
+  let music: string;
   beforeEach(async () => {
+    music = mkdtempSync(join(tmpdir(), 'live-sid-e2e-music-'));
+    writeFileSync(join(music, 'one.sid'), sid('One'));
     launched = await launchApp();
     await ready(launched.page);
   });
   afterEach(async () => {
     await launched.close();
+    rmSync(music, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   });
 
   it('opens on Session and steps through the views with Tab and Shift+Tab', async () => {
@@ -140,35 +159,59 @@ describe('shell', () => {
     const browser = panel(page, 'Browser');
     const strip = panel(page, 'Track Strip');
     expect(await isOpen(browser)).toBe(true);
-    expect(await isOpen(strip)).toBe(true);
+    expect(await isOpen(strip)).toBe(false);
 
     await page.keyboard.press(`${MOD}+Alt+KeyB`);
     await expect.poll(() => isOpen(browser)).toBe(false);
     await page.keyboard.press(`${MOD}+Alt+KeyB`);
     await expect.poll(() => isOpen(browser)).toBe(true);
 
-    await page.keyboard.press(`${MOD}+Alt+KeyL`);
-    await expect.poll(() => isOpen(strip)).toBe(false);
     await page.getByRole('button', { name: 'Open Track Strip' }).click();
     await expect.poll(() => isOpen(strip)).toBe(true);
+    await page.keyboard.press(`${MOD}+Alt+KeyL`);
+    await expect.poll(() => isOpen(strip)).toBe(false);
+  });
+
+  it('shows the empty state with no folders, then adds one through the picker and folds, resizes and reopens Browse', async () => {
+    const { page } = launched;
+    await page.getByText('No folders yet').waitFor();
+    expect(await panel(page, 'Browse').count()).toBe(0);
+
+    await addFolder(launched, music);
+    const browse = panel(page, 'Browse');
+    expect(await isOpen(browse)).toBe(true);
+    expect(await page.getByText('No folders yet').count()).toBe(0);
+
+    const start = await sizeOf(browse, 'width');
+    await dragGrip(page, 'Browse', 40, 0);
+    await expect.poll(() => sizeOf(browse, 'width')).toBe(start + 40);
+
+    await page.getByRole('button', { name: 'Fold Browse', exact: true }).click();
+    await expect.poll(() => isOpen(browse)).toBe(false);
+    await page.getByRole('button', { name: 'Open Browse', exact: true }).click();
+    await expect.poll(() => isOpen(browse)).toBe(true);
+    expect(await sizeOf(browse, 'width')).toBe(start + 40);
   });
 
   it('resizes a panel by dragging its grip, within the limits', async () => {
     const { page } = launched;
-    const start = await gripValue(page, 'Browser');
-    await dragGrip(page, 'Browser', 60, 0);
-    await expect.poll(() => gripValue(page, 'Browser')).toBe(start + 60);
-    await dragGrip(page, 'Browser', 2000, 0);
-    await expect.poll(() => gripValue(page, 'Browser')).toBe(480);
-    await dragGrip(page, 'Browser', -2000, 0);
-    await expect.poll(() => gripValue(page, 'Browser')).toBe(180);
+    const browser = panel(page, 'Browser');
+    const start = await sizeOf(browser, 'height');
+    expect(start).toBe(320);
+    await dragGrip(page, 'Browser', 0, -60);
+    await expect.poll(() => sizeOf(browser, 'height')).toBe(start + 60);
+    await dragGrip(page, 'Browser', 0, -2000);
+    await expect.poll(() => sizeOf(browser, 'height')).toBe(720);
+    await dragGrip(page, 'Browser', 0, 2000);
+    await expect.poll(() => sizeOf(browser, 'height')).toBe(160);
   });
 
   it('brings back the view, every panel and every size after a restart', async () => {
     const { page } = launched;
+    await addFolder(launched, music);
     await page.getByRole('radio', { name: 'Arrangement' }).click();
-    await page.keyboard.press(`${MOD}+Alt+KeyL`);
-    await expect.poll(() => isOpen(panel(page, 'Track Strip'))).toBe(false);
+    await page.getByRole('button', { name: 'Open Track Strip' }).click();
+    await expect.poll(() => isOpen(panel(page, 'Track Strip'))).toBe(true);
 
     await page.keyboard.press(`${MOD}+Comma`);
     await page.getByRole('button', { name: 'Developer' }).click();
@@ -177,9 +220,14 @@ describe('shell', () => {
     await expect.poll(() => isOpen(panel(page, 'Developer'))).toBe(true);
 
     await page.getByRole('radio', { name: 'Session' }).click();
-    await dragGrip(page, 'Browser', 40, 0);
+    await dragGrip(page, 'Browser', 0, -40);
     await dragGrip(page, 'Developer', -30, 0);
-    await expect.poll(() => gripValue(page, 'Browser')).toBe(248 + 40);
+    await dragGrip(page, 'Browse', 40, 0);
+    const browserHeight = 320 + 40;
+    await expect.poll(() => sizeOf(panel(page, 'Browser'), 'height')).toBe(browserHeight);
+    await expect.poll(() => sizeOf(panel(page, 'Browse'), 'width')).toBe(268 + 40);
+    await page.getByRole('button', { name: 'Fold Browse', exact: true }).click();
+    await expect.poll(() => isOpen(panel(page, 'Browse'))).toBe(false);
     const developer = await sizeOf(panel(page, 'Developer'), 'width');
     expect(developer).toBeGreaterThan(264);
 
@@ -192,12 +240,17 @@ describe('shell', () => {
     const after = launched.page;
     await ready(after);
     expect(await currentView(after)).toBe('Arrangement');
-    expect(await isOpen(panel(after, 'Track Strip'))).toBe(false);
+    expect(await isOpen(panel(after, 'Track Strip'))).toBe(true);
     expect(await isOpen(panel(after, 'Browser'))).toBe(false);
     expect(await isOpen(panel(after, 'Developer'))).toBe(true);
     expect(await sizeOf(panel(after, 'Developer'), 'width')).toBe(developer);
     await after.getByRole('radio', { name: 'Session' }).click();
-    expect(await gripValue(after, 'Browser')).toBe(248 + 40);
+    expect(await sizeOf(panel(after, 'Browser'), 'height')).toBe(browserHeight);
+    const browse = panel(after, 'Browse');
+    await browse.waitFor();
+    expect(await isOpen(browse)).toBe(false);
+    await after.getByRole('button', { name: 'Open Browse', exact: true }).click();
+    await expect.poll(() => sizeOf(browse, 'width')).toBe(268 + 40);
   });
 
   it('opens settings with the shortcut and closes them with Escape', async () => {
