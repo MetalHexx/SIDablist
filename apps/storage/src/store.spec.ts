@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Device, Layout, Settings, WindowState } from '@live-sid/core';
-import { openStore } from './store.js';
+import { createStore, openDatabase, openStore } from './store.js';
 
 let dir: string;
 beforeEach(() => {
@@ -30,11 +30,11 @@ function logs() {
 }
 
 describe('openStore', () => {
-  it('creates schema v1 and loads nothing from an empty file', () => {
+  it('creates the full schema and loads nothing from an empty file', () => {
     const path = join(dir, 'a.db');
     openStore(path).close();
     const db = new DatabaseSync(path);
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 1 });
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 2 });
     db.close();
     const store = openStore(path);
     expect(store.load()).toEqual({ settings: null, devices: [], layout: null, window: null });
@@ -77,6 +77,29 @@ describe('openStore', () => {
     const store = openStore(path);
     expect(store.load().settings).toEqual({ theme: 'dark' });
     store.close();
+    const migrated = new DatabaseSync(path);
+    const tables = migrated
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+      .all()
+      .map((row) => row['name']);
+    expect(tables).toEqual(
+      expect.arrayContaining(['sources', 'folders', 'places', 'tunes', 'subtunes']),
+    );
+    expect(migrated.prepare('PRAGMA user_version').get()).toEqual({ user_version: 2 });
+    migrated.close();
+  });
+
+  it('serves the settings store and other users from one shared connection', () => {
+    const db = openDatabase(join(dir, 'a.db'));
+    const store = createStore(db);
+    db.prepare(
+      "INSERT INTO sources (id, kind, path, name, status) VALUES ('s', 'folder', '/x', 'x', 'watching')",
+    ).run();
+    store.save({ settings, devices: [device('a')] });
+    expect(db.prepare('SELECT COUNT(*) AS n FROM sources').get()).toEqual({ n: 1 });
+    expect(store.load()).toMatchObject({ settings, devices: [device('a')] });
+    store.close();
+    expect(db.isOpen).toBe(false);
   });
 
   it('loads an unparseable row as null with a warning', () => {

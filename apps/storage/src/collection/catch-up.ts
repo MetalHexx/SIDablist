@@ -1,0 +1,93 @@
+import type { Source } from '../sources/source.js';
+import type { Tables } from './tables.js';
+
+/** Folders written per transaction while the walk reports them. */
+const FOLDER_BATCH = 200;
+/** Rows looked at per transaction while sweeping for what the walk did not see. */
+const SWEEP_BATCH = 500;
+
+const yieldToLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+export interface CatchUpJob {
+  readonly source: Source;
+  readonly tables: Tables;
+  readonly stopped: () => boolean;
+  /** Called after each committed change to the tree. */
+  readonly onBatch: () => void;
+}
+
+/**
+ * - `done`: the folders and places now match what the source listed.
+ * - `stopped`: the job was told to stop; the tables are whatever the walk had written so far.
+ * - `unavailable`: the root went away during the walk. Nothing was swept: a half walk must not read
+ *   as everything deleted.
+ */
+export type CatchUpOutcome = 'done' | 'stopped' | 'unavailable';
+
+/**
+ * Lists the source and brings its folders and places in line with it: new files become places with
+ * no hash, files whose size or time moved go back to pending, and what the walk did not see is
+ * dropped along with any tune left with no place. Failed reads go back to pending too. Safe on a
+ * source never listed before, which is how adding a folder lists it.
+ */
+export async function catchUp(job: CatchUpJob): Promise<CatchUpOutcome> {
+  const { source, tables, stopped, onBatch } = job;
+  tables.retryFailed(source.id);
+  tables.ensureFolders(source.id, []);
+
+  const seenFolders = new Set<string>();
+  const seenFiles = new Set<string>();
+  let folderBuffer: string[] = [];
+  const flushFolders = (): void => {
+    if (folderBuffer.length === 0) return;
+    tables.ensureFolders(source.id, folderBuffer);
+    folderBuffer = [];
+    onBatch();
+  };
+
+  await source.list({
+    folder(path) {
+      if (stopped()) return;
+      seenFolders.add(path);
+      folderBuffer.push(path);
+      if (folderBuffer.length >= FOLDER_BATCH) flushFolders();
+    },
+    files(batch) {
+      if (stopped()) return;
+      flushFolders();
+      for (const file of batch) seenFiles.add(file.path);
+      const { added, changed } = tables.upsertFiles(source.id, batch);
+      if (added > 0 || changed > 0) onBatch();
+    },
+  });
+  if (stopped()) return 'stopped';
+  if (!(await source.available())) return 'unavailable';
+  flushFolders();
+
+  for (let after = 0; ;) {
+    const places = tables.placesAfter(source.id, after, SWEEP_BATCH);
+    if (places.length === 0) break;
+    after = places[places.length - 1]!.id;
+    const gone = places.filter((place) => !seenFiles.has(place.path)).map((place) => place.id);
+    if (gone.length > 0) {
+      tables.removePlaces(gone);
+      onBatch();
+    }
+    await yieldToLoop();
+    if (stopped()) return 'stopped';
+  }
+
+  for (let after = 0; ;) {
+    const folders = tables.foldersAfter(source.id, after, SWEEP_BATCH);
+    if (folders.length === 0) break;
+    after = folders[folders.length - 1]!.id;
+    const gone = folders.filter((folder) => !seenFolders.has(folder.path)).map((f) => f.id);
+    if (gone.length > 0) {
+      tables.deleteFolders(gone);
+      onBatch();
+    }
+    await yieldToLoop();
+    if (stopped()) return 'stopped';
+  }
+  return 'done';
+}

@@ -4,6 +4,8 @@ import {
   type StorageInbound,
   type StorageOutbound,
 } from '@live-sid/core';
+import { createCollection } from './collection/collection.js';
+import { serveCollection } from './collection/serve-collection.js';
 import { serveStorage } from './handler.js';
 import { openProcessStore } from './seed.js';
 import type { StoreLog } from './store.js';
@@ -37,15 +39,23 @@ const store = openProcessStore({
   seedPath: process.env['LIVE_SID_SEED'],
   log,
 });
-process.on('exit', () => store.close());
+const collection = createCollection(store.database, { log });
+collection.resume();
+const closeAll = (): void => {
+  collection.close();
+  store.close();
+};
+process.on('exit', closeAll);
 
 parentPort.on('message', ({ data, ports }) => {
   const kind = (data as { kind?: unknown } | null)?.kind;
   if (kind === 'connect' && ports[0]) {
-    serveStorage(store, linkFromEmitterPort<StorageInbound, StorageOutbound>(ports[0]));
+    const link = linkFromEmitterPort<StorageInbound, StorageOutbound>(ports[0]);
+    serveStorage(store, link);
+    serveCollection(collection, link);
   } else if (kind === 'shutdown') {
     // Main sends this only after the saves it cares about were answered, so nothing is in flight.
-    store.close();
+    closeAll();
     process.exit(0);
   }
 });

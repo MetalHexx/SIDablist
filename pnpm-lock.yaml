@@ -178,6 +178,9 @@ importers:
       '@live-sid/core':
         specifier: workspace:*
         version: link:../core
+      '@sidablist/core':
+        specifier: workspace:*
+        version: link:../../libs/core
     devDependencies:
       '@types/node':
         specifier: ^24.0.0

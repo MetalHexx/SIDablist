@@ -31,6 +31,63 @@ export interface OpenStoreOptions {
 const MIGRATIONS: readonly string[] = [
   `CREATE TABLE records (key TEXT PRIMARY KEY, json TEXT NOT NULL);
    CREATE TABLE devices (id TEXT PRIMARY KEY, position INTEGER NOT NULL, json TEXT NOT NULL);`,
+  // The collection. No foreign keys: the collection code deletes in the order it needs and owns the
+  // joins. `places.sid_hash` is NULL until the file is read; `places.read_state` is
+  // 'pending' | 'read' | 'failed'. `tunes` is keyed by the file's MD5, so a duplicate is one row.
+  `CREATE TABLE sources (
+     id TEXT PRIMARY KEY,
+     kind TEXT NOT NULL,
+     path TEXT NOT NULL,
+     name TEXT NOT NULL,
+     status TEXT NOT NULL,
+     last_caught_up INTEGER
+   );
+   CREATE TABLE folders (
+     id INTEGER PRIMARY KEY,
+     source TEXT NOT NULL,
+     parent INTEGER,
+     name TEXT NOT NULL,
+     path TEXT NOT NULL
+   );
+   CREATE UNIQUE INDEX folders_by_path ON folders (source, path);
+   CREATE TABLE places (
+     id INTEGER PRIMARY KEY,
+     source TEXT NOT NULL,
+     folder INTEGER NOT NULL,
+     file_name TEXT NOT NULL,
+     path TEXT NOT NULL,
+     size INTEGER NOT NULL,
+     modified_ms INTEGER NOT NULL,
+     sid_hash TEXT,
+     read_state TEXT NOT NULL DEFAULT 'pending'
+   );
+   CREATE UNIQUE INDEX places_by_path ON places (source, path);
+   CREATE INDEX places_by_hash ON places (sid_hash);
+   CREATE INDEX places_by_state ON places (source, read_state);
+   CREATE TABLE tunes (
+     sid_hash TEXT PRIMARY KEY,
+     readable INTEGER NOT NULL,
+     format TEXT,
+     version INTEGER,
+     title TEXT NOT NULL,
+     composer TEXT NOT NULL,
+     released TEXT NOT NULL,
+     songs INTEGER,
+     start_song INTEGER,
+     clock TEXT,
+     chip_model TEXT,
+     sid_count INTEGER,
+     fm INTEGER NOT NULL DEFAULT 0
+   );
+   CREATE TABLE subtunes (
+     sid_hash TEXT NOT NULL,
+     subtune INTEGER NOT NULL,
+     length_ms INTEGER,
+     stil_title TEXT,
+     stil_artist TEXT,
+     stil_composer TEXT,
+     PRIMARY KEY (sid_hash, subtune)
+   ) WITHOUT ROWID;`,
 ];
 
 const RECORD_KEYS = ['settings', 'layout', 'window'] as const;
@@ -72,7 +129,11 @@ function setAside(path: string): string {
   return aside;
 }
 
-function openDatabase(path: string, log: StoreLog | undefined): DatabaseSync {
+/**
+ * Opens the database at `path` (`':memory:'` allowed): WAL on, every migration applied, and a file
+ * that is not a database set aside. The settings store and the collection share the one connection.
+ */
+export function openDatabase(path: string, log?: StoreLog): DatabaseSync {
   try {
     return openAndMigrate(path);
   } catch (error) {
@@ -86,8 +147,12 @@ function openDatabase(path: string, log: StoreLog | undefined): DatabaseSync {
 
 /** Opens (creating and migrating if need be) the database at `path`; `':memory:'` is allowed. */
 export function openStore(path: string, options: OpenStoreOptions = {}): Store {
+  return createStore(openDatabase(path, options.log), options);
+}
+
+/** The settings store on an open database. It owns the connection: `close()` closes `db`. */
+export function createStore(db: DatabaseSync, options: OpenStoreOptions = {}): Store {
   const { log } = options;
-  const db = openDatabase(path, log);
   let closed = false;
 
   const parse = (json: string, what: string): unknown => {

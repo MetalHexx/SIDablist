@@ -1,24 +1,45 @@
 # storage (Live SID)
 
-The Node process that keeps settings, devices, layout and window state in a `node:sqlite` database
-and answers the app core's `load` and `save` messages over any `Link` it is handed. It owns the
-file and its schema; it owns no opinion about what a valid record is.
+The Node process that keeps settings, devices, layout and window state, and the music collection
+(sources, and the places, tunes and subtunes read from them), in one `node:sqlite` database, and
+answers the app core's messages over any `Link` it is handed. It owns the file and its schema; it
+owns no opinion about what a valid settings record is.
 
 ## How it works
 
-- `src/store.ts` — `openStore`: the database, the ordered migrations and the corrupt-file recovery.
-- `src/handler.ts` — `serveStorage(store, link)`: the message protocol, one call per link.
-- `src/seed.ts` — opens the store for the process and applies the development seed.
+- `src/store.ts` — `openDatabase` (the connection, the ordered migrations, the corrupt-file
+  recovery), `createStore` (the settings store on a connection) and `openStore` (both).
+- `src/handler.ts` — `serveStorage(store, link)`: `load` and `save`, one call per link.
+- `src/seed.ts` — `openProcessStore` opens the store for the process, applies the development seed
+  and hands back the shared `database` beside it.
 - `src/process.ts` — the Electron utility-process entry (`./process` export). Reads `LIVE_SID_DB`,
-  `LIVE_SID_MODE` and `LIVE_SID_SEED`, serves a link on each `connect` message with a port, and
-  closes the store on `shutdown`.
+  `LIVE_SID_MODE` and `LIVE_SID_SEED`, builds the collection and resumes its sources, serves
+  `serveStorage` and `serveCollection` on each `connect` message with a port, and closes the
+  collection then the store on `shutdown`.
+- `src/sources/` — `Source`, the interface a place for SID files implements and the only thing the
+  collection knows of where files live; `createFolderSource`, the `node:fs` implementation;
+  `resolveWithinRoot`, the path confinement.
+- `src/collection/` — `createCollection` (sources, one job chain per source, status, change events),
+  `catch-up.ts` (walk a source and reconcile it with the tables), `reader.ts` (the batched read job),
+  `tables.ts` (every statement on the collection's tables) and `serveCollection` (`add-folder`,
+  `remove-source`, and the `sources` and `collection-changed` broadcasts).
+- `src/__fixtures__/sids.ts` — the four HVSC files storage's specs use, and `withTitle`.
 
 ## Conventions
 
 - Specs use real files in a temp directory, or `:memory:`. Do not mock `node:sqlite`.
 - Records are stored as the JSON core sent. Storage never validates, defaults or migrates record
   contents: `loaded` carries the raw parse and core's `normalizeSnapshot` decides what it means.
-- Schema changes are a new entry at the end of `MIGRATIONS`, never an edit to an existing one.
+- Schema changes are a new entry at the end of `MIGRATIONS`, never an edit to an existing one. The
+  collection's tables declare no foreign keys; the code deletes in the order it needs.
+- Every change to `places`, `tunes` or `subtunes` goes through a `Tables` method, each of which is
+  one transaction that calls the `onTunesChanged` hooks. Do not write those tables from anywhere
+  else: whatever hooks in (the browse counts, the STIL join) would drift.
+- A source's own data shapes stop at its edge. Paths that cross `Source` are relative to its root and
+  `/`-separated; nothing outside `folder-source.ts` and `within-root.ts` touches a root's real path.
+- Specs for the collection write real SID bytes into temp folders. Commit no HVSC tune beyond those
+  in `__fixtures__/sids.ts`; derive more files with `withTitle`. Shorten the debounce and polling
+  through `createCollection`'s options rather than faking timers.
 - Relative imports carry `.js` extensions; specs sit beside the module as `*.spec.ts`.
 
 ## Hazards
@@ -33,6 +54,30 @@ file and its schema; it owns no opinion about what a valid record is.
   was there. Only SQLite's corrupt and not-a-database errors trigger it, so a permission error
   still fails loudly rather than moving a good file.
 - **`node:sqlite` may print an ExperimentalWarning** on some Node builds. It is harmless.
+- **The settings store closes the shared connection.** Close the collection first; its jobs check
+  that they were closed before they touch the database, and that check only holds if `close()` ran.
+- **Everything shares one thread with the links.** A synchronous run longer than about 10 ms delays
+  every query behind it. Keep a transaction to tens of rows and `setImmediate` between batches; do
+  not widen a batch to go faster.
+- **A root that is gone is not a root that is empty.** A walk that ends with the root unreachable
+  sweeps nothing (`catchUp` returns `unavailable`), and the source goes `offline` with its places and
+  tunes kept. Reading the half walk as "everything was deleted" would wipe the collection.
+- **Windows does not tell a watcher its root moved.** A renamed root keeps its watcher on the moved
+  folder, which goes on reporting events whose files then stat as missing. The folder source
+  compares the root's identity on an interval and before it reports any batch; keep both.
+- **A watcher event for a deleted root arrives as an absolute path, repeatedly.** The source treats
+  that as a cue to check the root, not as a file path.
+- **The walk never follows a symlink, and `read` refuses one that leaves the root.** Confinement is
+  `realpath` on both the root and the target, not a string prefix test.
+- **A tune is its file's MD5.** The reader hashes the bytes it parses and must agree with
+  `libs/tunes`'s `md5Hex`; a different hash re-keys every tune and orphans what hangs off them.
+- **A place that could not be read has no hash.** It is `failed`, counts as read, is not a tune in
+  `SourceInfo.tunes`, and goes back to `pending` at the next catch-up.
+- **Removing a source deletes places first and its row last,** in chunks. A crash in between leaves
+  the source and a partial set of places; the next start catches it up.
+- **The hook runs inside the transaction.** A throw rolls the change back and fails the job that made
+  it. Do not `BEGIN` or `COMMIT` in one. It receives hashes only, and not at all for a change no hash
+  is part of (a place listed but not yet read).
 
 ## When a change here ripples
 
@@ -40,10 +85,23 @@ file and its schema; it owns no opinion about what a valid record is.
   raw snapshot through `normalizeSnapshot` and writes `StoredPatch`; a shape storage no longer
   round-trips loads as defaults in core with no compile error. Add a migration, keep old rows
   readable, and run core's tests and storage's. Detail: [`apps/core/AGENTS.md`](../core/AGENTS.md).
+- **Changed what a collection message carries, or the meaning of a `SourceInfo` count?** The app
+  core and the UI read `SourceInfo` as the Sources node's figures: `tunes` is places read, and
+  core's messages are the contract. A kind this process does not handle compiles and then times out
+  after 5 s in core. Detail: [`apps/core/AGENTS.md`](../core/AGENTS.md).
+- **Changed the columns of `places`, `tunes`, `subtunes` or `folders`, or when `onTunesChanged`
+  fires?** Whatever joins on those tables or hooks in (the tree, rows and subtunes queries, the STIL
+  join) reads the old shape with no compile error and answers stale or wrong counts. Add a
+  migration, and update every reader and hook in the same change.
+- **Changed `Source`?** `folder-source.ts` is its only implementation today and a later source will
+  follow it; `collection.ts` calls every member. Change them together and run the collection specs.
 - **Changed the process's environment inputs or its `connect`/`shutdown` messages?** `apps/desktop`
   forks this process and speaks those messages, and holds the shutdown order described above; a
   mismatch leaves the app with no storage. Update `apps/desktop/src/processes.ts` and `main.ts` in
   the same change. Detail: [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md).
+- **Added or changed an import of a library (`@sidablist/core`)?** `apps/desktop`'s bundle step
+  bundles this process with it; a library the bundle cannot resolve fails `pnpm bundle`, not the
+  build. Run `pnpm build` first and then `pnpm --filter @live-sid/desktop bundle`.
 
 ## Commands
 
