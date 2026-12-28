@@ -607,7 +607,7 @@ class SidPlayerCoordinator implements SidPlayer {
     this.error = null;
     // The chip model is the tune header's, which is why core reads it and hands it over rather than
     // have the sink go looking.
-    this.sink.begin({ chipModel: file.model });
+    this.sink.begin({ chipModel: file.chips[0].model });
 
     const intervalUs = this.effectiveIntervalUs();
     this.clockStarts++;
@@ -1086,7 +1086,7 @@ class SidPlayerCoordinator implements SidPlayer {
     if (this.transport !== 'playing') {
       // The pause gated every voice off on the real chip, so the first frame restores it all.
       frame.markAllDirty();
-      this.sink.begin({ chipModel: file.model });
+      this.sink.begin({ chipModel: file.chips[0].model });
       const intervalUs = this.effectiveIntervalUs();
       this.runningIntervalUs = intervalUs;
       void this.startVarispeedClock(run, intervalUs);

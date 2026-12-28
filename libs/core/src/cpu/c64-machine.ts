@@ -322,8 +322,20 @@ export function createC64Machine(file: SidFile, sink: SidWriteSink): C64Machine 
   return new C64MachineImpl(file, sink);
 }
 
+/** A SID decodes five address lines, so `$D400`–`$D7FF` is a run of 32-byte register blocks. */
+const SID_BLOCK_SHIFT = 5;
+const SID_BLOCK_COUNT = (SID_RANGE_END - SID_RANGE_START + 1) >> SID_BLOCK_SHIFT;
+
 class C64MachineImpl implements C64Machine {
   private readonly file: SidFile;
+  /**
+   * One flag per 32-byte block of `$D400`–`$D7FF`, set for the blocks of the file's chips past the
+   * first. Those chips are reported to the caller, not emulated, so their writes land in
+   * `this.memory` but never reach the sink alongside the first chip's registers. Built once, so a
+   * write is one indexed load. A chip at `$DE00`/`$DF00` has no block here: those writes never get
+   * as far as the SID range.
+   */
+  private readonly extraSidBlocks = new Uint8Array(SID_BLOCK_COUNT);
   private readonly sink: SidWriteSink;
   /**
    * The 64 KB address space, then the 4 KB of RAM under I/O. `memory[$D000-$DFFF]` is the I/O view —
@@ -387,6 +399,12 @@ class C64MachineImpl implements C64Machine {
   constructor(file: SidFile, sink: SidWriteSink) {
     this.file = file;
     this.sink = sink;
+    for (let i = 1; i < file.chips.length; i++) {
+      const offset = file.chips[i].address - SID_RANGE_START;
+      if (offset >= 0 && offset <= SID_RANGE_END - SID_RANGE_START) {
+        this.extraSidBlocks[offset >> SID_BLOCK_SHIFT] = 1;
+      }
+    }
     this.memory = new Uint8Array(MACHINE_MEMORY_SIZE);
     this.entersAsInterrupt = file.format === 'PSID' && file.playAddress === 0;
     this.rebanksEveryCall = file.format === 'PSID' && file.playAddress !== 0;
@@ -713,7 +731,7 @@ class C64MachineImpl implements C64Machine {
     }
 
     if (address >= SID_RANGE_START && address <= SID_RANGE_END) {
-      if (!this.isSecondOrThirdSidAddress(address)) {
+      if (this.extraSidBlocks[(address - SID_RANGE_START) >> SID_BLOCK_SHIFT] === 0) {
         const register = address & SID_REGISTER_MASK;
         if (register <= SID_LAST_AUDIBLE_REGISTER) {
           this.sink.onSidWrite(register, byte);
@@ -723,20 +741,6 @@ class C64MachineImpl implements C64Machine {
     }
 
     this.chips.write(address, byte, this.cyclesThisCall);
-  }
-
-  /**
-   * Whether `address` falls in the 32-byte mirrored block of a v3/v4 header's second or third SID
-   * address. Those chips are reported to the caller, not emulated, so their writes still land in
-   * `this.memory` (above) but must never reach the sink alongside the first chip's registers.
-   */
-  private isSecondOrThirdSidAddress(address: number): boolean {
-    const block = address & ~SID_REGISTER_MASK;
-    const { secondSidAddress, thirdSidAddress } = this.file;
-    return (
-      (secondSidAddress !== null && block === (secondSidAddress & ~SID_REGISTER_MASK)) ||
-      (thirdSidAddress !== null && block === (thirdSidAddress & ~SID_REGISTER_MASK))
-    );
   }
 
   /** Players poll the raster in a spin loop, so a frozen value hangs them. */

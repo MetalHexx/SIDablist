@@ -40,9 +40,11 @@ function tune(play: readonly number[], init: readonly number[] = [RTS], songs = 
     author: '',
     released: '',
     clock: 'pal',
-    model: 'unknown',
-    secondSidAddress: null,
-    thirdSidAddress: null,
+    chips: [{ address: 0xd400, model: 'unknown' }],
+    fm: false,
+    panning: { layout: 'standard', mode: 'direct' },
+    songLengthsMs: null,
+    musPlayer: false,
     data,
   };
 }

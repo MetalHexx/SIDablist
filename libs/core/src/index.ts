@@ -1,5 +1,14 @@
 export { parseSidFile } from './sid/sid-file.parser.js';
-export { type SidClock, type SidFile, type SidModel, SidParseError } from './sid/sid-file.model.js';
+export {
+  type SidChip,
+  type SidClock,
+  type SidFile,
+  type SidModel,
+  type SidPanningLayout,
+  type SidPanningMode,
+  SidParseError,
+} from './sid/sid-file.model.js';
+export { decodeWindows1252 } from './sid/windows-1252.js';
 export {
   createC64Machine,
   UnplayableTuneError,

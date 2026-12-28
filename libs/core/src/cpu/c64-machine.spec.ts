@@ -41,8 +41,8 @@ interface TuneOptions {
   relocStartPage?: number;
   relocPages?: number;
   padTo?: number;
-  secondSidAddress?: number | null;
-  thirdSidAddress?: number | null;
+  /** Addresses of the SID chips past the first, which is always at $D400. */
+  extraSidAddresses?: readonly number[];
   blocks: readonly CodeBlock[];
 }
 
@@ -74,9 +74,17 @@ function tune(options: TuneOptions): SidFile {
     author: '',
     released: '',
     clock: options.clock ?? 'pal',
-    model: 'unknown',
-    secondSidAddress: options.secondSidAddress ?? null,
-    thirdSidAddress: options.thirdSidAddress ?? null,
+    chips: [
+      { address: 0xd400, model: 'unknown' },
+      ...(options.extraSidAddresses ?? []).map((address) => ({
+        address,
+        model: 'unknown' as const,
+      })),
+    ],
+    fm: false,
+    panning: { layout: 'standard', mode: 'direct' },
+    songLengthsMs: null,
+    musPlayer: false,
     data,
   };
 }
@@ -136,13 +144,13 @@ describe('C64Machine', () => {
     expect(sink.writes).toEqual([{ register: 0, value: 0x2a }]);
   });
 
-  it('excludes writes to a v3 header second SID address from the sink', () => {
+  it('excludes writes to a second SID chip from the sink', () => {
     // init:  LDA #$2A / STA $D400 / LDA #$55 / STA $D420 / RTS
     // play:  LDA #$3C / STA $D401 / LDA #$66 / STA $D421 / RTS
     const file = tune({
       loadAddress: 0x2000,
       playAddress: 0x200b,
-      secondSidAddress: 0xd420,
+      extraSidAddresses: [0xd420],
       blocks: [
         { at: 0x2000, bytes: [0xa9, 0x2a, 0x8d, 0x00, 0xd4, 0xa9, 0x55, 0x8d, 0x20, 0xd4, 0x60] },
         { at: 0x200b, bytes: [0xa9, 0x3c, 0x8d, 0x01, 0xd4, 0xa9, 0x66, 0x8d, 0x21, 0xd4, 0x60] },
@@ -157,6 +165,37 @@ describe('C64Machine', () => {
     expect(sink.writes).toEqual([
       { register: 0, value: 0x2a },
       { register: 1, value: 0x3c },
+    ]);
+  });
+
+  it('excludes writes to every extra SID chip block and nothing beside them', () => {
+    // init: STA $D400 / STA $D420 / STA $D441 / STA $D5E2 (chips 1-4), then STA $D460 (no chip there)
+    const file = tune({
+      loadAddress: 0x2000,
+      playAddress: 0x201a,
+      extraSidAddresses: [0xd420, 0xd440, 0xd5e0],
+      blocks: [
+        {
+          at: 0x2000,
+          bytes: [
+            ...[0xa9, 0x11, 0x8d, 0x00, 0xd4],
+            ...[0xa9, 0x22, 0x8d, 0x20, 0xd4],
+            ...[0xa9, 0x33, 0x8d, 0x41, 0xd4],
+            ...[0xa9, 0x44, 0x8d, 0xe2, 0xd5],
+            ...[0xa9, 0x55, 0x8d, 0x60, 0xd4],
+            0x60,
+          ],
+        },
+        { at: 0x201a, bytes: [0x60] },
+      ],
+    });
+    const sink = new RecordingSink();
+
+    createC64Machine(file, sink).initSubtune(1);
+
+    expect(sink.writes).toEqual([
+      { register: 0, value: 0x11 },
+      { register: 0, value: 0x55 },
     ]);
   });
 

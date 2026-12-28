@@ -91,9 +91,11 @@ const tune = {
   author: 'sidablist',
   released: '2026',
   clock: 'pal',
-  model: 'mos6581',
-  secondSidAddress: null,
-  thirdSidAddress: null,
+  chips: [{ address: 0xd400, model: 'mos6581' }],
+  fm: false,
+  panning: { layout: 'standard', mode: 'direct' },
+  songLengthsMs: null,
+  musPlayer: false,
   data,
 };
 

@@ -14,7 +14,12 @@ holds no notion of where bytes physically go or what a person wants.
 
 The public surface is `src/index.ts`; nothing outside it is meant to be imported directly.
 
-- `sid/` — parses a `.sid` file into the model the rest of this library runs.
+- `sid/` — parses a `.sid` file, PSID or RSID, version 1 to 5, into the `SidFile` the rest of this
+  library runs, and decodes its Windows-1252 text (`decodeWindows1252`, which also serves host files
+  such as `STIL.txt`). `SidFile.chips` is every SID the tune writes to, header order, the first always
+  `$D400`; `fm`, `panning`, `songLengthsMs` and `musPlayer` are the v2-v5 flags.
+  `__fixtures__/` holds the two bundled tunes cleared for redistribution and, in
+  `hvsc-header-cases.ts`, 14 whole HVSC files kept only so the parser spec reads real headers.
 - `cpu/` — `C64Machine`, the faked 64 KB address space (68 KB with the RAM under I/O) a tune's
   `init`/`play` routines run against, driven through a `Cpu6502` port (`cpu-port.ts`) the vendored core in `vendor/mos6502/` implements.
   `io-chips.ts` is its VIC raster flag and both CIAs' timers, with the cycle count that places each
@@ -267,6 +272,14 @@ The public surface is `src/index.ts`; nothing outside it is meant to be imported
   `write` up on the machine instance at every access, and the machine sets `expectingOpcodeFetch`
   before each `emulate()`: the fingerprint bench wraps both on the instance, so binding or capturing
   them blinds its probe.
+- **Extra SID chips are reported, not emulated, and the machine finds them without a loop.**
+  `SidFile.chips[1..]` are named for the host to read; `cpu/c64-machine.ts` builds a flag per 32-byte
+  block of `$D400`–`$D7FF` once, at construction, and a write there is one indexed load. Iterating
+  `chips` on the write path, or building anything per write, is on the frame path and allocates;
+  `player/create-sid-player.allocation.spec.ts` is what notices. A chip at `$DE00`/`$DF00` has no
+  block, since the machine never routes those addresses to a chip. A `SidFile` is plain data on
+  purpose: it crosses `postMessage` into the replay and scan workers, so a field that is a class
+  instance, a function or a `Map` breaks them at run time.
 - **A PSID with play address 0 is entered as an interrupt, and the stack is the seam.** The
   trampoline in `cpu/c64-machine.ts` pushes a hardware frame (plus A, X, Y on the `$0314` path), and
   the handler leaves through the KERNAL's own exits at `$EA31`, `$EA7E` and `$EA81`, or through an
@@ -656,6 +669,9 @@ rate` specs in `player/create-sid-player.spec.ts` catch it.
 - **Changed `parseSidFile` or the `SidFile` shape?** `libs/tunes`'s `inserter.ts` and `resolver.ts`
   parse a tune with `parseSidFile` and carry a `SidFile`, so a field that changes meaning reaches what
   tunes index and resolve, with no compile error. Run `pnpm --filter @sidablist/tunes test`. Detail: [`libs/tunes/AGENTS.md`](../tunes/AGENTS.md).
+  The chip list has readers too: `cpu/c64-machine.ts` (extra-chip blocks), `player/create-sid-player.ts`
+  and `libs/dj/src/deck/deck.ts` (`chips[0].model` is the model a sink is begun with), and every spec
+  that builds a `SidFile` literal.
 
 ## Commands
 
