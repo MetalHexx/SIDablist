@@ -1,4 +1,4 @@
-import { themeById, windowColors } from '@live-sid/design-system/theming';
+import { readThemeColors, themeById, windowColors } from '@live-sid/design-system/theming';
 import type { ElectronApplication, Locator, Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TOP_BAR_HEIGHT_PX } from '../src/theme.js';
@@ -40,6 +40,12 @@ const near = (value: number | undefined, expected: number): boolean =>
 
 const backgroundColor = (app: ElectronApplication): Promise<string> =>
   app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.getBackgroundColor() ?? '');
+
+/** The `--background` token the page computes, which every component draws from. */
+const pageBackground = (page: Page): Promise<string> =>
+  page.evaluate(() =>
+    getComputedStyle(document.documentElement).getPropertyValue('--background').trim(),
+  );
 
 /** Records every `setTitleBarOverlay` call on the window, so a test can read the last one. */
 const recordOverlay = (app: ElectronApplication): Promise<void> =>
@@ -298,6 +304,8 @@ describe('shell', () => {
     const dark = themeById('dark');
     const light = themeById('light');
     expect((await backgroundColor(app)).toLowerCase()).toBe(windowColors(dark).background);
+    const darkToken = await pageBackground(page);
+    expect(darkToken).toBe(readThemeColors(dark).background);
 
     if (process.platform !== 'darwin') await recordOverlay(app);
     await page.keyboard.press(`${MOD}+Equal`);
@@ -307,12 +315,51 @@ describe('shell', () => {
     await expect
       .poll(async () => (await backgroundColor(app)).toLowerCase())
       .toBe(windowColors(light).background);
+    await expect.poll(() => pageBackground(page)).toBe(readThemeColors(light).background);
+    expect(await pageBackground(page)).not.toBe(darkToken);
 
     if (process.platform === 'darwin') return;
     await expect
       .poll(async () => (await lastOverlay(app))?.color.toLowerCase())
       .toBe(windowColors(light).overlay);
     expect((await lastOverlay(app))?.height).toBe(Math.round((TOP_BAR_HEIGHT_PX * 110) / 100));
+  });
+
+  it('still hands the page new channels after a refused navigation', async () => {
+    const { page, app } = launched;
+    // Playwright goes on waiting for a navigation that was refused, so a locator would hang from
+    // here on: the page is only read with `evaluate`.
+    await page.evaluate(() => {
+      const ports: string[] = [];
+      (globalThis as { ports?: string[] }).ports = ports;
+      window.addEventListener('message', (event) => {
+        const name = (event.data as { liveSidPort?: string } | null)?.liveSidPort;
+        if (name !== undefined) ports.push(name);
+      });
+    });
+    const received = (): Promise<string[]> =>
+      page.evaluate(() => [...((globalThis as { ports?: string[] }).ports ?? [])].sort());
+
+    // `.invalid` never resolves. A refused navigation is a load that starts and never finishes.
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]?.webContents.once('did-stop-loading', () => {
+        (globalThis as { stopped?: boolean }).stopped = true;
+      });
+    });
+    await page.evaluate(() => window.location.assign('https://live-sid.invalid/'));
+    await expect
+      .poll(() => app.evaluate(() => (globalThis as { stopped?: boolean }).stopped === true))
+      .toBe(true);
+
+    await app.evaluate(
+      (_electron, pids) => {
+        for (const pid of pids) process.kill(pid);
+      },
+      Object.values(await utilityPids(app)),
+    );
+    await expect
+      .poll(received, { timeout: 30_000, interval: 500 })
+      .toEqual(['playback', 'storage']);
   });
 
   it('keeps the page and the saved layout through a re-fork of every utility process', async () => {

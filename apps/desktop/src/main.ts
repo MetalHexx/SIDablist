@@ -217,7 +217,9 @@ async function run(): Promise<void> {
   });
   contents.on('zoom-changed', (event) => event.preventDefault());
 
-  contents.on('did-start-loading', () => {
+  // Once another document has replaced this one, not when a load starts: a refused navigation
+  // starts a load that never finishes, and the page it leaves in place must stay reachable.
+  contents.on('did-navigate', () => {
     rendererLoaded = false;
   });
   contents.on('did-finish-load', () => {

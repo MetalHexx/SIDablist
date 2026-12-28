@@ -72,7 +72,43 @@ describe('devices settings', () => {
     await expect.poll(() => testButton(page).isDisabled()).toBe(false);
   });
 
-  it('keeps a rename, the clock and the chips across a restart', async () => {
+  it('keeps the keyboard on the chips while SIDs are added and removed', async () => {
+    const { page } = launched;
+    /** What has focus: a model radio by its group's name, anything else by its own. */
+    const focused = (): Promise<string> =>
+      page.evaluate(() => {
+        const element = document.activeElement;
+        const named = element?.closest('[role="radiogroup"]') ?? element;
+        return named?.getAttribute('aria-label') ?? element?.textContent?.trim() ?? '';
+      });
+
+    await page.getByRole('button', { name: 'Add SID' }).focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(focused).toBe('Add SID');
+    // The last socket: the button goes, and the new SID's model takes the keyboard.
+    await page.keyboard.press('Enter');
+    await expect.poll(focused).toBe('SID 3 model');
+    await page.getByRole('button', { name: 'Remove SID 3' }).focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(focused).toBe('Add SID');
+  });
+
+  it('keeps the test playing through a page reload', async () => {
+    const { page } = launched;
+    await outputSwitch(page, 'TeensyROM MIDI').click();
+    await row(page, 'TeensyROM MIDI').getByRole('button').click();
+    await expect.poll(() => testButton(page).isDisabled()).toBe(false);
+    await testButton(page).click();
+    await expect.poll(() => currentStep(page), { timeout: 5000 }).not.toBeNull();
+
+    // What a development edit the UI cannot swap in place does.
+    await page.reload();
+    await openDevices(page);
+    await row(page, 'TeensyROM MIDI').getByRole('button').click();
+    await expect.poll(() => testButton(page).textContent()).toMatch(/Stop/);
+  });
+
+  it('keeps a rename, the type, the clock and the chips across a restart', async () => {
     const { page } = launched;
     await outputSwitch(page, 'TeensyROM MIDI').click();
     await row(page, 'TeensyROM MIDI').getByRole('button').click();
@@ -80,6 +116,11 @@ describe('devices settings', () => {
     await page.getByRole('textbox', { name: 'Name' }).fill('Left rack');
     await page.keyboard.press('Enter');
     await row(page, 'TeensyROM MIDI').getByText('Left rack').waitFor();
+    // A new device has no type, so what is read back below can only be this choice.
+    const type = page.getByRole('combobox', { name: 'Type' });
+    expect(await type.inputValue()).toBe('');
+    await type.selectOption({ label: 'TeensyROM' });
+    await expect.poll(() => type.inputValue()).toBe('teensyrom');
     await page.getByRole('radio', { name: 'NTSC' }).click();
     await page.getByRole('button', { name: 'Add SID' }).click();
     await page
@@ -101,6 +142,10 @@ describe('devices settings', () => {
     await row(after, 'TeensyROM MIDI').getByText('Left rack').waitFor();
     await row(after, 'TeensyROM MIDI').getByRole('button').click();
     expect(await after.getByRole('textbox', { name: 'Name' }).inputValue()).toBe('Left rack');
+    // Polled: the options arrive with playback's report, which can follow the stored device.
+    await expect
+      .poll(() => after.getByRole('combobox', { name: 'Type' }).inputValue())
+      .toBe('teensyrom');
     expect(await after.getByRole('radio', { name: 'NTSC' }).getAttribute('aria-checked')).toBe(
       'true',
     );

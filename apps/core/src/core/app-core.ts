@@ -96,6 +96,9 @@ export function createAppCore(options: AppCoreOptions): AppCore {
   }
 
   function sendDevices(): void {
+    // Until storage answers the list is empty only because it is unknown. Sending it would make a
+    // playback that is already running drop its devices, and the test tune with them.
+    if (!snapshot.loaded) return;
     playback?.send({ kind: 'devices', devices: snapshot.devices.filter((d) => d.on) });
   }
 

@@ -1,8 +1,11 @@
+import { EventEmitter } from 'node:events';
 import { resolve } from 'node:path';
+import type { WebContents } from 'electron';
 import { describe, expect, it } from 'vitest';
 import {
   CONTENT_SECURITY_POLICY,
   contentTypeFor,
+  guardContents,
   isOwnOrigin,
   resolveAppFile,
 } from './protocol.js';
@@ -56,6 +59,60 @@ describe('isOwnOrigin', () => {
     ]) {
       expect(isOwnOrigin(url, 'http://localhost:5173')).toBe(false);
     }
+  });
+});
+
+describe('guardContents', () => {
+  const foreign = 'https://live-sid.invalid/';
+
+  /** A guarded stand-in for a `WebContents`: an emitter that keeps the window-open handler. */
+  function guarded(devServerUrl: string | null) {
+    let openHandler: (() => unknown) | undefined;
+    const contents = Object.assign(new EventEmitter(), {
+      setWindowOpenHandler(handler: () => unknown) {
+        openHandler = handler;
+      },
+    });
+    const logged: string[] = [];
+    guardContents(contents as unknown as WebContents, devServerUrl, (line) => logged.push(line));
+    return {
+      logged,
+      openWindow: () => openHandler?.(),
+      /** Emits a navigation event as Electron does, and says whether it was prevented. */
+      prevents(name: string, url: string): boolean {
+        let prevented = false;
+        contents.emit(name, {
+          url,
+          preventDefault: () => {
+            prevented = true;
+          },
+        });
+        return prevented;
+      },
+    };
+  }
+
+  it.each(['will-navigate', 'will-frame-navigate', 'will-redirect'])(
+    'holds %s to the app origin',
+    (name) => {
+      const contents = guarded(null);
+      expect(contents.prevents(name, foreign)).toBe(true);
+      expect(contents.prevents(name, 'app://live-sid/index.html')).toBe(false);
+      expect(contents.logged).toEqual([`blocked navigation to ${foreign}`]);
+    },
+  );
+
+  it.each(['will-navigate', 'will-frame-navigate', 'will-redirect'])(
+    'lets %s reach the development server when there is one',
+    (name) => {
+      const contents = guarded('http://localhost:5173');
+      expect(contents.prevents(name, 'http://localhost:5173/page')).toBe(false);
+      expect(contents.prevents(name, foreign)).toBe(true);
+    },
+  );
+
+  it('denies every new window', () => {
+    expect(guarded(null).openWindow()).toEqual({ action: 'deny' });
   });
 });
 

@@ -1,4 +1,5 @@
 import { isAbsolute, relative, resolve, sep } from 'node:path';
+import type { WebContents } from 'electron';
 
 export const APP_SCHEME = 'app';
 export const APP_HOST = 'live-sid';
@@ -99,4 +100,25 @@ export function isOwnOrigin(url: string, devServerUrl: string | null): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Keeps one `WebContents` on its own origin and lets it open no windows. `will-navigate` is the
+ * page leaving, `will-frame-navigate` any of its frames, and `will-redirect` a server sending an
+ * allowed navigation elsewhere.
+ */
+export function guardContents(
+  contents: WebContents,
+  devServerUrl: string | null,
+  log: (message: string) => void,
+): void {
+  const refuseForeign = (event: { readonly url: string; preventDefault(): void }): void => {
+    if (isOwnOrigin(event.url, devServerUrl)) return;
+    event.preventDefault();
+    log(`blocked navigation to ${event.url}`);
+  };
+  contents.on('will-navigate', refuseForeign);
+  contents.on('will-frame-navigate', refuseForeign);
+  contents.on('will-redirect', refuseForeign);
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
 }

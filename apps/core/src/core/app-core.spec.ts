@@ -244,6 +244,23 @@ describe('playback', () => {
     expect(core.getSnapshot().playbackConnected).toBe(true);
   });
 
+  it('sends no devices until storage has answered, so a running playback keeps its own', async () => {
+    const { core } = setup();
+    const playback = playbackEnd();
+    const storage = storageEnd();
+    core.attachPlayback(playback.coreEnd);
+    const attached = core.attachStorage(storage.coreEnd);
+    await drain();
+    expect(playback.received).toEqual([]);
+
+    const load = storage.received[0];
+    if (load?.kind !== 'load') throw new Error('no load sent');
+    storage.end.send({ kind: 'loaded', id: load.id, snapshot: {} });
+    await attached;
+    await drain();
+    expect(playback.received).toEqual([{ kind: 'devices', devices: [] }]);
+  });
+
   it('takes outputs, device types and test state from playback', async () => {
     const { core } = await loaded();
     core.switchOutput('Out A', true);

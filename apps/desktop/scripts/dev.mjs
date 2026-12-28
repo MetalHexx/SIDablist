@@ -2,10 +2,12 @@
 // UI through Vite (HMR), runs Electron on the result and restarts it when main changes. The
 // playback and storage processes are re-forked by the app itself (src/dev-reload.ts).
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   createWriteStream,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   watch,
@@ -181,6 +183,27 @@ async function restartElectron() {
   if (!closing) startElectron();
 }
 
+/**
+ * The code main runs: its own build and core's. The compiler writes files again for edits that
+ * change neither, such as to a theme's JSON, and a restart then would only cut the sound. Null
+ * when a file cannot be read, which never equals the build that is running.
+ */
+function builtCode() {
+  const hash = createHash('sha256');
+  try {
+    for (const dir of [join(desktopDir, 'dist'), join(appsDir, 'core', 'dist')]) {
+      for (const file of readdirSync(dir, { recursive: true, encoding: 'utf8' }).sort()) {
+        if (file.endsWith('.js') || file.endsWith('.cjs')) {
+          hash.update(file).update(readFileSync(join(dir, file)));
+        }
+      }
+    }
+  } catch {
+    return null;
+  }
+  return hash.digest('hex');
+}
+
 // Vite's own output, under the `vite` source, without clearing the screen.
 const base = createLogger('info', { allowClearScreen: false });
 const logger = {
@@ -208,6 +231,7 @@ await viteServer.listen();
 
 await Promise.all(firstCompiles);
 if (!closing) {
+  let running = builtCode();
   startElectron();
   let timer = null;
   const distDir = join(desktopDir, 'dist');
@@ -215,7 +239,12 @@ if (!closing) {
     watch(distDir, { recursive: true }, (_event, file) => {
       if (typeof file === 'string' && file.endsWith('.tsbuildinfo')) return;
       if (timer !== null) clearTimeout(timer);
-      timer = setTimeout(() => void restartElectron(), RESTART_DEBOUNCE_MS);
+      timer = setTimeout(() => {
+        const built = builtCode();
+        if (built !== null && built === running) return;
+        running = built;
+        void restartElectron();
+      }, RESTART_DEBOUNCE_MS);
     });
   }
 }

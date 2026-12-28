@@ -1,12 +1,12 @@
 import { pathToFileURL } from 'node:url';
 import { existsSync, statSync } from 'node:fs';
-import { app, net, protocol, session, type WebContents } from 'electron';
+import { app, net, protocol, session } from 'electron';
 import { mainError } from './log.js';
 import {
   APP_SCHEME,
   CONTENT_SECURITY_POLICY,
   contentTypeFor,
-  isOwnOrigin,
+  guardContents,
   resolveAppFile,
 } from './protocol.js';
 
@@ -45,14 +45,7 @@ export function refusePermissions(): void {
 
 /** Keeps a page on its own origin and opens no windows. Applies to every `WebContents`, now and later. */
 export function guardNavigation(devServerUrl: string | null): void {
-  const guard = (contents: WebContents): void => {
-    contents.on('will-navigate', (event, url) => {
-      if (!isOwnOrigin(url, devServerUrl)) {
-        event.preventDefault();
-        mainError(`blocked navigation to ${url}`);
-      }
-    });
-    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  };
-  app.on('web-contents-created', (_event, contents) => guard(contents));
+  app.on('web-contents-created', (_event, contents) =>
+    guardContents(contents, devServerUrl, mainError),
+  );
 }

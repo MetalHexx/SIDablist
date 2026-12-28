@@ -21,7 +21,7 @@ process talk directly.
 - `src/window.ts`, `src/bounds.ts` — the window, and the pure placement and tolerance rules.
 - `src/chrome.ts` — validation of what the page sends over `live-sid:chrome`, and how it is applied.
 - `src/security.ts`, `src/protocol.ts` — permissions, navigation guards and the `app://` scheme;
-  `protocol.ts` is the pure half (path guard, content security policy).
+  `protocol.ts` is the pure half (path guard, navigation guard, content security policy).
 - `src/menu.ts`, `src/theme.ts`, `src/log.ts`, `src/smoke.ts`.
 - `src/preload.cts` — the page's `window.liveSid`, a `ShellBridge` from `@live-sid/core`. It builds
   to `dist/preload.cjs`.
