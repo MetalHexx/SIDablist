@@ -2,6 +2,7 @@
   import { defineMeta } from '@storybook/svelte-vite';
   import { expect, fn, userEvent, within } from 'storybook/test';
   import type { ComponentProps } from 'svelte';
+  import IconButton from '../../atoms/icon-button/IconButton.svelte';
   import Panel from './Panel.svelte';
 
   const { Story } = defineMeta({
@@ -88,12 +89,22 @@
   let draggedLeft = $state({ open: true, size: 200 });
   let draggedRight = $state({ open: true, size: 200 });
   let draggedBottom = $state({ open: true, size: 200 });
+  let withActions = $state({ open: true, size: 200 });
 </script>
 
-{#snippet harness(args: ComponentProps<typeof Panel>, view: { open: boolean; size: number })}
+{#snippet addAction()}
+  <IconButton label="Add folder" icon="plus" />
+{/snippet}
+
+{#snippet harness(
+  args: ComponentProps<typeof Panel>,
+  view: { open: boolean; size: number },
+  actions?: ComponentProps<typeof Panel>['actions'],
+)}
   <div class="frame" data-edge={args.edge}>
     <Panel
       {...args}
+      {actions}
       open={view.open}
       size={view.size}
       ontoggle={() => {
@@ -246,6 +257,20 @@
 >
   {#snippet template(args)}
     {@render harness(args, draggedBottom)}
+  {/snippet}
+</Story>
+
+<Story
+  name="With actions"
+  args={{ edge: 'right' }}
+  play={async ({ canvas }) => {
+    const add = canvas.getByRole('button', { name: 'Add folder' });
+    const fold = canvas.getByRole('button', { name: 'Fold Browser' });
+    await expect(add.compareDocumentPosition(fold) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }}
+>
+  {#snippet template(args)}
+    {@render harness(args, withActions, addAction)}
   {/snippet}
 </Story>
 

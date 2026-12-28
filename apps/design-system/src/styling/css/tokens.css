@@ -94,11 +94,18 @@
   --size-fold-bar: 24px;
   --size-grip: 8px;
   --size-row: 46px;
+  --size-tree-row: 24px;
+  --size-grid-row: 26px;
+  --size-indent: var(--p-size-14);
   --size-stat-row: 30px;
   --size-list-head: 36px;
   --size-nav-item: 28px;
   --size-badge: 18px;
   --size-step-bar: 4px;
+  --size-progress: 4px;
+  --size-progress-w: 120px;
+  --size-progress-w-sm: 40px;
+  --size-empty-glyph: 44px;
   --size-dot: 6px;
   --size-lamp: 8px;
   --size-lamp-sm: 6px;

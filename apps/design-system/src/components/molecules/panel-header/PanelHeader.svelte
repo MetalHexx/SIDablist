@@ -14,7 +14,7 @@
     open: boolean;
     ontoggle: () => void;
     /** Controls placed before the fold button. */
-    actions?: Snippet;
+    actions?: Snippet | undefined;
   }
 
   let { title, edge, open, ontoggle, actions }: Props = $props();

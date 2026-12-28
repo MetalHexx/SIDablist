@@ -16,11 +16,14 @@
     ontoggle: () => void;
     /** Called with the clamped size while dragging (`final` false) and when the drag or key press ends. */
     onresize?: (size: number, final: boolean) => void;
+    /** Controls in the header, placed before the fold button. */
+    actions?: Snippet | undefined;
     /** Stays mounted while the panel is folded, only hidden. */
     children?: Snippet;
   }
 
-  let { edge, title, open, size, min, max, ontoggle, onresize, children }: Props = $props();
+  let { edge, title, open, size, min, max, ontoggle, onresize, actions, children }: Props =
+    $props();
 
   const clamp = (n: number) => Math.min(max, Math.max(min, n));
 
@@ -46,7 +49,7 @@
   {/if}
   <div class="body" hidden={!open}>
     {#if open}
-      <PanelHeader {title} {edge} {open} {ontoggle} />
+      <PanelHeader {title} {edge} {open} {ontoggle} {actions} />
     {/if}
     <div class="content">
       {@render children?.()}

@@ -7,7 +7,23 @@
     | 'chevron-down'
     | 'plus'
     | 'minus'
-    | 'close';
+    | 'close'
+    | 'play'
+    | 'stop'
+    | 'trash'
+    | 'folder'
+    | 'folder-off'
+    | 'user'
+    | 'users'
+    | 'calendar'
+    | 'disc'
+    | 'note'
+    | 'pulse'
+    | 'key'
+    | 'ruler'
+    | 'chip'
+    | 'arrow-up'
+    | 'arrow-down';
 
   /** SVG path data on a 16 by 16 grid, drawn as strokes. */
   export const ICON_PATHS: Readonly<Record<IconName, string>> = {
@@ -19,6 +35,25 @@
     plus: 'M8 3v10M3 8h10',
     minus: 'M3 8h10',
     close: 'M4 4l8 8M12 4l-8 8',
+    play: 'M5 3.5v9l7.5-4.5Z',
+    stop: 'M4.5 4.5h7v7h-7Z',
+    trash: 'M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v3.5M9 7v3.5',
+    folder: 'M2 4a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1Z',
+    'folder-off':
+      'M2 4a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1ZM2.5 2.5l11 11',
+    user: 'M8 2.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM3 13.5c0-2.5 2.2-4 5-4s5 1.5 5 4',
+    users:
+      'M6 3a2.25 2.25 0 1 0 0 4.5A2.25 2.25 0 0 0 6 3ZM2 13c0-2.2 1.8-3.5 4-3.5s4 1.3 4 3.5M10.5 3.2a2.25 2.25 0 0 1 0 4.2M11.5 9.7c1.6.3 2.5 1.5 2.5 3.3',
+    calendar:
+      'M3 4.5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1ZM3 7h10M5.5 2v3M10.5 2v3',
+    disc: 'M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2ZM8 6.75a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5Z',
+    note: 'M6 12.25V3l6-1.25V11M6 12.25a1.75 1.75 0 1 1-3.5 0 1.75 1.75 0 0 1 3.5 0ZM12 11a1.75 1.75 0 1 1-3.5 0 1.75 1.75 0 0 1 3.5 0Z',
+    pulse: 'M1.5 8h3l2-4.5 3 9 2-4.5h3',
+    key: 'M4.75 5.25a2.75 2.75 0 1 0 0 5.5 2.75 2.75 0 0 0 0-5.5ZM7.5 8H14M11.5 8v2.5',
+    ruler: 'M2 5.5h12v5H2ZM4.5 5.5v2M7 5.5v3M9.5 5.5v2M12 5.5v3',
+    chip: 'M4.5 4.5h7v7h-7ZM6.5 2v2.5M9.5 2v2.5M6.5 11.5V14M9.5 11.5V14M2 6.5h2.5M2 9.5h2.5M11.5 6.5H14M11.5 9.5H14',
+    'arrow-up': 'M8 13V3M4 7l4-4 4 4',
+    'arrow-down': 'M8 3v10M4 9l4 4 4-4',
   };
 </script>
 
