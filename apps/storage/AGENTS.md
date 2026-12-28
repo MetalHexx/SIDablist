@@ -23,6 +23,11 @@ owns no opinion about what a valid settings record is.
   `catch-up.ts` (walk a source and reconcile it with the tables), `reader.ts` (the batched read job),
   `tables.ts` (every statement on the collection's tables) and `serveCollection` (`add-folder`,
   `remove-source`, and the `sources` and `collection-changed` broadcasts).
+- `src/hvsc/` — HVSC's documents: `detect.ts` (HVSC roots beneath and above a source, by their
+  documents and sections, never a folder's name), `release.ts` (`HVSC.txt`), `stil.ts` and
+  `songlengths.ts` (the parsers, lazy generators), `documents.ts` (stores the documents once, in
+  yielding slices, and joins tunes to them from an `onTunesChanged` hook and by re-joining in batches
+  when documents or roots land after the tunes). `collection.ts` calls it after each walk.
 - `src/__fixtures__/sids.ts` — the four HVSC files storage's specs use, and `withTitle`.
 
 ## Conventions
@@ -36,7 +41,9 @@ owns no opinion about what a valid settings record is.
   one transaction that calls the `onTunesChanged` hooks. Do not write those tables from anywhere
   else: whatever hooks in (the browse counts, the STIL join) would drift.
 - A source's own data shapes stop at its edge. Paths that cross `Source` are relative to its root and
-  `/`-separated; nothing outside `folder-source.ts` and `within-root.ts` touches a root's real path.
+  `/`-separated; nothing outside `folder-source.ts` and `within-root.ts` touches a root's real path,
+  except `hvsc/detect.ts`, which must look at a folder's ancestors for HVSC's documents and does so
+  read-only (`lstat`, and the documents' own reads).
 - Specs for the collection write real SID bytes into temp folders. Commit no HVSC tune beyond those
   in `__fixtures__/sids.ts`; derive more files with `withTitle`. Shorten the debounce and polling
   through `createCollection`'s options rather than faking timers.
@@ -78,6 +85,15 @@ owns no opinion about what a valid settings record is.
 - **The hook runs inside the transaction.** A throw rolls the change back and fails the job that made
   it. Do not `BEGIN` or `COMMIT` in one. It receives hashes only, and not at all for a change no hash
   is part of (a place listed but not yet read).
+
+- **HVSC's documents are read once and kept.** A newer release replaces an older one's rows (stamped by
+  `gen`, swept in chunks after the upsert); an equal or older one is ignored. A document that cannot be
+  parsed is recorded `unreadable` in `hvsc_documents` and retried only when its size or time moves.
+  Parsing and writing run in slices of about 8 ms; keep them so, `STIL.txt` is several MB.
+- **The join fills `subtunes.stil_*`, `subtune_covers` and `tune_hvsc`,** in the hook, from Songlengths
+  by hash and STIL by HVSC path. `stil_title` and `stil_artist` are the subtune's first cover; the
+  covers table holds a medley whole. A length the join took from Songlengths is not put back to the
+  header's when a later release drops the hash; a re-read of the file does.
 
 ## When a change here ripples
 

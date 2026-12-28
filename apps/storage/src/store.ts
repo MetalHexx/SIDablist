@@ -88,6 +88,65 @@ const MIGRATIONS: readonly string[] = [
      stil_composer TEXT,
      PRIMARY KEY (sid_hash, subtune)
    ) WITHOUT ROWID;`,
+  // HVSC's documents, stored once and kept. `gen` stamps the load a row came from, so a newer
+  // release replaces an older one's rows by upsert and then a chunked sweep of the other `gen`s.
+  // Paths compare without case: a copy of HVSC may differ from the documents in the case of a name.
+  // `hvsc_roots` maps a source's relative place paths to HVSC paths: a place under `strip` (or any
+  // place, when `strip` is empty) is at `/` + `add_prefix` + the rest. `tune_hvsc` and
+  // `subtune_covers` are the join's result for a tune, beside the `stil_*` columns on `subtunes`.
+  `ALTER TABLE subtunes ADD COLUMN stil_comment TEXT;
+   ALTER TABLE subtunes ADD COLUMN stil_name TEXT;
+   CREATE TABLE hvsc_documents (
+     name TEXT PRIMARY KEY,
+     state TEXT NOT NULL,
+     release INTEGER,
+     origin TEXT NOT NULL,
+     signature TEXT NOT NULL
+   );
+   CREATE TABLE hvsc_songlengths (
+     md5 TEXT NOT NULL UNIQUE,
+     path TEXT NOT NULL COLLATE NOCASE,
+     lengths_ms TEXT NOT NULL,
+     gen INTEGER NOT NULL
+   );
+   CREATE INDEX hvsc_songlengths_by_path ON hvsc_songlengths (path);
+   CREATE TABLE hvsc_stil (
+     path TEXT NOT NULL COLLATE NOCASE,
+     subtune INTEGER NOT NULL,
+     author TEXT,
+     name TEXT,
+     comment TEXT,
+     gen INTEGER NOT NULL,
+     PRIMARY KEY (path, subtune)
+   );
+   CREATE TABLE hvsc_stil_covers (
+     path TEXT NOT NULL COLLATE NOCASE,
+     subtune INTEGER NOT NULL,
+     position INTEGER NOT NULL,
+     song TEXT NOT NULL,
+     album TEXT,
+     timestamp TEXT,
+     artist TEXT NOT NULL,
+     gen INTEGER NOT NULL,
+     PRIMARY KEY (path, subtune, position)
+   );
+   CREATE TABLE hvsc_roots (
+     source TEXT NOT NULL,
+     strip TEXT NOT NULL,
+     add_prefix TEXT NOT NULL,
+     PRIMARY KEY (source, strip, add_prefix)
+   ) WITHOUT ROWID;
+   CREATE TABLE tune_hvsc (sid_hash TEXT PRIMARY KEY, path TEXT NOT NULL) WITHOUT ROWID;
+   CREATE TABLE subtune_covers (
+     sid_hash TEXT NOT NULL,
+     subtune INTEGER NOT NULL,
+     position INTEGER NOT NULL,
+     song TEXT NOT NULL,
+     album TEXT,
+     timestamp TEXT,
+     artist TEXT NOT NULL,
+     PRIMARY KEY (sid_hash, subtune, position)
+   ) WITHOUT ROWID;`,
 ];
 
 const RECORD_KEYS = ['settings', 'layout', 'window'] as const;

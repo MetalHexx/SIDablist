@@ -104,6 +104,11 @@ export interface Tables {
   removePlaces(ids: readonly number[]): void;
   /** Removes up to `limit` of the source's places; returns how many went. */
   removeSourcePlaces(source: SourceId, limit: number): number;
+
+  /** Hashes of tunes above `afterHash`, in hash order. */
+  tuneHashesAfter(afterHash: string, limit: number): readonly string[];
+  /** Runs the hooks on these hashes in one transaction, for a change that lives outside the tables. */
+  touchTunes(hashes: readonly string[]): void;
 }
 
 const parentOf = (path: string): string => path.slice(0, Math.max(path.lastIndexOf('/'), 0));
@@ -171,6 +176,9 @@ export function createTables(db: DatabaseSync): Tables {
   const markRead = db.prepare("UPDATE places SET sid_hash = ?, read_state = 'read' WHERE id = ?");
   const markFailed = db.prepare("UPDATE places SET read_state = 'failed' WHERE id = ?");
   const deletePlace = db.prepare('DELETE FROM places WHERE id = ?');
+  const selectTuneHashes = db.prepare(
+    'SELECT sid_hash FROM tunes WHERE sid_hash > ? ORDER BY sid_hash LIMIT ?',
+  );
   const hashHasPlace = db.prepare('SELECT 1 AS found FROM places WHERE sid_hash = ? LIMIT 1');
 
   const upsertTune = db.prepare(
@@ -410,6 +418,16 @@ export function createTables(db: DatabaseSync): Tables {
       const ids = selectSourcePlaceIds.all(source, limit).map((row) => Number(row['id']));
       if (ids.length > 0) write((touch) => removeWithin(ids, touch));
       return ids.length;
+    },
+
+    tuneHashesAfter(afterHash, limit) {
+      return selectTuneHashes.all(afterHash, limit).map((row) => String(row['sid_hash']));
+    },
+
+    touchTunes(hashes) {
+      write((touch) => {
+        for (const hash of hashes) touch(hash);
+      });
     },
   };
 }

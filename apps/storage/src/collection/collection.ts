@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises';
 import { basename, isAbsolute, resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { SourceId, SourceInfo, SourceStatus } from '@live-sid/core';
+import { createDocuments } from '../hvsc/documents.js';
 import { createFolderSource, type FolderSourceOptions } from '../sources/folder-source.js';
 import { isSidPath, type Source, type SourceChange, type SourceFile } from '../sources/source.js';
 import type { StoreLog } from '../store.js';
@@ -116,6 +117,8 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
   const offlinePollMs = options.offlinePollMs ?? DEFAULT_OFFLINE_POLL_MS;
   const watchRetryMs = options.watchRetryMs ?? DEFAULT_WATCH_RETRY_MS;
   const tables: Tables = createTables(db);
+  const documents = createDocuments({ db, tables, log, onBatch: dataChanged });
+  tables.onTunesChanged(documents.join);
   const runtimes = new Map<SourceId, Runtime>();
   const sourceListeners = new Set<(sources: readonly SourceInfo[]) => void>();
   const changeListeners = new Set<(revision: number) => void>();
@@ -211,16 +214,23 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
     }
   }
 
-  /** Walks the source and brings its places in line. False when the job should end here. */
+  /**
+   * Walks the source and brings its places in line, then looks for HVSC's documents beneath and
+   * above it, so its files are read with them in hand. False when the job should end here.
+   */
   async function walk(rt: Runtime): Promise<boolean> {
+    const folders = new Set<string>();
     const outcome = await catchUp({
       source: rt.source,
       tables,
       stopped: () => stopped(rt),
       onBatch: dataChanged,
+      onFolder: (path) => folders.add(path),
     });
     if (outcome === 'unavailable') goOffline(rt);
-    return outcome === 'done';
+    if (outcome !== 'done') return false;
+    await documents.update({ id: rt.row.id, path: rt.row.path }, folders, () => stopped(rt));
+    return true;
   }
 
   /** Walk, compare, read what is pending. */
@@ -412,6 +422,7 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
         await yieldToLoop();
       }
       if (closed) throw new Error('storage is shutting down');
+      documents.forget(id);
       tables.deleteSource(id);
       dataChanged();
       progress.now();

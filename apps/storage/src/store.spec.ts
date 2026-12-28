@@ -34,7 +34,7 @@ describe('openStore', () => {
     const path = join(dir, 'a.db');
     openStore(path).close();
     const db = new DatabaseSync(path);
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 2 });
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 3 });
     db.close();
     const store = openStore(path);
     expect(store.load()).toEqual({ settings: null, devices: [], layout: null, window: null });
@@ -85,7 +85,7 @@ describe('openStore', () => {
     expect(tables).toEqual(
       expect.arrayContaining(['sources', 'folders', 'places', 'tunes', 'subtunes']),
     );
-    expect(migrated.prepare('PRAGMA user_version').get()).toEqual({ user_version: 2 });
+    expect(migrated.prepare('PRAGMA user_version').get()).toEqual({ user_version: 3 });
     migrated.close();
   });
 

@@ -14,6 +14,8 @@ export interface CatchUpJob {
   readonly stopped: () => boolean;
   /** Called after each committed change to the tree. */
   readonly onBatch: () => void;
+  /** Called with every folder the walk visits, the root excluded. */
+  readonly onFolder?: (path: string) => void;
 }
 
 /**
@@ -49,6 +51,7 @@ export async function catchUp(job: CatchUpJob): Promise<CatchUpOutcome> {
     folder(path) {
       if (stopped()) return;
       seenFolders.add(path);
+      job.onFolder?.(path);
       folderBuffer.push(path);
       if (folderBuffer.length >= FOLDER_BATCH) flushFolders();
     },
