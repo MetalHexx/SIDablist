@@ -6,7 +6,7 @@
   const { Story } = defineMeta({
     title: 'Atoms/Switch',
     component: Switch,
-    args: { label: 'Busy UI', onchange: fn() },
+    args: { label: 'Notifications', onchange: fn() },
   });
 </script>
 
@@ -14,7 +14,7 @@
   name="Off"
   args={{ checked: false }}
   play={async ({ canvas, args }) => {
-    const toggle = canvas.getByRole('switch', { name: 'Busy UI' });
+    const toggle = canvas.getByRole('switch', { name: 'Notifications' });
     await expect(toggle).toHaveAttribute('aria-checked', 'false');
     await userEvent.click(toggle);
     await expect(toggle).toHaveAttribute('aria-checked', 'true');

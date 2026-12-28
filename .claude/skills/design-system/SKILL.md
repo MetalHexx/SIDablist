@@ -23,7 +23,7 @@ The package's `AGENTS.md` says what it owns and what bites; this says how to bui
   soft shadows); the size is Ableton-dense, from the `--size-*` tokens.
 - **Bits UI and shadcn-svelte are for reading only.** Never install or paste them.
 - **Semantic tokens only, never raw values.** `--foreground`, `--space-3`, `--radius-md`; no `--p-*`,
-  hex, named color, `rgb()`, `color-mix()`, or `px`/`rem`/`em`/`pt`/`ms`/`s`. A missing value is a new
+  hex, named color or color function, and no unit but `%`, `fr` and `deg`. A missing value is a new
   token in `src/styling/css/tokens.css`, not a literal. Every color comes from the theme.
 - **Component styles go inside `@layer components`.** No `:global`, no `!important`.
 - **A changing value goes in as a custom property** (`style:--panel-size={size}`); no `style`

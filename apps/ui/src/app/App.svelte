@@ -94,9 +94,11 @@
 
 <style>
   @layer components {
+    /* Fills the window itself: the mount point above has no height to take a percentage of. Not
+       `position: fixed`, which gets its own layer and loses subpixel text smoothing. */
     .app {
-      inline-size: 100%;
-      block-size: 100vh;
+      position: absolute;
+      inset: 0;
       overflow: hidden;
     }
   }

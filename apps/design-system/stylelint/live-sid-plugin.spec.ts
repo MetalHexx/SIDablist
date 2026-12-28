@@ -82,8 +82,8 @@ describe('raw values in a component', () => {
     ['color-named', 'color: red;'],
     ['function-disallowed-list', 'color: rgb(0 0 0);'],
     ['function-disallowed-list', 'color: color-mix(in srgb, var(--ok) 50%, transparent);'],
-    ['unit-disallowed-list', 'padding: 4px;'],
-    ['unit-disallowed-list', 'transition: color 150ms;'],
+    ['unit-allowed-list', 'padding: 4px;'],
+    ['unit-allowed-list', 'transition: color 150ms;'],
     ['declaration-no-important', 'color: var(--ok) !important;'],
   ])('refuses with %s: %s', async (rule, declaration) => {
     expect(await rulesFired(layered(`.a { ${declaration} }`))).toContain(rule);

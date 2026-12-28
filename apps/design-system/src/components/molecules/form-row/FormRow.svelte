@@ -4,8 +4,12 @@
 
   interface Props {
     label: string;
-    /** The id of the control, which the `control` snippet must put on the element. */
-    for: string;
+    /**
+     * The id of the control, which the `control` snippet must put on the element. Only a `button`,
+     * `input`, `meter`, `output`, `progress`, `select` or `textarea` can take it. Leave it out for a
+     * control that names itself: a group, or a button, whose own text the label would replace.
+     */
+    for?: string;
     description?: string;
     /** Receives the `aria-describedby` to spread onto the control. */
     control: Snippet<[{ 'aria-describedby': string | undefined }]>;

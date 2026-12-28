@@ -3,7 +3,7 @@
 
   interface Props {
     /** The id of the control this label names. */
-    for?: string;
+    for?: string | undefined;
     children?: Snippet;
   }
 

@@ -1,6 +1,6 @@
 import type { Decorator, Preview } from '@storybook/svelte-vite';
 import '@live-sid/design-system/styles.css';
-import { applyTheme, themeById } from '@live-sid/design-system/theming';
+import { THEMES, applyTheme, themeById } from '@live-sid/design-system/theming';
 
 /** Applies the toolbar's theme through the same `applyTheme` the app uses. */
 const withTheme: Decorator = (story, context) => {
@@ -17,10 +17,7 @@ const preview: Preview = {
         title: 'Theme',
         icon: 'circlehollow',
         dynamicTitle: true,
-        items: [
-          { value: 'dark', title: 'Dark' },
-          { value: 'light', title: 'Light' },
-        ],
+        items: THEMES.map((theme) => ({ value: theme.id, title: theme.label })),
       },
     },
   },

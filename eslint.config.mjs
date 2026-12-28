@@ -15,7 +15,13 @@ const stylisticRulesOff = Object.fromEntries(
 
 export default tseslint.config(
   {
-    ignores: ['**/dist/**', '**/coverage/**', 'apps/desktop/bundle/**', 'apps/desktop/release/**'],
+    ignores: [
+      '**/dist/**',
+      '**/coverage/**',
+      '**/storybook-static/**',
+      'apps/desktop/bundle/**',
+      'apps/desktop/release/**',
+    ],
   },
   {
     files: ['**/*.ts'],
@@ -159,6 +165,24 @@ export default tseslint.config(
     },
   },
   {
+    // The preload is CommonJS TypeScript, which no pattern above picks up.
+    files: ['apps/**/*.cts'],
+    languageOptions: { parser: tseslint.parser },
+  },
+  {
+    // No app package persists anything itself: storage is a process behind a message link. This
+    // stays above the next block, which replaces its names with a longer list.
+    files: ['apps/**'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        { name: 'localStorage', message: 'storage is a process behind a message link' },
+        { name: 'sessionStorage', message: 'storage is a process behind a message link' },
+        { name: 'indexedDB', message: 'storage is a process behind a message link' },
+      ],
+    },
+  },
+  {
     // The framework-free app packages touch no browser global: the shell or the UI passes in what
     // they need. Repeat the names rather than rely on merging, as above.
     files: ['apps/core/**/*.ts', 'apps/playback/**/*.ts', 'apps/storage/**/*.ts'],
@@ -168,23 +192,6 @@ export default tseslint.config(
         { name: 'window', message: 'app core takes environment through an injected port' },
         { name: 'document', message: 'app core takes environment through an injected port' },
         { name: 'navigator', message: 'app core takes environment through an injected port' },
-        { name: 'localStorage', message: 'storage is a process behind a message link' },
-        { name: 'sessionStorage', message: 'storage is a process behind a message link' },
-        { name: 'indexedDB', message: 'storage is a process behind a message link' },
-      ],
-    },
-  },
-  {
-    // The Svelte packages persist nothing themselves: storage is a process behind a message link.
-    files: [
-      'apps/ui/**/*.ts',
-      'apps/ui/**/*.svelte',
-      'apps/design-system/**/*.ts',
-      'apps/design-system/**/*.svelte',
-    ],
-    rules: {
-      'no-restricted-globals': [
-        'error',
         { name: 'localStorage', message: 'storage is a process behind a message link' },
         { name: 'sessionStorage', message: 'storage is a process behind a message link' },
         { name: 'indexedDB', message: 'storage is a process behind a message link' },

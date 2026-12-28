@@ -6,32 +6,32 @@
   const { Story } = defineMeta({
     title: 'Atoms/TextField',
     component: TextField,
-    args: { 'aria-label': 'Device name', oninput: fn() },
+    args: { 'aria-label': 'Display name', oninput: fn() },
   });
 </script>
 
 <Story
   name="Empty"
-  args={{ placeholder: 'Device name' }}
+  args={{ placeholder: 'Display name' }}
   play={async ({ canvas, args }) => {
-    const field = canvas.getByRole('textbox', { name: 'Device name' });
-    await userEvent.type(field, 'Hardsid');
-    await expect(field).toHaveValue('Hardsid');
+    const field = canvas.getByRole('textbox', { name: 'Display name' });
+    await userEvent.type(field, 'Studio A');
+    await expect(field).toHaveValue('Studio A');
     await expect(args.oninput).toHaveBeenCalled();
   }}
 />
 
 <Story
   name="Filled"
-  args={{ value: 'SIDStation' }}
+  args={{ value: 'Living room' }}
   play={async ({ canvas }) => {
-    await expect(canvas.getByRole('textbox')).toHaveValue('SIDStation');
+    await expect(canvas.getByRole('textbox')).toHaveValue('Living room');
   }}
 />
 
 <Story
   name="Disabled"
-  args={{ value: 'SIDStation', disabled: true }}
+  args={{ value: 'Living room', disabled: true }}
   play={async ({ canvas }) => {
     await expect(canvas.getByRole('textbox')).toBeDisabled();
   }}

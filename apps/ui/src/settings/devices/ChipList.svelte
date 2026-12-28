@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ChipModel } from '@live-sid/core';
+  import { tick } from 'svelte';
   import { Button, FormRow, Icon, IconButton, SegmentedControl } from '@live-sid/design-system';
 
   interface Props {
@@ -17,6 +18,19 @@
 
   const uid = $props.id();
 
+  /**
+   * Adding or removing a SID can destroy the button that was pressed, which drops the keyboard on
+   * the page. It goes to "Add SID", or with every socket filled to the last SID's model.
+   */
+  async function resize(next: readonly ChipModel[]) {
+    onchange(next);
+    await tick();
+    if (document.activeElement !== document.body) return;
+    const add = document.getElementById(`${uid}-add`)?.querySelector('button');
+    const last = document.getElementById(`${uid}-${next.length - 1}`);
+    (add ?? last?.querySelector<HTMLElement>('[aria-checked="true"]'))?.focus();
+  }
+
   function setModel(index: number, value: string) {
     const model = MODELS.find((candidate) => candidate === value);
     if (model !== undefined) onchange(chips.map((chip, i) => (i === index ? model : chip)));
@@ -25,7 +39,7 @@
 
 <!-- One form row per SID, so each lines up with the rows around it. -->
 {#each chips as chip, index (index)}
-  <FormRow label={`SID ${index + 1}`} for={`${uid}-${index}`}>
+  <FormRow label={`SID ${index + 1}`}>
     {#snippet control()}
       <div id={`${uid}-${index}`} class="chip">
         <SegmentedControl
@@ -38,13 +52,13 @@
           <IconButton
             label={`Remove SID ${index + 1}`}
             icon="minus"
-            onclick={() => onchange(chips.filter((_, i) => i !== index))}
+            onclick={() => resize(chips.filter((_, i) => i !== index))}
           />
         {/if}
       </div>
       {#if index === chips.length - 1 && chips.length < MAX_CHIPS}
-        <div class="add">
-          <Button variant="ghost" onclick={() => onchange([...chips, '6581'])}>
+        <div id={`${uid}-add`} class="add">
+          <Button variant="ghost" onclick={() => resize([...chips, '6581'])}>
             <Icon name="plus" />
             Add SID
           </Button>

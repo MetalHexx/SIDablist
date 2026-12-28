@@ -47,8 +47,8 @@ least 4.5:1 on these pairs, and a pair not listed there is not tested in Light:
 
 Copy `src/styling/themes/dark.json` to a new file, change `id`, `label`, `scheme` and the assignments
 (each a palette name or `{ mix, percent }`; `window` takes plain palette names, since Electron needs
-hex), and add it to `THEMES` in `src/styling/theming/index.ts`. The toolbar in the workbench lists
-`THEMES` entries by hand in `apps/storybook/.storybook/preview.ts`; add it there too. The contrast
-test (see Contrast) runs over `THEMES`, so it covers the new theme by itself, and no story is added
-for it. A color in a tested pair must be a plain palette name: the test cannot measure a mix and
-fails on it. The same spec lists the theme ids in its "lists dark first" case; add the new one there.
+hex), and add it to `THEMES` in `src/styling/theming/index.ts`. The workbench's toolbar and the
+contrast test (see Contrast) both run over `THEMES`, so they cover the new theme by themselves, and
+no story is added for it. A color in a tested pair must be a plain palette name: the test cannot
+measure a mix and fails on it. The same spec lists the theme ids in its "lists dark first" case; add
+the new one there.

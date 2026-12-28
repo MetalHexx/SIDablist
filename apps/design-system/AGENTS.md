@@ -30,8 +30,9 @@ components`.
 - **Atomic levels.** Every component sits at one level (atoms, molecules, organisms, templates) and
   imports only from levels below it.
 - **Semantic tokens only.** A component names `--foreground`, `--space-3`, `--radius-md`; never a
-  `--p-*` primitive and never a raw hex, named color, `rgb()`, `color-mix()`, or a `px`, `rem`, `em`,
-  `pt`, `ms` or `s` length. Stylelint refuses them. A disable must say why.
+  `--p-*` primitive and never a raw hex, named color or color function (`rgb()`, `lab()`, `color()`,
+  `color-mix()`, `light-dark()` and the rest). The only units it may write are `%`, `fr` and `deg`,
+  so no `px`, `rem`, `ms` or `vh`. Stylelint refuses them. A disable must say why.
 - **Layers.** Every rule in a `.svelte` `<style>` sits inside `@layer components { }`: an unlayered
   rule would beat every layer. No `:global`, no `!important`.
 - **The global set is closed**: `reset.css`, `tokens.css`, `base.css` and `utilities.css`, which

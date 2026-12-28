@@ -14,8 +14,23 @@ export default {
   rules: {
     'color-no-hex': true,
     'color-named': 'never',
-    'function-disallowed-list': ['rgb', 'rgba', 'hsl', 'hsla', 'oklch', 'color-mix'],
-    'unit-disallowed-list': ['px', 'rem', 'em', 'pt', 'ms', 's'],
+    'function-disallowed-list': [
+      'rgb',
+      'rgba',
+      'hsl',
+      'hsla',
+      'hwb',
+      'lab',
+      'lch',
+      'oklab',
+      'oklch',
+      'color',
+      'color-mix',
+      'light-dark',
+    ],
+    // An allow-list, so a unit nobody listed (vh, ch, cqi) is refused too. These three are
+    // proportions and angles, not sizes or times.
+    'unit-allowed-list': ['%', 'fr', 'deg'],
     'declaration-no-important': true,
     'selector-pseudo-class-disallowed-list': ['global'],
     'media-feature-name-allowed-list': [
@@ -30,14 +45,14 @@ export default {
     { files: ['**/*.svelte'], customSyntax: 'postcss-html' },
     {
       files: ['apps/design-system/src/styling/css/tokens.css'],
-      rules: { 'unit-disallowed-list': null, 'function-disallowed-list': null },
+      rules: { 'unit-allowed-list': null, 'function-disallowed-list': null },
     },
     {
       files: [
         'apps/design-system/src/styling/css/base.css',
         'apps/design-system/src/styling/css/utilities.css',
       ],
-      rules: { 'unit-disallowed-list': null },
+      rules: { 'unit-allowed-list': null },
     },
     {
       files: ['apps/design-system/src/styling/css/reset.css'],

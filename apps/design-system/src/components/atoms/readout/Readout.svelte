@@ -4,12 +4,14 @@
     unit?: string | undefined;
     /** Names the value for assistive technology. */
     label?: string;
+    /** Lets a `Label` name the value instead. */
+    id?: string;
   }
 
-  let { value, unit, label }: Props = $props();
+  let { value, unit, label, id }: Props = $props();
 </script>
 
-<output class="readout" aria-live="off" aria-label={label}>
+<output {id} class="readout" aria-live="off" aria-label={label}>
   {value}{#if unit}<span class="unit">{unit}</span>{/if}
 </output>
 
