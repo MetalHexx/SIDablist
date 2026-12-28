@@ -53,3 +53,19 @@ describe('layout rules', () => {
     );
   });
 });
+
+describe('Browse panel', () => {
+  it('toggles on its own flag, whatever the view', () => {
+    const hidden = togglePanel(DEFAULT_LAYOUT, 'browse');
+    expect(hidden.browse).toBe(false);
+    expect(hidden.browser).toBe(DEFAULT_LAYOUT.browser);
+    expect(togglePanel(setView(hidden, 'dj'), 'browse').browse).toBe(true);
+  });
+
+  it('clamps a resize to its limits', () => {
+    expect(resizePanel(DEFAULT_LAYOUT, 'browse', 9999).sizes.browse).toBe(PANEL_LIMITS.browse.max);
+    expect(resizePanel(DEFAULT_LAYOUT, 'browse', 1).sizes.browse).toBe(PANEL_LIMITS.browse.min);
+    expect(resizePanel(DEFAULT_LAYOUT, 'browse', 300).sizes.browse).toBe(300);
+    expect(resizePanel(DEFAULT_LAYOUT, 'browse', Number.NaN)).toBe(DEFAULT_LAYOUT);
+  });
+});

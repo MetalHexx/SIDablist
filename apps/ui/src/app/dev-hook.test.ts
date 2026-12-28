@@ -24,6 +24,19 @@ describe('installDevHook', () => {
     expect(globalThis.__liveSidDev).toBeUndefined();
   });
 
+  it('delegates the collection and Library controls to the core in development', () => {
+    const driven = createAppCore({
+      newId: () => 'id',
+      timers: { setTimeout: () => 0, clearTimeout: () => undefined },
+    });
+    remove = installDevHook(driven, bridge(false));
+    globalThis.__liveSidDev?.setGrouping('bpm', false);
+    globalThis.__liveSidDev?.setColumn('folder', true);
+    expect(driven.getSnapshot().settings.library.groupings.bpm).toBe(false);
+    expect(driven.getSnapshot().settings.library.columns.folder).toBe(true);
+    return expect(globalThis.__liveSidDev?.addFolder('/x')).rejects.toThrow('not connected');
+  });
+
   it('exposes nothing in production or without a shell', () => {
     remove = installDevHook(core, bridge(true));
     expect(globalThis.__liveSidDev).toBeUndefined();

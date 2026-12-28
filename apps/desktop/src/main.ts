@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, ipcMain, screen, type BrowserWindow, type IpcMainEvent } from 'electron';
+import { app, dialog, ipcMain, screen, type BrowserWindow, type IpcMainEvent } from 'electron';
 import {
   linkFromEmitterPort,
   type ActionId,
@@ -308,6 +308,15 @@ async function run(): Promise<void> {
       return;
     }
     applyChrome(open, chrome, process.platform, frame);
+  });
+
+  ipcMain.handle('live-sid:pick-folder', async (event): Promise<string | null> => {
+    const open = liveWindow();
+    if (open === null || event.sender !== open.webContents) return null;
+    const { canceled, filePaths } = await dialog.showOpenDialog(open, {
+      properties: ['openDirectory'],
+    });
+    return canceled ? null : (filePaths[0] ?? null);
   });
 
   if (mode.devServerUrl !== null) {

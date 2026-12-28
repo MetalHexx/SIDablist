@@ -1,3 +1,15 @@
+import type {
+  ColumnId,
+  GroupingId,
+  NodeRef,
+  RowsPage,
+  RowsQuery,
+  SourceId,
+  SourceInfo,
+  SubtuneRow,
+  TreeNodeInfo,
+  TuneSelection,
+} from '../collection/index.js';
 import type { DeviceEntry, DevicePatch, DeviceTypeInfo } from '../devices/index.js';
 import type { ActionId } from '../keys/index.js';
 import type {
@@ -19,7 +31,7 @@ import type {
   ZoomLevel,
 } from '../model/index.js';
 
-export type SettingsPage = 'devices' | 'look' | 'developer';
+export type SettingsPage = 'devices' | 'look' | 'library' | 'developer';
 
 export interface AppSnapshot {
   readonly loaded: boolean;
@@ -35,6 +47,11 @@ export interface AppSnapshot {
   readonly test: { readonly device: DeviceId; readonly step: number | null } | null;
   readonly lateWarning: boolean;
   readonly playbackConnected: boolean;
+  readonly sources: readonly SourceInfo[];
+  /** Bumps when storage says the collection changed: a view showing it re-asks. */
+  readonly collectionRevision: number;
+  /** What the Browser has selected. Not persisted. */
+  readonly selection: TuneSelection | null;
 }
 
 export interface AppCore {
@@ -64,6 +81,18 @@ export interface AppCore {
   stopTest(): void;
   injectLateFrame(): void;
   acknowledgeLateFrame(): void;
+  /** Rejects with storage's reason. */
+  addFolder(path: string): Promise<void>;
+  removeSource(id: SourceId): Promise<void>;
+  /** `null` asks for the roots. The queries reject with storage's reason, after 5 s, with no storage link, and when storage re-attaches. */
+  tree(node: NodeRef | null): Promise<readonly TreeNodeInfo[]>;
+  rows(query: RowsQuery): Promise<RowsPage>;
+  subtunes(sidHash: string): Promise<readonly SubtuneRow[]>;
+  select(selection: TuneSelection | null): void;
+  /** Saves the settings at once, like `setTheme`. */
+  setGrouping(id: GroupingId, on: boolean): void;
+  /** `title` cannot be switched off. */
+  setColumn(id: ColumnId, on: boolean): void;
   /** Sends any save still waiting out its delay, at once, and resolves when storage has answered every outstanding save (or after 1 s). */
   flush(): Promise<void>;
   dispose(): void;

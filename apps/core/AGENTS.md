@@ -11,6 +11,9 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
 
 - `model/` — the stored records and their defaults, and `normalizeSnapshot`, the one reader of
   whatever storage held.
+- `collection/` — the collection's records (sources, tree nodes, file rows, selection, Library
+  settings), the grouping and column lists, and `nodeKey`/`sameNode`, which are how a node is
+  compared.
 - `layout/`, `keys/`, `devices/` — pure rules over those records. No timers, no I/O.
 - `messages/` — the message unions both processes speak, `Link`, and the adapters from a real port.
 - `core/` — `createAppCore`, the model and its choices behind `getSnapshot`/`subscribe`.
@@ -56,6 +59,13 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
   `apps/desktop` reads the first snapshot through `normalizeSnapshot` and saves `window` through
   `StoredPatch`, so update its `storage-client.ts` and `window.ts` too. Detail:
   [`apps/storage/AGENTS.md`](../storage/AGENTS.md).
+
+- **Changed a collection message (`add-folder`, `remove-source`, `tree`, `rows`, `subtunes` and their
+  results, `sources`, `collection-changed`) or a `collection/` record?** `apps/storage` has to serve
+  the requests and send the broadcasts: its handler ignores a kind it does not know, so an
+  unhandled one compiles and then simply times out after 5 s in the app core. A request's reply
+  carries its `id`; the two broadcasts carry none, and `onStorageMessage` checks the kind before it
+  checks `id`. Keep every record structured-cloneable. Detail: [`apps/storage/AGENTS.md`](../storage/AGENTS.md).
 
 - **Changed a playback message (`PlaybackInbound`, `PlaybackOutbound`, `DeviceStateEntry`,
   `TimingSnapshot`) or `DeviceType`?** `apps/playback`'s host speaks those shapes to every linked

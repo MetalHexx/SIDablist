@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Link, StorageInbound, StorageOutbound } from '@live-sid/core';
+import {
+  DEFAULT_SETTINGS,
+  type Link,
+  type StorageInbound,
+  type StorageOutbound,
+} from '@live-sid/core';
 import { createLinkPair } from '@live-sid/core/testing';
 import { createStorageClient } from './storage-client.js';
 
@@ -42,7 +47,12 @@ describe('createStorageClient', () => {
     });
     const result = await client.load(2000);
     expect(result.loaded).toBe(true);
-    expect(result.snapshot.settings).toEqual({ theme: 'light', zoom: 125, developerMode: true });
+    expect(result.snapshot.settings).toEqual({
+      ...DEFAULT_SETTINGS,
+      theme: 'light',
+      zoom: 125,
+      developerMode: true,
+    });
     expect(result.snapshot.window).toBeNull();
   });
 

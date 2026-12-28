@@ -1,3 +1,5 @@
+import type { LibrarySettings } from '../collection/types.js';
+
 export type ViewId = 'session' | 'arrangement' | 'dj';
 
 /** Tab order. */
@@ -9,10 +11,12 @@ export const VIEW_LABELS: Readonly<Record<ViewId, string>> = {
   dj: 'DJ',
 };
 
-export type PanelId = 'browser' | 'strip' | 'developer';
+export type PanelId = 'browser' | 'browse' | 'strip' | 'developer';
 
 export interface Layout {
   readonly view: ViewId;
+  /** The Browse panel showing. */
+  readonly browse: boolean;
   /** Showing, per view. */
   readonly browser: Readonly<Record<ViewId, boolean>>;
   /** `shared` serves Session View and Arrangement View. */
@@ -30,6 +34,7 @@ export interface Settings {
   readonly developerMode: boolean;
   readonly theme: string;
   readonly zoom: ZoomLevel;
+  readonly library: LibrarySettings;
 }
 
 export type DeviceId = string;

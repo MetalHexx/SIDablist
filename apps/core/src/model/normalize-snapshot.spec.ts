@@ -50,6 +50,7 @@ describe('normalizeSnapshot', () => {
     expect(settings.theme).toBe('solarized');
     expect(layout.sizes).toEqual({
       browser: PANEL_LIMITS.browser.max,
+      browse: DEFAULT_LAYOUT.sizes.browse,
       strip: PANEL_LIMITS.strip.min,
       developer: DEFAULT_LAYOUT.sizes.developer,
     });
@@ -86,5 +87,45 @@ describe('normalizeSnapshot', () => {
     const window = { x: 1, y: 2, width: 800, height: 600, maximized: true };
     expect(normalizeSnapshot({ window }).window).toEqual(window);
     expect(normalizeSnapshot({ window: { ...window, width: 0 } }).window).toBeNull();
+  });
+});
+
+describe('normalizeSnapshot, Library and Browse', () => {
+  const old = {
+    settings: { developerMode: true, theme: 'dark', zoom: 100 },
+    layout: { view: 'session', browser: { session: true }, sizes: { browser: 248 } },
+  };
+
+  it('loads a snapshot from before the collection with every new field at its default', () => {
+    const { settings, layout } = normalizeSnapshot(old);
+    expect(settings.library).toEqual(DEFAULT_SETTINGS.library);
+    expect(layout.browse).toBe(true);
+    expect(layout.sizes.browse).toBe(DEFAULT_LAYOUT.sizes.browse);
+  });
+
+  it('defaults each missing flag on its own and forces title on', () => {
+    const { library } = normalizeSnapshot({
+      settings: {
+        library: { groupings: { bpm: false, key: 'no' }, columns: { title: false, folder: true } },
+      },
+    }).settings;
+    expect(library.groupings).toEqual({ ...DEFAULT_SETTINGS.library.groupings, bpm: false });
+    expect(library.columns).toEqual({ ...DEFAULT_SETTINGS.library.columns, folder: true });
+    expect(library.columns.title).toBe(true);
+  });
+
+  it('survives a garbage library', () => {
+    for (const library of [null, 5, 'x', [], { groupings: 3, columns: [] }]) {
+      expect(normalizeSnapshot({ settings: { library } }).settings.library).toEqual(
+        DEFAULT_SETTINGS.library,
+      );
+    }
+  });
+
+  it('keeps the Browse flag and clamps its size', () => {
+    const { layout } = normalizeSnapshot({ layout: { browse: false, sizes: { browse: 9000 } } });
+    expect(layout.browse).toBe(false);
+    expect(layout.sizes.browse).toBe(PANEL_LIMITS.browse.max);
+    expect(normalizeSnapshot({ layout: { browse: 'yes' } }).layout.browse).toBe(true);
   });
 });

@@ -12,7 +12,7 @@
       stripOpen: true,
       developerOpen: true,
       developerMode: false,
-      sizes: { browser: 248, strip: 180, developer: 264 },
+      sizes: { browser: 248, browse: 268, strip: 180, developer: 264 },
       ontoggle: fn(),
       onresize: fn(),
     },

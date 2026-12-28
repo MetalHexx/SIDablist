@@ -424,3 +424,191 @@ describe('actions', () => {
     expect(seen).toHaveLength(1);
   });
 });
+
+const SOURCE = {
+  id: 's1',
+  kind: 'folder',
+  name: 'HVSC',
+  path: '/hvsc',
+  status: 'watching',
+  read: 3,
+  total: 3,
+  tunes: 3,
+} as const;
+
+const ROOT = { grouping: 'composers', path: [] } as const;
+const QUERY = {
+  node: ROOT,
+  sort: { column: 'title', direction: 'ascending' },
+  offset: 0,
+  limit: 50,
+} as const;
+
+async function lastRequest(storage: Storage) {
+  await drain();
+  const message = storage.received.at(-1);
+  if (message === undefined || !('id' in message)) throw new Error('no request sent');
+  return message;
+}
+
+describe('collection queries', () => {
+  it('resolves each query from the reply carrying its id', async () => {
+    const { core, storage } = await loaded();
+    const nodes = [{ ref: ROOT, label: 'Composers', count: 2, hasChildren: true, offline: false }];
+    const tree = core.tree(null);
+    storage.end.send({ kind: 'tree-result', id: (await lastRequest(storage)).id, nodes });
+    await expect(tree).resolves.toEqual(nodes);
+
+    const page = { total: 0, rows: [] };
+    const rows = core.rows(QUERY);
+    const request = await lastRequest(storage);
+    expect(request).toMatchObject({ kind: 'rows', query: QUERY });
+    storage.end.send({ kind: 'rows-result', id: request.id, page });
+    await expect(rows).resolves.toEqual(page);
+
+    const subtunes = core.subtunes('abc');
+    storage.end.send({
+      kind: 'subtunes-result',
+      id: (await lastRequest(storage)).id,
+      subtunes: [],
+    });
+    await expect(subtunes).resolves.toEqual([]);
+
+    const added = core.addFolder('/hvsc');
+    const add = await lastRequest(storage);
+    expect(add).toMatchObject({ kind: 'add-folder', path: '/hvsc' });
+    storage.end.send({ kind: 'source-added', id: add.id, source: SOURCE });
+    await expect(added).resolves.toBeUndefined();
+
+    const removed = core.removeSource('s1');
+    storage.end.send({ kind: 'source-removed', id: (await lastRequest(storage)).id });
+    await expect(removed).resolves.toBeUndefined();
+  });
+
+  it('keeps concurrent queries apart by id', async () => {
+    const { core, storage } = await loaded();
+    const first = core.rows(QUERY);
+    const second = core.rows({ ...QUERY, offset: 50 });
+    await drain();
+    const [a, b] = storage.received;
+    if (a?.kind !== 'rows' || b?.kind !== 'rows') throw new Error('expected two rows requests');
+    storage.end.send({ kind: 'rows-result', id: b.id, page: { total: 2, rows: [] } });
+    storage.end.send({ kind: 'rows-result', id: a.id, page: { total: 1, rows: [] } });
+    expect((await first).total).toBe(1);
+    expect((await second).total).toBe(2);
+  });
+
+  it('rejects with storage reason on a failed reply', async () => {
+    const { core, storage, errors } = await loaded();
+    const added = core.addFolder('/nope');
+    storage.end.send({
+      kind: 'failed',
+      id: (await lastRequest(storage)).id,
+      reason: 'not a folder',
+    });
+    await expect(added).rejects.toThrow('not a folder');
+    expect(errors).toEqual([]);
+  });
+
+  it('rejects on a reply of the wrong kind', async () => {
+    const { core, storage } = await loaded();
+    const rows = core.rows(QUERY);
+    storage.end.send({ kind: 'tree-result', id: (await lastRequest(storage)).id, nodes: [] });
+    await expect(rows).rejects.toThrow('unexpected');
+  });
+
+  it('rejects after 5 s without an answer', async () => {
+    const { core, clock } = await loaded();
+    const rows = core.rows(QUERY);
+    const settled = expect(rows).rejects.toThrow('did not answer');
+    clock.advance(4999);
+    await drain();
+    clock.advance(1);
+    await settled;
+    expect(clock.count).toBe(0);
+  });
+
+  it('rejects at once with no storage link', async () => {
+    const { core } = setup();
+    await expect(core.tree(null)).rejects.toThrow('not connected');
+    await expect(core.addFolder('/x')).rejects.toThrow('not connected');
+  });
+
+  it('rejects every pending query when storage re-attaches', async () => {
+    const { core, storage } = await loaded();
+    const rows = core.rows(QUERY);
+    const tree = core.tree(null);
+    await drain();
+    const settled = Promise.all([
+      expect(rows).rejects.toThrow('re-attached'),
+      expect(tree).rejects.toThrow('re-attached'),
+    ]);
+    const next = storageEnd();
+    void core.attachStorage(next.coreEnd);
+    await settled;
+    // A late reply on the old link finds nothing waiting.
+    storage.end.send({ kind: 'rows-result', id: 1, page: { total: 0, rows: [] } });
+    await drain();
+  });
+});
+
+describe('collection broadcasts', () => {
+  it('puts sources and the revision in the snapshot, replacing rather than mutating', async () => {
+    const { core, storage } = await loaded();
+    const before = core.getSnapshot();
+    expect(before).toMatchObject({ sources: [], collectionRevision: 0, selection: null });
+    storage.end.send({ kind: 'sources', sources: [SOURCE] });
+    storage.end.send({ kind: 'collection-changed', revision: 4 });
+    await drain();
+    expect(core.getSnapshot()).toMatchObject({ sources: [SOURCE], collectionRevision: 4 });
+    expect(before.sources).toEqual([]);
+  });
+
+  it('still ignores malformed broadcasts and replies without a numeric id', async () => {
+    const { core, storage } = await loaded();
+    const before = core.getSnapshot();
+    storage.end.send({ kind: 'saved' } as unknown as StorageOutbound);
+    storage.end.send({ kind: 'collection-changed', revision: 'x' } as unknown as StorageOutbound);
+    storage.end.send({ kind: 'sources', sources: null } as unknown as StorageOutbound);
+    await drain();
+    expect(core.getSnapshot()).toBe(before);
+  });
+});
+
+describe('library settings and selection', () => {
+  it('saves a grouping or column change at once and never switches title off', async () => {
+    const { core, storage } = await loaded();
+    core.setGrouping('bpm', false);
+    core.setColumn('folder', true);
+    core.setColumn('title', false);
+    core.setGrouping('bpm', false);
+    const { library } = core.getSnapshot().settings;
+    expect(library.groupings.bpm).toBe(false);
+    expect(library.columns.folder).toBe(true);
+    expect(library.columns.title).toBe(true);
+    await drain();
+    expect(storage.saves()).toHaveLength(2);
+    const last = storage.saves().at(-1);
+    expect(last?.kind === 'save' && last.patch.settings?.library).toEqual(library);
+  });
+
+  it('holds the selection in the snapshot without saving it', async () => {
+    const { core, storage } = await loaded();
+    const selection = {
+      sidHash: 'abc',
+      subtune: null,
+      title: 'Delta',
+      fileTitle: 'Delta',
+      fileName: 'Delta.sid',
+      subtunes: 1,
+      sids: 1,
+      fm: false,
+    };
+    core.select(selection);
+    expect(core.getSnapshot().selection).toBe(selection);
+    core.select(null);
+    expect(core.getSnapshot().selection).toBeNull();
+    await drain();
+    expect(storage.saves()).toHaveLength(0);
+  });
+});

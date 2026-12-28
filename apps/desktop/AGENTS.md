@@ -145,9 +145,13 @@ process talk directly.
   [`apps/storage/AGENTS.md`](../storage/AGENTS.md).
 - **Changed `ShellBridge`, `normalizeSnapshot` or a storage message in `apps/core`?** `preload.cts`
   implements `ShellBridge` and `storage-client.ts` speaks the storage messages. The channel names
-  (`live-sid:chrome`, `live-sid:flush`, `live-sid:flushed`, `live-sid:action`, `live-sid:port`) are
+  (`live-sid:chrome`, `live-sid:flush`, `live-sid:flushed`, `live-sid:action`, `live-sid:port`,
+  `live-sid:pick-folder`) are
   strings shared by `preload.cts` and `main.ts`, so renaming one compiles and silently breaks the
-  other. Detail: [`apps/core/AGENTS.md`](../core/AGENTS.md).
+  other. `live-sid:pick-folder` is an `invoke`/`handle` pair: main answers only the live window's
+  `webContents` and returns the chosen path or `null`; main relays nothing else of the collection,
+  because the renderer sends the path to storage over its own port. Detail:
+  [`apps/core/AGENTS.md`](../core/AGENTS.md).
 - **Changed a port message (`{ liveSidPort }`), the `live-sid:chrome` IPC or `ShellBridge`?**
   `apps/ui`'s `bridge.ts` receives the ports and calls the bridge, and `chrome.ts` sends the colors
   and height main validates in `chrome.ts` here; a mismatch compiles on both sides and fails in the

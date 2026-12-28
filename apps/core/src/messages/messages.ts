@@ -1,3 +1,12 @@
+import type {
+  NodeRef,
+  RowsPage,
+  RowsQuery,
+  SourceId,
+  SourceInfo,
+  SubtuneRow,
+  TreeNodeInfo,
+} from '../collection/types.js';
 import type { DeviceTypeInfo } from '../devices/device-type.js';
 import type {
   Device,
@@ -51,10 +60,29 @@ export interface StoredPatch {
 
 export type StorageInbound =
   | { readonly kind: 'load'; readonly id: number }
-  | { readonly kind: 'save'; readonly id: number; readonly patch: StoredPatch };
+  | { readonly kind: 'save'; readonly id: number; readonly patch: StoredPatch }
+  | { readonly kind: 'add-folder'; readonly id: number; readonly path: string }
+  | { readonly kind: 'remove-source'; readonly id: number; readonly source: SourceId }
+  /** `node` null = the roots: one per grouping but sources, then one per source. */
+  | { readonly kind: 'tree'; readonly id: number; readonly node: NodeRef | null }
+  | { readonly kind: 'rows'; readonly id: number; readonly query: RowsQuery }
+  | { readonly kind: 'subtunes'; readonly id: number; readonly sidHash: string };
 
 export type StorageOutbound =
   /** Raw; core normalizes. */
   | { readonly kind: 'loaded'; readonly id: number; readonly snapshot: unknown }
   | { readonly kind: 'saved'; readonly id: number }
-  | { readonly kind: 'failed'; readonly id: number; readonly reason: string };
+  | { readonly kind: 'failed'; readonly id: number; readonly reason: string }
+  | { readonly kind: 'source-added'; readonly id: number; readonly source: SourceInfo }
+  | { readonly kind: 'source-removed'; readonly id: number }
+  | { readonly kind: 'tree-result'; readonly id: number; readonly nodes: readonly TreeNodeInfo[] }
+  | { readonly kind: 'rows-result'; readonly id: number; readonly page: RowsPage }
+  | {
+      readonly kind: 'subtunes-result';
+      readonly id: number;
+      readonly subtunes: readonly SubtuneRow[];
+    }
+  /** Broadcast, and sent on connect. Carries no `id`. */
+  | { readonly kind: 'sources'; readonly sources: readonly SourceInfo[] }
+  /** Broadcast, coalesced by storage. Carries no `id`. */
+  | { readonly kind: 'collection-changed'; readonly revision: number };
