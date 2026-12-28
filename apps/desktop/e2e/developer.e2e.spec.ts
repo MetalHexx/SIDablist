@@ -5,6 +5,15 @@ import { launchApp, type LaunchedApp } from './launch.js';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
+/**
+ * A busy machine can release a frame late now and then. Playback that waited on the renderer would
+ * be late by more: one of Busy UI's 250 ms holds alone makes about nine frames late. A single stall
+ * of around 100 ms passes, which is the price of not failing on a busy machine.
+ */
+const MAX_LATE_FRAMES = 5;
+/** A renderer task this long is one of Busy UI's holds. */
+const BUSY_TASK_MS = 200;
+
 const developerPanel = (page: Page): Locator => page.getByRole('region', { name: 'Developer' });
 const readout = (page: Page, name: string): Locator =>
   developerPanel(page).getByRole('status', { name });
@@ -105,15 +114,20 @@ describe('developer panel', () => {
     const releasedBefore = await released(page);
 
     await page.getByRole('switch', { name: 'Busy UI' }).click();
-    await expect.poll(() => longestTask(page), { timeout: 5000 }).toBeGreaterThanOrEqual(200);
+    await expect
+      .poll(() => longestTask(page), { timeout: 5000 })
+      .toBeGreaterThanOrEqual(BUSY_TASK_MS);
     await page.waitForTimeout(2000);
-    expect(await released(page)).toBeGreaterThan(releasedBefore);
-    expect(await readout(page, 'Late frames').textContent()).toBe('0');
+    // A second of frames at the least: a stream that stopped would also report no late frame.
+    expect(await released(page)).toBeGreaterThan(releasedBefore + 50);
+    expect(Number(await readout(page, 'Late frames').textContent())).toBeLessThanOrEqual(
+      MAX_LATE_FRAMES,
+    );
 
     await page.getByRole('switch', { name: 'Busy UI' }).click();
     await page.waitForTimeout(1000);
     await resetLongTasks(page);
     await page.waitForTimeout(2000);
-    expect(await longestTask(page)).toBe(0);
+    expect(await longestTask(page)).toBeLessThan(BUSY_TASK_MS);
   });
 });

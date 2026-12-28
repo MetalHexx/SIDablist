@@ -86,11 +86,11 @@ describe('releasing scheduled packets in real time', () => {
     expect(released).toEqual(timestamps);
     expect(Math.min(...lateness)).toBeGreaterThanOrEqual(0);
     // A healthy release is a fraction of a millisecond late. A spin that has broken falls back to
-    // the wake's own granularity (up to a Windows tick, 15.6 ms), which the 90th percentile sees and
-    // the median would not. The worst single release is left out: one scheduler stall on a busy
-    // host would fail it with nothing wrong in the code.
+    // the wake's own granularity (up to a Windows tick, 15.6 ms), which the 95th percentile sees and
+    // the median would not. The worst few releases are left out: a scheduler stall on a busy host
+    // would fail it with nothing wrong in the code.
     expect(median(lateness)).toBeLessThan(5);
-    expect(percentile(lateness, 0.9)).toBeLessThan(15);
+    expect(percentile(lateness, 0.95)).toBeLessThan(15);
     // The thread decides and records on its own converted clock, so lateness alone cannot show a
     // constant error in it. The caller's clock, read as each reading is drained, does.
     expect(ahead).toBe(0);

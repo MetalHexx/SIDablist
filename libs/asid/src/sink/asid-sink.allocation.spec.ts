@@ -65,7 +65,8 @@ describe('the ASID sink on the frame path', () => {
       sink.retime(microseconds(FRAME_INTERVAL_MS * 1000));
       expect(sink.readAt().inFlight).toBeGreaterThan(0);
     }
-    expect(port.sends).toBe(STRETCHES * 3 * STRETCH_LENGTH);
+    // Every delivery reached the port, in the measured stretches and in the helper's warmup.
+    expect(port.sends).toBe(tick);
     expect(observedAheadMs).toBe(40);
   });
 

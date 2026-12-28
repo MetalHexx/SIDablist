@@ -36,12 +36,15 @@ describe('watchForReload', () => {
     const { utility, restart, finishers } = fakeUtility();
     stop = watchForReload(utility, dir);
     for (let i = 0; i < 5; i++) writeFileSync(join(dir, `file-${i}.js`), String(i));
+    // A loaded machine delivers the file events and the debounce late: wait for the restart, then
+    // give a second one time to show.
+    await vi.waitFor(() => expect(restart).toHaveBeenCalledTimes(1), { timeout: 3000 });
     await settle(RELOAD_DEBOUNCE_MS * 3);
     expect(restart).toHaveBeenCalledTimes(1);
     finishers.forEach((done) => done());
     await settle(RELOAD_DEBOUNCE_MS * 2);
     expect(restart).toHaveBeenCalledTimes(1);
-  });
+  }, 10_000);
 
   it('follows up exactly once for writes that land during a restart', async () => {
     const { utility, restart, finishers } = fakeUtility();

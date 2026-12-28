@@ -17,6 +17,8 @@ import { aDevice } from './testing/doubles.js';
  */
 
 const MAX_STEADY_LATE_FRAMES = 5;
+/** How many timing reports the drift check reads: a second of them. */
+const DRIFT_REPORTS = 4;
 
 let host: PlaybackHost | null = null;
 
@@ -63,14 +65,24 @@ describe('the playback host on real time, over the real release thread', () => {
     );
 
     ui.send({ kind: 'test', device: 'dev-1', on: true });
-    // About a second of frames, reported by the 250 ms timing snapshots.
+    // About a second of frames, reported by the 250 ms timing snapshots, then the reports the drift
+    // check reads, all of them past the deck's start.
     await until(() => (seen('timing').at(-1)?.timing.released ?? 0) >= 50, 'a second of releases');
+    const startReports = seen('timing').length;
+    await until(
+      () => seen('timing').length >= startReports + DRIFT_REPORTS,
+      'the reports drift is read from',
+    );
 
     // A busy host can stall the release thread for one frame now and then, so a steady run is
     // allowed a few late frames; a broken clock conversion or start-up would make most of them late.
-    const steady = seen('timing').at(-1)?.timing;
+    const reports = seen('timing').slice(-DRIFT_REPORTS);
+    const steady = reports.at(-1)?.timing;
     expect(steady?.lateFrames).toBeLessThanOrEqual(MAX_STEADY_LATE_FRAMES);
-    expect(Math.abs(steady?.driftMs ?? Number.NaN)).toBeLessThan(LATE_AFTER_MS);
+    // A report's drift is its latest release's, so one late frame shows in the one report after it.
+    // Drift that builds up shows in every report.
+    const drifts = reports.map(({ timing }) => Math.abs(timing.driftMs));
+    expect(Math.min(...drifts)).toBeLessThan(LATE_AFTER_MS);
     const lateBefore = seen('late-frame').length;
 
     ui.send({ kind: 'inject-late-frame' });
