@@ -3,6 +3,11 @@ export {
   TOP_BAR_HEIGHT_PX,
   TREE_ROW_HEIGHT_PX,
 } from './styling/tokens/sizes.js';
+export {
+  virtualWindow,
+  type VirtualWindow,
+  type VirtualWindowInput,
+} from './utils/virtual-window.js';
 
 export { default as Badge, type BadgeVariant } from './components/atoms/badge/Badge.svelte';
 export {
@@ -47,6 +52,7 @@ export { default as Dialog } from './components/organisms/dialog/Dialog.svelte';
 export { default as SideNav } from './components/organisms/side-nav/SideNav.svelte';
 export { default as TopBar } from './components/organisms/top-bar/TopBar.svelte';
 export { default as ItemList } from './components/organisms/item-list/ItemList.svelte';
+export { default as Tree, type TreeRow } from './components/organisms/tree/Tree.svelte';
 export { default as SelectableList } from './components/organisms/selectable-list/SelectableList.svelte';
 
 export { default as AppShell } from './components/templates/app-shell/AppShell.svelte';

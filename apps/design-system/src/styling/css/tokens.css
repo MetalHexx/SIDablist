@@ -97,6 +97,7 @@
   --size-tree-row: 24px;
   --size-grid-row: 26px;
   --size-indent: var(--p-size-14);
+  --size-chevron: var(--p-size-12);
   --size-stat-row: 30px;
   --size-list-head: 36px;
   --size-nav-item: 28px;
