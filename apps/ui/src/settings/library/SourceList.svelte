@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { SourceInfo } from '@live-sid/core';
   import { Badge, Icon, IconButton, ItemList, ProgressBar } from '@live-sid/design-system';
+  import { formatTunes } from '../../browser/format.js';
 
   interface Props {
     sources: readonly SourceInfo[];
@@ -25,12 +26,14 @@
       {#if source.status === 'reading'}
         <span>Reading</span>
         <ProgressBar value={source.read} max={source.total} label={`Reading ${source.name}`} />
-        <span class="figures">{count(source.read)} of {count(source.total)}</span>
+        {#if source.total > 0}
+          <span class="figures">{count(source.read)} of {count(source.total)}</span>
+        {/if}
       {:else}
         {#if source.status === 'offline'}
           <Badge variant="missing">Offline</Badge>
         {/if}
-        <span class="figures">{count(source.tunes)} tunes</span>
+        <span class="figures">{formatTunes(source.tunes)}</span>
       {/if}
     </span>
     <IconButton label={`Remove ${source.name}`} icon="trash" onclick={() => onremove(source.id)} />

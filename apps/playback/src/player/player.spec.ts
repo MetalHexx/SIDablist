@@ -302,7 +302,7 @@ describe('playback host: the player', () => {
     r = await rig([aDevice()], []);
     await r.tell(play('master'));
     expect(await r.untilState((s) => s.status === 'failed', 'the missing tune')).toMatchObject({
-      reason: TUNE_NOT_FOUND,
+      reason: 'The file could not be found. Its folder may be offline or removed.',
     });
     await r.tell(play('master', 1));
     expect(await r.untilState((s) => s.status === 'failed', 'the missing tune')).toMatchObject({

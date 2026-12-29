@@ -180,6 +180,7 @@ export interface TuneSelection {
   readonly subtunes: number;
   readonly sids: number;
   readonly fm: boolean;
+  readonly readable: boolean;
 }
 
 export interface LibrarySettings {

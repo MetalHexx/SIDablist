@@ -13,19 +13,14 @@ function port(onClose: () => void): EmitterPortLike {
 }
 
 describe('createStorageLink', () => {
-  it('has no link until storage connects', () => {
-    expect(createStorageLink().current()).toBeNull();
-  });
-
   it('keeps the latest port and closes the one it replaces', () => {
     const link = createStorageLink();
     const closed: string[] = [];
     const first = port(() => closed.push('first'));
     const second = port(() => closed.push('second'));
     link.replace(first);
-    expect(link.current()).toBe(first);
+    expect(closed).toEqual([]);
     link.replace(second);
-    expect(link.current()).toBe(second);
     expect(closed).toEqual(['first']);
   });
 });

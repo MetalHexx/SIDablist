@@ -32,7 +32,7 @@ import {
   type ViewId,
   type ZoomLevel,
 } from '../model/index.js';
-import { STOPPED_PLAYER, playability, playerDevice } from '../player/index.js';
+import { STOPPED_PLAYER, playRefusal, playerDevice } from '../player/index.js';
 import type { AppCore, AppCoreOptions, AppSnapshot, SettingsPage } from './types.js';
 
 const DEFAULT_SAVE_DELAY_MS = 250;
@@ -511,7 +511,7 @@ export function createAppCore(options: AppCoreOptions): AppCore {
       const { selection } = snapshot;
       if (selection === null) return;
       const device = playerDevice(snapshot.devices, snapshot.states);
-      if (device === null || playability(selection, device) !== null) return;
+      if (device === null || playRefusal(selection, device) !== null) return;
       playback?.send({
         kind: 'play',
         device: device.id,

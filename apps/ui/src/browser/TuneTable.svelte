@@ -2,7 +2,7 @@
   import {
     COLUMNS,
     COLUMN_LABELS,
-    playability,
+    playRefusal,
     playerDevice,
     type ColumnId,
     type Device,
@@ -72,8 +72,6 @@
 
   const NUMBERS: ReadonlySet<ColumnId> = new Set(['year', 'length', 'bpm', 'subtunes', 'sids']);
 
-  const UNREADABLE = 'Unreadable file.';
-
   const gridColumns = $derived<TreeGridColumn[]>(
     COLUMNS.filter((id) => columns[id]).map((id) => ({
       id,
@@ -110,9 +108,7 @@
 
   function gridRow(entry: TableEntry): TreeGridRow {
     const { file } = entry;
-    const reason = file.readable
-      ? playability({ sids: file.sids, fm: file.fm }, device)
-      : UNREADABLE;
+    const reason = playRefusal(file, device);
     const dimming = reason === null ? {} : { dimmed: true, description: reason };
     const playing = player.status === 'playing' && player.sidHash === file.sidHash;
 

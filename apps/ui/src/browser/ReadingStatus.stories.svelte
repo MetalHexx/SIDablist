@@ -20,3 +20,12 @@
     );
   }}
 />
+
+<Story
+  name="Nothing found yet"
+  args={{ read: 0, total: 0 }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByRole('status').textContent).toBe('Reading HVSC');
+    await expect(canvas.queryByText('0 / 0')).not.toBeInTheDocument();
+  }}
+/>

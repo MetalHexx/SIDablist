@@ -492,12 +492,27 @@ describe('open files', () => {
       subtunes: 5,
       sids: 1,
       fm: false,
+      readable: true,
     });
     expect(t.view.selectedRowId).toBe('h3');
     t.view.selectRow('h3#2');
     expect(t.select.mock.lastCall?.[0]).toMatchObject({ subtune: 2, title: 'Second' });
     t.view.selectRow('h3#1');
     expect(t.select.mock.lastCall?.[0]).toMatchObject({ subtune: 1, title: 'Tune h3' });
+    t.done();
+  });
+
+  it('carries an unreadable file into its selection', async () => {
+    const t = setup();
+    t.rows.mockImplementation(async () => ({
+      total: 1,
+      rows: [file(0, 'h', { readable: false })],
+    }));
+    await settle();
+    t.view.selectNode(key(COMPOSERS));
+    await settle();
+    t.view.selectRow('h0');
+    expect(t.select.mock.lastCall?.[0]).toMatchObject({ readable: false });
     t.done();
   });
 });

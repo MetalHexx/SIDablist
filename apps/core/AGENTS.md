@@ -17,7 +17,8 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
 - `layout/`, `keys/`, `devices/` — pure rules over those records. No timers, no I/O.
 - `messages/` — the message unions both processes speak, `Link`, and the adapters from a real port.
 - `player/` — `PlayerState`, and the rules over it: `playerDevice` (which device plays), `playability`
-  (the reasons a device cannot play a tune) and `NO_PLAYER_DEVICE`.
+  (the reasons a device cannot play a tune), `playRefusal` (an unreadable file, else `playability`) and
+  `NO_PLAYER_DEVICE`.
 - `core/` — `createAppCore`, the model and its choices behind `getSnapshot`/`subscribe`.
 
 ## Conventions
@@ -42,9 +43,11 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
 - **Activity, timing and the player's position never touch the snapshot.** They arrive too often to
   re-render the app; a change that routes them through `commit` makes the UI redraw on every frame.
   Only `player-state` is committed.
-- **`playability` judges chip count and FM only.** Those are the two reasons a row is dimmed. With no
-  device it refuses nothing, and the player alone says `NO_PLAYER_DEVICE`; `AppCore.play()` refuses
-  with no device or an unplayable tune, so playback is never asked to.
+- **`playRefusal` is the one rule for whether a tune may play.** The row dimming, the player card and
+  `AppCore.play()` all read it: an unreadable file is refused with or without a device, and
+  everything else by `playability`, which judges chip count and FM only. With no device `playability`
+  refuses nothing, and the player alone says `NO_PLAYER_DEVICE`; `play()` also refuses with no
+  device, so playback is never asked to.
 - **Only the first `attachStorage` loads.** Core's in-memory model is the authority, so a re-forked
   storage process gets no reload. Making a later attach reload loses whatever was still unsaved.
 - **Saves are tracked to their answer.** `flush()` waits on them, and the shell calls it before the

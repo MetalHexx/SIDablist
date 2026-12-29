@@ -4,7 +4,6 @@ import type { EmitterPortLike } from '@live-sid/core';
 export interface StorageLink {
   /** Keeps `port` as the current link and closes the one it replaces. */
   replace(port: EmitterPortLike): void;
-  current(): EmitterPortLike | null;
 }
 
 export function createStorageLink(): StorageLink {
@@ -14,6 +13,5 @@ export function createStorageLink(): StorageLink {
       latest?.close();
       latest = port;
     },
-    current: () => latest,
   };
 }

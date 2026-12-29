@@ -130,6 +130,7 @@ function selectionOf(file: FileRow, subtune: SubtuneRow | null): TuneSelection {
     subtunes: file.subtunes,
     sids: file.sids,
     fm: file.fm,
+    readable: file.readable,
   };
 }
 

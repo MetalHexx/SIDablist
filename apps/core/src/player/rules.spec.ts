@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Device } from '../model/types.js';
-import { playability, playerDevice } from './rules.js';
+import { playRefusal, playability, playerDevice } from './rules.js';
 
 function device(overrides: Partial<Device>): Device {
   return {
@@ -62,5 +62,21 @@ describe('playability', () => {
   it('is null for a tune the device can play, and with no device to judge against', () => {
     expect(playability({ sids: 2, fm: false }, device({ chips: ['6581', '8580'] }))).toBeNull();
     expect(playability({ sids: 7, fm: true }, null)).toBeNull();
+  });
+});
+
+describe('playRefusal', () => {
+  it('refuses an unreadable tune first, with or without a device', () => {
+    const tune = { readable: false, sids: 2, fm: true };
+    expect(playRefusal(tune, device({}))).toBe('Unreadable file.');
+    expect(playRefusal(tune, null)).toBe('Unreadable file.');
+  });
+
+  it('judges a readable tune by playability', () => {
+    expect(playRefusal({ readable: true, sids: 2, fm: false }, device({}))).toBe(
+      'Needs 2 SIDs. TeensyROM 1 has 1.',
+    );
+    expect(playRefusal({ readable: true, sids: 1, fm: false }, device({}))).toBeNull();
+    expect(playRefusal({ readable: true, sids: 7, fm: true }, null)).toBeNull();
   });
 });

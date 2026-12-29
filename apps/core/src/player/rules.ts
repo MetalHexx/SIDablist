@@ -27,3 +27,14 @@ export function playability(
   if (tune.fm) return `Needs an FM chip. ${device.name} has none.`;
   return null;
 }
+
+/**
+ * Why Play is refused for `tune` on `device`, or null when it is not: an unreadable file whatever
+ * the device, else `playability`.
+ */
+export function playRefusal(
+  tune: { readonly readable: boolean; readonly sids: number; readonly fm: boolean },
+  device: Device | null,
+): string | null {
+  return tune.readable ? playability(tune, device) : 'Unreadable file.';
+}

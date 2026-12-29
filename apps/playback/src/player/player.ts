@@ -26,8 +26,8 @@ import { createTimingMeter, type TimingMeter } from '../timing/timing-meter.js';
 const DECK = 'player';
 const TUNE_PREFIX = 'sid:';
 
-/** What the player says when the library no longer holds the tune. */
-export const TUNE_NOT_FOUND = 'The tune is no longer in the library.';
+/** What the player says when storage cannot give the tune: removed, or its folder offline. */
+export const TUNE_NOT_FOUND = 'The file could not be found. Its folder may be offline or removed.';
 
 export interface PlayerDeps {
   readonly time: TimeSource;

@@ -64,6 +64,23 @@
 />
 
 <Story
+  name="One tune"
+  args={{ sources: [{ ...WATCHING, read: 1, total: 1, tunes: 1 }] }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText('1 tune')).toBeVisible();
+  }}
+/>
+
+<Story
+  name="Reading, nothing found yet"
+  args={{ sources: [{ ...READING, read: 0, total: 0, tunes: 0 }] }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText('Reading')).toBeVisible();
+    await expect(canvas.queryByText('0 of 0')).not.toBeInTheDocument();
+  }}
+/>
+
+<Story
   name="Offline"
   args={{ sources: [OFFLINE] }}
   play={async ({ canvas }) => {

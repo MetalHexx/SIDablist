@@ -19,7 +19,9 @@ or code, that a small 6502 driver plays as a register script, one step at a time
   the latest only, the previous one closed, and handed to the host as its tune-store link), `smoke`
   (replies `{ binding, worker, analysis, outputs }`) and `shutdown` (disposes the host, exits 0). Logs go
   to stdout prefixed `[playback] `. It raises its own priority to high first (never realtime), so the
-  frames' release wins the processor over storage and the renderer while a collection is read.
+  frames' release wins the processor over storage and the renderer while a collection is read. On Linux
+  and macOS raising it normally fails without privileges (it logs a warning and runs on), so the
+  zero-late-frames measurements hold only where the priority is raised.
 - `src/host.ts` — `createPlaybackHost`: serves any number of links, sends every outbound message to
   all of them, and gives a new link `device-types`, `outputs`, `test-state` and `player-state`. It holds
   the test runner and the player, and each stops the other.

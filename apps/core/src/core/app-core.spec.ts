@@ -384,6 +384,7 @@ describe('the player', () => {
     subtunes: 3,
     sids: 1,
     fm: false,
+    readable: true,
   };
 
   async function withDevice(chips: readonly ('6581' | '8580')[] = ['6581']) {
@@ -430,6 +431,8 @@ describe('the player', () => {
     core.select({ ...selection, sids: 2 });
     core.play();
     core.select({ ...selection, fm: true });
+    core.play();
+    core.select({ ...selection, readable: false });
     core.play();
     await drain();
     expect(playback.received).toEqual([]);
@@ -701,6 +704,7 @@ describe('library settings and selection', () => {
       subtunes: 1,
       sids: 1,
       fm: false,
+      readable: true,
     };
     core.select(selection);
     expect(core.getSnapshot().selection).toBe(selection);

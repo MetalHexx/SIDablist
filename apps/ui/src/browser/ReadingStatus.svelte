@@ -15,7 +15,10 @@
   /** How often the screen-reader text may change; the visible figures change as often as they arrive. */
   const ANNOUNCE_MS = 2000;
 
-  const figures = $derived(`${read.toLocaleString('en-US')} / ${total.toLocaleString('en-US')}`);
+  /** Null while nothing has been found yet: there is nothing to count against. */
+  const figures = $derived(
+    total === 0 ? null : `${read.toLocaleString('en-US')} / ${total.toLocaleString('en-US')}`,
+  );
   const label = $derived(`Reading ${name}`);
 
   const tick = createSubscriber((update) => {
@@ -26,14 +29,16 @@
   // Recomputes on the timer alone: the figures it reads are untracked.
   const announced = $derived.by(() => {
     tick();
-    return untrack(() => `${label}, ${figures}`);
+    return untrack(() => (figures === null ? label : `${label}, ${figures}`));
   });
 </script>
 
 <div class="reading">
   <span class="label" aria-hidden="true">{label}</span>
   <ProgressBar value={read} max={total} {label} />
-  <span class="figures" aria-hidden="true">{figures}</span>
+  {#if figures !== null}
+    <span class="figures" aria-hidden="true">{figures}</span>
+  {/if}
   <span class="visually-hidden" role="status">{announced}</span>
 </div>
 
