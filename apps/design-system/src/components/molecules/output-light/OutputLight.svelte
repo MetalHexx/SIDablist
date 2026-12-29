@@ -71,7 +71,7 @@
     .out[data-warning] {
       border-color: var(--warning);
       background: var(--warning-tint);
-      color: var(--warning);
+      color: var(--foreground);
     }
 
     .light {

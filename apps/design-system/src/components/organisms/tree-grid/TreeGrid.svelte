@@ -93,9 +93,14 @@
   let viewport: HTMLElement | undefined;
   let scrollTop = $state(0);
   let clientHeight = $state(0);
+  /** Where the last focused row is, or -1. It follows the row while the row is rendered. */
   let activeIndex = $state(-1);
+  /** That row's id, which is what identifies it as rows move. Null until its page arrives. */
+  let activeId: string | null = null;
   /** A focused row whose page had not arrived, so selection (which follows focus) is still owed. */
   let pendingSelect = $state<number | null>(null);
+  /** Whether the grid or a row held focus before an update, so it is owed back afterwards. */
+  let owesFocus = false;
 
   /** The sticky header covers the top of the viewport, so the rows have the rest of it. */
   const bodyHeight = $derived(Math.max(0, clientHeight - GRID_ROW_HEIGHT_PX));
@@ -153,14 +158,75 @@
     return () => (viewport = undefined);
   };
 
+  /** Records the row at an index as the active one. */
+  function activate(index: number) {
+    const id = rowAt(index)?.id;
+    // A placeholder at the same position keeps the id: it is the same row with its page dropped.
+    if (id !== undefined || index !== activeIndex) activeId = id ?? null;
+    activeIndex = index;
+  }
+
+  /** The rendered entry of the active row: found by id, else by position while either has none. */
+  function activeEntry() {
+    return (
+      entries.find(({ row }) => row !== null && row.id === activeId) ??
+      entries.find(({ index, row }) => index === activeIndex && (row === null || activeId === null))
+    );
+  }
+
+  /**
+   * Rows are recycled by slot, so an update can move the focused element, which drops focus, or
+   * leave it showing another row. This notes, before the DOM changes, that focus is owed back.
+   */
+  function noteFocus() {
+    void entries;
+    void resetKey;
+    // The grid or one of its rows; a header's sort button keeps its own focus.
+    const focused = document.activeElement;
+    owesFocus =
+      focused instanceof HTMLElement &&
+      viewport?.contains(focused) === true &&
+      (focused === viewport || focused.dataset['index'] !== undefined);
+  }
+
+  $effect.pre(noteFocus);
+
   let lastResetKey = untrack(() => resetKey);
 
-  /** Scrolls to the top each time `resetKey` changes. */
+  /** Scrolls to the top, and forgets the active row, each time `resetKey` changes. */
   const scrollOnReset: Attachment<HTMLElement> = (node) => {
     if (resetKey === lastResetKey) return;
     lastResetKey = resetKey;
+    activeIndex = -1;
+    activeId = null;
+    pendingSelect = null;
     node.scrollTop = 0;
     scrollTop = 0;
+  };
+
+  /**
+   * After an update, follows the active row to its new position and gives back the focus it held.
+   * While that row is not rendered the grid holds focus, and its keys carry on from `activeIndex`.
+   */
+  const keepFocus: Attachment<HTMLElement> = (node) => {
+    void entries;
+    void resetKey;
+    untrack(() => {
+      const entry = activeEntry();
+      if (entry) {
+        activeIndex = entry.index;
+        activeId = entry.row?.id ?? activeId;
+      }
+      if (!owesFocus) return;
+      owesFocus = false;
+      const focused = document.activeElement;
+      // Focus that something else has since taken stays there.
+      if (focused !== document.body && !node.contains(focused)) return;
+      const target = entry
+        ? node.querySelector<HTMLElement>(`[data-index="${entry.index}"]`)
+        : node;
+      if (target !== focused) target?.focus({ preventScroll: true });
+    });
   };
 
   /** Tells the app which rows are in the window, each time that range changes. */
@@ -197,7 +263,7 @@
    * has not arrived is selected when it does.
    */
   async function moveTo(index: number) {
-    activeIndex = index;
+    activate(index);
     reveal(index);
     const row = rowAt(index);
     if (row) select(row.id);
@@ -219,7 +285,7 @@
   function onkeydown(event: KeyboardEvent, index: number) {
     if (event.target !== event.currentTarget) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const row = rowAt(index);
+    const row = index >= 0 ? rowAt(index) : null;
     const last = rowCount - 1;
     const page = Math.max(1, Math.floor(bodyHeight / GRID_ROW_HEIGHT_PX));
     let target = -1;
@@ -259,7 +325,10 @@
         return;
     }
     event.preventDefault();
-    if (target >= 0 && target !== index) void moveTo(target);
+    // Pressed on the grid, standing in for a row that is not rendered: bring the row back.
+    if (event.currentTarget === viewport && index >= 0) reveal(index);
+    // An empty grid has no row to owe a selection to.
+    if (target >= 0 && target <= last && target !== index) void moveTo(target);
   }
 
   function onclick(event: MouseEvent, index: number) {
@@ -276,11 +345,14 @@
   role="treegrid"
   aria-label={label}
   aria-rowcount={rowCount + 1}
+  tabindex="-1"
+  onkeydown={(event) => onkeydown(event, Math.min(activeIndex, rowCount - 1))}
   bind:clientHeight
   {@attach mount}
   {@attach scrollOnReset}
   {@attach reportRange}
   {@attach settleSelection}
+  {@attach keepFocus}
   onscroll={(event) => (scrollTop = event.currentTarget.scrollTop)}
   style:--grid-columns={template}
 >
@@ -324,7 +396,7 @@
           style:--grid-level={row ? row.level - 1 : 0}
           onclick={(event) => onclick(event, index)}
           onkeydown={(event) => onkeydown(event, index)}
-          onfocusin={() => (activeIndex = index)}
+          onfocusin={() => activate(index)}
         >
           {#each columns as column, position (column.id)}
             <div
@@ -370,6 +442,7 @@
       block-size: 100%;
       overflow: hidden auto;
       scroll-padding-block-start: var(--size-grid-row);
+      outline-offset: calc(-1 * var(--size-ring));
 
       --icon-size: var(--size-icon-sm);
     }

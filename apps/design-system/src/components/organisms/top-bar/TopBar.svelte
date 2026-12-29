@@ -31,7 +31,7 @@
       block-size: var(--size-titlebar);
       padding-inline: var(--space-3);
       border-block-end: var(--size-line) solid var(--border);
-      background: var(--card);
+      background: var(--titlebar);
     }
 
     /* The window controls take the strip outside `titlebar-area`; outside a desktop shell the env()

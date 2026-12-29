@@ -46,7 +46,11 @@
     'activate',
     'large',
     'scrolled',
+    'recycled',
+    'above',
     'reset',
+    'owed',
+    'empty',
   ] as const;
   type Key = (typeof KEYS)[number];
 
@@ -162,6 +166,17 @@
     return { rowCount, rowAt: (index) => (index < rowCount ? fileRow(index) : null) };
   }
 
+  /** The files with `added` new rows ahead of them, as when a page is prepended. */
+  function filesBelow(added: number): Source {
+    return {
+      rowCount: added + 200,
+      rowAt: (index) =>
+        index < added
+          ? { ...fileRow(index), id: `added-${index}`, cells: { title: `Added ${index + 1}` } }
+          : fileRow(index - added),
+    };
+  }
+
   /** The row that has focus, by its position in the grid (the header is 1). */
   function focusedRowIndex(canvasElement: HTMLElement): number {
     return Number(canvasElement.ownerDocument.activeElement?.getAttribute('aria-rowindex'));
@@ -187,6 +202,9 @@
   const ARRIVAL_MS = 300;
 
   let resetKey = $state('first');
+  let added = $state(0);
+  let replaced = $state(false);
+  let filled = $state(false);
   let sorting = $state<TreeGridSort>({ column: 'title', direction: 'ascending' });
   let open = $state<Record<Key, string[]>>({
     ...perKey<string[]>(() => []),
@@ -609,10 +627,53 @@
     await expect(canvasElement.querySelectorAll('[role="row"][tabindex="0"]')).toHaveLength(1);
     grid.scrollTop = 0;
     await waitFor(() => expect(canvas.getByRole('row', { name: /File 1\b/ })).toBeVisible());
+    await waitFor(() => expect(canvas.getByRole('row', { name: /File 1\b/ })).toHaveFocus());
   }}
 >
   {#snippet template(args)}
     {@render harness('scrolled', args, filesOf(60_000))}
+  {/snippet}
+</Story>
+
+<Story
+  name="Arrow keys after the focused row scrolled away"
+  play={async ({ canvas, args }) => {
+    const grid = canvas.getByRole('treegrid', { name: 'Tunes' });
+    await userEvent.click(canvas.getByRole('row', { name: /^File 3\b/ }));
+    grid.scrollTop = 900_000;
+    await waitFor(() => expect(canvas.queryByRole('row', { name: /^File 3\b/ })).toBeNull());
+    await waitFor(() => expect(grid).toHaveFocus());
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => expect(canvas.getByRole('row', { name: /^File 4\b/ })).toHaveFocus());
+    await expect(args.onselect).toHaveBeenLastCalledWith('file-4');
+  }}
+>
+  {#snippet template(args)}
+    {@render harness('recycled', args, filesOf(60_000))}
+  {/snippet}
+</Story>
+
+<Story
+  name="Rows arriving above the focused row"
+  play={async ({ canvas, args }) => {
+    const grid = canvas.getByRole('treegrid', { name: 'Tunes' });
+    grid.scrollTop = 200;
+    const row = () => canvas.getByRole('row', { name: /^File 12\b/ });
+    await userEvent.click(await canvas.findByRole('row', { name: /^File 12\b/ }));
+    const scrolledTo = grid.scrollTop;
+    // A native click, so focus stays on the row.
+    canvas.getByRole('button', { name: 'Add rows above' }).click();
+    await waitFor(() => expect(row()).toHaveAttribute('aria-rowindex', '16'));
+    await waitFor(() => expect(row()).toHaveFocus());
+    await expect(grid.scrollTop).toBe(scrolledTo);
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => expect(canvas.getByRole('row', { name: /^File 13\b/ })).toHaveFocus());
+    await expect(args.onselect).toHaveBeenLastCalledWith('file-13');
+  }}
+>
+  {#snippet template(args)}
+    <Button size="sm" variant="outline" onclick={() => (added = 3)}>Add rows above</Button>
+    {@render harness('above', args, filesBelow(added))}
   {/snippet}
 </Story>
 
@@ -630,6 +691,51 @@
   {#snippet template(args)}
     <Button size="sm" variant="outline" onclick={() => (resetKey = 'second')}>New set</Button>
     {@render harness('reset', args, filesOf(60_000), args.onrange, resetKey)}
+  {/snippet}
+</Story>
+
+<Story
+  name="A key on an empty grid selects nothing later"
+  play={async ({ canvas, args }) => {
+    canvas.getByRole('treegrid', { name: 'Tunes' }).focus();
+    await userEvent.keyboard('{ArrowUp}{Home}{PageUp}');
+    // A native click, so focus stays on the grid.
+    canvas.getByRole('button', { name: 'Bring the rows' }).click();
+    await waitFor(() => expect(canvas.getByRole('row', { name: /^File 1\b/ })).toBeVisible());
+    await expect(args.onselect).not.toHaveBeenCalled();
+  }}
+>
+  {#snippet template(args)}
+    <Button size="sm" variant="outline" onclick={() => (filled = true)}>Bring the rows</Button>
+    {@render harness('empty', args, filesOf(filled ? 20 : 0))}
+  {/snippet}
+</Story>
+
+<Story
+  name="A new set forgets the focused row"
+  play={async ({ canvas, canvasElement, args }) => {
+    canvas.getAllByRole('row')[1].focus();
+    await userEvent.keyboard('{End}');
+    await waitFor(() => expect(focusedRowIndex(canvasElement)).toBe(61));
+    // A native click, so focus stays on the unloaded row.
+    canvas.getByRole('button', { name: 'Replace rows' }).click();
+    await waitFor(() => expect(canvas.getByRole('row', { name: /^File 1\b/ })).toBeVisible());
+    await expect(args.onselect).not.toHaveBeenCalled();
+    await expect(canvas.getByRole('treegrid', { name: 'Tunes' })).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => expect(canvas.getByRole('row', { name: /^File 1\b/ })).toHaveFocus());
+    await expect(args.onselect).toHaveBeenLastCalledWith('file-1');
+  }}
+>
+  {#snippet template(args)}
+    <Button size="sm" variant="outline" onclick={() => (replaced = true)}>Replace rows</Button>
+    {@render harness(
+      'owed',
+      args,
+      { rowCount: 60, rowAt: (index) => (replaced || index < 20 ? fileRow(index) : null) },
+      args.onrange,
+      replaced ? 'second' : 'first',
+    )}
   {/snippet}
 </Story>
 
