@@ -7,6 +7,7 @@ import {
   type StorageOutbound,
 } from '@live-sid/core';
 import { createCollection } from './collection/collection.js';
+import { createQueryWorker } from './collection/query-worker.js';
 import { serveCollection } from './collection/serve-collection.js';
 import { serveStorage } from './handler.js';
 import { openProcessStore } from './seed.js';
@@ -55,7 +56,15 @@ const store = openProcessStore({
 });
 const collection = createCollection(store.database, { log });
 collection.resume();
+// The Browser's queries run on a thread of their own, on a read-only connection: with them on this
+// one, a query waited behind whatever a read of the collection was doing, up to 50 ms and then its own.
+// The file is `query.worker.js` beside this one; the desktop bundle emits it as the entry `query.worker`.
+const queries = createQueryWorker({
+  workerUrl: new URL('./query.worker.js', import.meta.url),
+  dbPath,
+});
 const closeAll = (): void => {
+  queries.dispose();
   collection.close();
   store.close();
 };
@@ -68,7 +77,7 @@ parentPort.on('message', ({ data, ports }) => {
   if (peer === 'ui' && port) {
     const link = linkFromEmitterPort<StorageInbound, StorageOutbound>(port);
     serveStorage(store, link);
-    const stopServing = serveCollection(collection, link);
+    const stopServing = serveCollection(collection, link, queries);
     // A page that reloads leaves its port behind; stop broadcasting to it.
     port.once('close', stopServing);
   } else if (peer === 'playback' && port) {

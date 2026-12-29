@@ -11,27 +11,50 @@
      */
     for?: string;
     description?: string;
+    /**
+     * `form` puts the label in a column beside the control, the description beneath the control.
+     * `inline` is a list of settings: the label with its description after it at the start of the
+     * row, the control at the end, a rule beneath each row.
+     */
+    layout?: 'form' | 'inline';
     /** Receives the `aria-describedby` to spread onto the control. */
     control: Snippet<[{ 'aria-describedby': string | undefined }]>;
   }
 
-  let { label, for: controlId, description, control }: Props = $props();
+  let { label, for: controlId, description, layout = 'form', control }: Props = $props();
 
   const uid = $props.id();
   const descriptionId = `${uid}-description`;
+  const aria = $derived({ 'aria-describedby': description ? descriptionId : undefined });
 </script>
 
-<div class="row">
-  <div class="name">
-    <Label for={controlId}>{label}</Label>
+{#if layout === 'inline'}
+  <div class="row inline">
+    <span class="name inline-name">
+      {#if controlId}
+        <label for={controlId}>{label}</label>
+      {:else}
+        <span>{label}</span>
+      {/if}
+      {#if description}
+        <span id={descriptionId} class="description">{description}</span>
+      {/if}
+    </span>
+    {@render control(aria)}
   </div>
-  <div class="field">
-    {@render control({ 'aria-describedby': description ? descriptionId : undefined })}
-    {#if description}
-      <p id={descriptionId} class="description">{description}</p>
-    {/if}
+{:else}
+  <div class="row">
+    <div class="name">
+      <Label for={controlId}>{label}</Label>
+    </div>
+    <div class="field">
+      {@render control(aria)}
+      {#if description}
+        <p id={descriptionId} class="description">{description}</p>
+      {/if}
+    </div>
   </div>
-</div>
+{/if}
 
 <style>
   @layer components {
@@ -63,6 +86,29 @@
     .description {
       color: var(--muted-foreground);
       font-size: var(--text-small);
+    }
+
+    .row.inline {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-6);
+      max-inline-size: none;
+      min-block-size: var(--size-stat-row);
+      border-block-end: var(--size-line) solid var(--border);
+      font-size: var(--text-body);
+      color: var(--foreground);
+    }
+
+    .row.inline:first-child {
+      border-block-start: var(--size-line) solid var(--border);
+    }
+
+    .inline-name {
+      align-items: baseline;
+      gap: var(--space-3);
+      min-block-size: 0;
+      min-inline-size: 0;
     }
   }
 </style>

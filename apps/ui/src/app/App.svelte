@@ -8,13 +8,13 @@
     playerDevice,
     stripShowing,
   } from '@live-sid/core';
-  import { EmptyState } from '@live-sid/design-system';
+  import { Breadcrumb, EmptyState } from '@live-sid/design-system';
   import BrowserPanel from '../browser/BrowserPanel.svelte';
   import BrowseTree from '../browser/BrowseTree.svelte';
-  import Breadcrumb from '../browser/Breadcrumb.svelte';
   import ReadingStatus from '../browser/ReadingStatus.svelte';
   import TuneTable from '../browser/TuneTable.svelte';
   import { createCollectionView } from '../browser/collection-view.svelte.js';
+  import { formatTunes } from '../browser/format.js';
   import ShellPanels from '../shell/ShellPanels.svelte';
   import ShellTopBar from '../shell/ShellTopBar.svelte';
   import ViewPlaceholder from '../shell/ViewPlaceholder.svelte';
@@ -160,7 +160,11 @@
               />
             {:else}
               <div class="collection">
-                <Breadcrumb labels={collection.trail} count={collection.count} />
+                <Breadcrumb
+                  label="Selection"
+                  labels={collection.trail}
+                  meta={collection.count === null ? undefined : formatTunes(collection.count)}
+                />
                 <TuneTable
                   columns={snapshot.settings.library.columns}
                   rowCount={collection.rowCount}

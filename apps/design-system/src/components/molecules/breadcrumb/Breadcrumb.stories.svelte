@@ -4,14 +4,14 @@
   import Breadcrumb from './Breadcrumb.svelte';
 
   const { Story } = defineMeta({
-    title: 'Browser/Breadcrumb',
+    title: 'Molecules/Breadcrumb',
     component: Breadcrumb,
-    args: { labels: ['Covers', 'Depeche Mode'], count: 1234 },
+    args: { labels: ['Covers', 'Depeche Mode'], label: 'Selection', meta: '1,234 tunes' },
   });
 </script>
 
 <Story
-  name="Nested selection"
+  name="Nested trail with a note"
   play={async ({ canvas }) => {
     const nav = canvas.getByRole('navigation', { name: 'Selection' });
     await expect(
@@ -28,18 +28,10 @@
 />
 
 <Story
-  name="Grouping only"
-  args={{ labels: ['Composers'], count: 61722 }}
+  name="One step, no note"
+  args={{ labels: ['Composers'], meta: undefined }}
   play={async ({ canvas }) => {
     await expect(canvas.getAllByRole('listitem')).toHaveLength(1);
-    await expect(canvas.getByText('61,722 tunes')).toBeInTheDocument();
-  }}
-/>
-
-<Story
-  name="One tune"
-  args={{ labels: ['Sources', 'HVSC', 'DEMOS'], count: 1 }}
-  play={async ({ canvas }) => {
-    await expect(canvas.getByText('1 tune')).toBeInTheDocument();
+    await expect(canvas.getByRole('navigation', { name: 'Selection' })).toBeInTheDocument();
   }}
 />

@@ -34,7 +34,7 @@ process talk directly.
   Library packages (`libs/*`) are built by `pnpm build`, not watched; neither is `apps/core`'s output for
   the processes' sake: a core edit reaches playback and storage after their next restart.
 - `scripts/bundle.mjs` — `pnpm --filter @live-sid/desktop bundle`: esbuild bundles main, the preload,
-  playback, storage and the MIDI release and analysis workers into `bundle/` (gitignored) and copies the UI's
+  playback, storage and the MIDI release, analysis and query workers into `bundle/` (gitignored) and copies the UI's
   `dist/` to `bundle/ui`. It bundles the packages' compiled output, resolved by package name, so
   `pnpm build` comes first.
 - `electron-builder.config.mjs` — the unsigned installers from `bundle/`, written to `release/`
@@ -111,6 +111,10 @@ process talk directly.
   `analysis.worker`, beside `playback.js`. A mistake is noticed only by the packaged smoke: playing a
   tune that is not yet scanned fails. That is why the smoke's `analysis` flag, which `ok` requires, is
   playback's ping to the worker.
+- **The query worker's place is fixed by storage.** Its `process.ts` resolves
+  `new URL('./query.worker.js', import.meta.url)`, so `bundle.mjs` emits it as the entry `query.worker`,
+  beside `storage.js`. A mistake shows as every Browser query failing ("the query worker failed"); the
+  Electron e2e that adds a folder and reads its tree is what notices it.
 - **`@julusian/midi` is the only production dependency; every `@live-sid/*` is a dev dependency.** The
   bundle inlines the workspace packages, and electron-builder ships each production dependency with
   its whole tree, so a workspace package left in `dependencies` puts `@sidablist/*` and what they
@@ -181,6 +185,8 @@ process talk directly.
   `pnpm --filter @live-sid/desktop package` and the unpacked app's `--smoke`: every flag true.
 - **Moved or renamed `analysis.worker.ts` in `apps/playback`?** `bundle.mjs` reads it from playback's
   compiled folder and emits it where `process.ts`'s URL points; a mismatch fails the smoke's `analysis`.
+- **Moved or renamed `query.worker.ts` in `apps/storage`?** `bundle.mjs` reads it from storage's compiled
+  folder and emits it where `process.ts`'s URL points.
 - **Moved the release worker, or changed `@julusian/midi`'s range in `libs/node-midi`?**
   `bundle.mjs` reads the worker from node-midi's compiled folder and emits it where node-midi's
   `workerUrl` default points, and this package's `@julusian/midi` range must equal node-midi's.

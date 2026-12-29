@@ -1,13 +1,4 @@
-export {
-  GRID_ROW_HEIGHT_PX,
-  TOP_BAR_HEIGHT_PX,
-  TREE_ROW_HEIGHT_PX,
-} from './styling/tokens/sizes.js';
-export {
-  virtualWindow,
-  type VirtualWindow,
-  type VirtualWindowInput,
-} from './utils/virtual-window.js';
+export { TOP_BAR_HEIGHT_PX } from './styling/tokens/sizes.js';
 
 export { default as Badge, type BadgeVariant } from './components/atoms/badge/Badge.svelte';
 export {
@@ -33,8 +24,8 @@ export {
   type SegmentedOption,
   type SegmentedSize,
 } from './components/molecules/segmented-control/SegmentedControl.svelte';
+export { default as Breadcrumb } from './components/molecules/breadcrumb/Breadcrumb.svelte';
 export { default as Card } from './components/molecules/card/Card.svelte';
-export { default as ControlRow } from './components/molecules/control-row/ControlRow.svelte';
 export { default as EmptyState } from './components/molecules/empty-state/EmptyState.svelte';
 export { default as FormRow } from './components/molecules/form-row/FormRow.svelte';
 export { default as OutputLight } from './components/molecules/output-light/OutputLight.svelte';
@@ -58,7 +49,6 @@ export {
   default as TreeGrid,
   type TreeGridColumn,
   type TreeGridRow,
-  type TreeGridSort,
 } from './components/organisms/tree-grid/TreeGrid.svelte';
 export { default as SelectableList } from './components/organisms/selectable-list/SelectableList.svelte';
 

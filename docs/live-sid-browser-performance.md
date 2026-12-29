@@ -93,40 +93,48 @@ Worst ms per kind of query, over a link, so the structured clone is in the time:
 
 Every kind is under the 50 ms budget.
 
-### The Browser, after the read (`--runs 5`)
+### The Browser, after the read (`--runs 5`), with the queries in the worker
 
-| Interaction                  | Samples | Median ms | Worst ms | Worst case                  |
-| ---------------------------- | ------: | --------: | -------: | --------------------------- |
-| select                       |      61 |      30.1 |     42.8 | Composers > Richard Bayliss |
-| sort (11 columns, both ways) |     110 |      31.9 |     43.2 | SIDs descending             |
-| scroll (flings)              |      25 |       4.2 |      9.8 | 240,000 px                  |
-| jump, End                    |       5 |       3.5 |     24.5 |                             |
-| jump, Home                   |      10 |       4.6 |      6.5 |                             |
-| jump, middle                 |       5 |       6.7 | **53.3** | `scrollTop` 802,272         |
+The collection at hand has 59,886 files, not #86's 61,722. Measured after the query worker was added.
 
-Everything is under 50 ms but the first jump to the middle of the list. It is a deep page that storage
-has not served yet, 20 to 30 ms in storage alone, and it is the one figure that moves with how warm the
-database is: the same jump measured in the run before this one cost 58.7, and in two runs of ten jumps
-each (`--only jump --runs 10`) 44.5 and 12.2. After the first, a jump to the middle is 5 to 12 ms.
+| Interaction                  | Samples | Median ms | Worst ms | Worst case                 |
+| ---------------------------- | ------: | --------: | -------: | -------------------------- |
+| select                       |      51 |      14.3 |     22.3 | Composers                  |
+| sort (11 columns, both ways) |     110 |      12.3 |     16.7 | Original artist descending |
+| scroll (flings)              |      25 |       3.5 |      6.4 | 240,000 px                 |
+| jump, End                    |       5 |       3.3 |     20.5 |                            |
+| jump, Home                   |      10 |       3.6 |      4.8 |                            |
+| jump, middle                 |       5 |      12.8 |     21.8 | `scrollTop` 778,404        |
 
-### The Browser, mid-read (`--runs 3`, from 11,000 files read to about 50,000)
+Everything is under half the bar. Before the worker the same measurement was a median of 30.1 and a worst
+of 42.8 for select, 31.9 and 43.2 for sort, and the first jump to the middle of the list missed at 53.3
+(58.7 in the run before, 44.5 and 12.2 in two runs of ten jumps): a deep page storage had not served
+yet, 20 to 30 ms of its own on the one thread. That jump is 21.8 now. It is one run.
+
+### The Browser, mid-read (`--runs 3`, from about 15,000 files read to about 35,000)
 
 | Interaction  | Samples | Median ms | Worst ms |
 | ------------ | ------: | --------: | -------: |
-| select       |      37 |      56.3 |    135.7 |
-| sort         |      66 |      48.2 |    154.8 |
-| scroll       |      15 |      19.4 |    132.6 |
-| jump, End    |       3 |      48.3 |     79.1 |
-| jump, Home   |       6 |       4.1 |     63.3 |
-| jump, middle |       3 |      11.0 |    209.7 |
+| select       |      31 |      34.2 |     67.5 |
+| sort         |      66 |      26.2 |    114.1 |
+| scroll       |      15 |       8.1 |     67.2 |
+| jump, End    |       3 |      67.8 |     69.7 |
+| jump, Home   |       6 |       5.1 |     68.0 |
+| jump, middle |       3 |      44.8 |     53.0 |
 
-**Mid-read, the Browser still misses the bar.** Before this pass the same measurement, one run from 19,000
-files read, was 133.1 median and 181.4 worst for select, 103.4 and 222.0 for sort. The medians are
-halved and the worst cases are a little better; the worst case is still two to four times the bar.
-The remaining cause is known and is storage's, not the UI's (see below): for as long as a collection is
-read the storage thread is never idle, and a query waits behind whatever it is doing, up to a
-checkpoint of 40 to 50 ms and then its own 20 to 30 ms. Raising or lowering storage's priority did not
-move it (select median 50.7 below normal, 88.2 at normal, worst 259 and 221, one run each).
+**Mid-read, the Browser still misses the bar in its worst cases, and in the median of End.** With the
+queries on the storage thread, the same measurement (from 11,000 files read to about 50,000) was a median
+of 56.3 and a worst of 135.7 for select, 48.2 and 154.8 for sort, 19.4 and 132.6 for scroll, and a worst of
+209.7 for the jump to the middle; before the pass before that, 133.1 and 181.4 for select. The medians are
+about halved again and the worst cases are half of what they were, but they are not under 50.
+
+What is left is inferred, not measured. The queries no longer wait for the writer: they run on a
+read-only connection in their own thread. But the page's port is storage's main thread's, which is the
+thread that reads the collection, so each request and each reply still passes through it, and waits for
+whatever it is doing: up to a commit chunk (about 20 ms) and, once a second, a checkpoint (40 to 50 ms),
+each way. What would remove it is reading the collection off the thread that holds the links, which is a
+larger change to storage than the one made here. Raising or lowering storage's priority did not move it
+(select median 50.7 below normal, 88.2 at normal, worst 259 and 221, one run each, before the worker).
 
 ### Late frames while the collection is read
 
@@ -176,19 +184,23 @@ listening check of [`live-sid-proof.md`](./live-sid-proof.md) were not part of t
   longest of each second of a read, over 100 s): 70 to 100 ms before the pass, then with the count
   fixed a median of 81 and a worst of 117 with 8-row chunks, and 58 and 81 with 4. Four rows read
   23% slower (19,000 files in 100 s against 24,800), and a removal takes about twice as long.
-- **What is left is a checkpoint.** SQLite moves its log into the file about once a second during a read
-  and syncs twice to do it: 40 to 50 ms of the thread on this disk. Two ways to take it off the thread
-  were tried and dropped. A worker on a second connection checkpointing passively let the log grow to
+- **The Browser's queries run in a worker.** `tree`, `rows` and `subtunes` are answered by
+  `apps/storage/src/query.worker.ts`, on a read-only connection of its own beside the writer's (WAL),
+  started by storage's `process.ts`. After a read the cold deep jump is gone and every interaction is
+  under half the bar; mid-read the medians halved again (see the tables).
+- **What is left is a checkpoint, and the hop.** SQLite moves its log into the file about once a second
+  during a read and syncs twice to do it: 40 to 50 ms of the thread on this disk. Two ways to take it off
+  the thread were tried and dropped. A worker on a second connection checkpointing passively let the log grow to
   8 GB in three minutes, because under continuous writes the log never gets to restart. Syncing only at
   a checkpoint (`synchronous = NORMAL`) made each commit cheap, so the reader ran faster and each
-  checkpoint was a 110 ms stop, several a second. Neither is in the code. What would take the wait away
-  is serving the queries from a connection of their own on another thread, which reads beside the writer
-  in a write-ahead log; it is a change to how storage answers the link and was not made here.
+  checkpoint was a 110 ms stop, several a second. Neither is in the code. Serving the queries from a
+  connection of their own on another thread, which reads beside the writer in a write-ahead log, took the
+  query itself out from behind it (above); the request and the reply still cross the writer's thread.
 
 ## What these numbers do not show
 
 - **Mid-read still misses the bar** (above), for the six minutes a read of HVSC takes and only then.
-  After the read every interaction is under 50 ms but the first deep jump.
+  After the read every interaction is under 50 ms.
 - **A duplicate tune slows deep pages.** With one tune of the collection also in another source (the
   first fixture was a copy of three HVSC files), storage can no longer treat places as tunes, and a page
   deep in the list costs about 75 ms (offset 30,800 of 61,722, title ascending) instead of about 10 ms.

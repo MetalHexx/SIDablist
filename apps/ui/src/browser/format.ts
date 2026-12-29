@@ -39,3 +39,8 @@ export function formatClock(clock: FileRow['clock']): string {
 export function formatCount(count: number): string {
   return count.toLocaleString('en-US');
 }
+
+/** How many tunes a selection holds: `1 tune`, `1,234 tunes`. */
+export function formatTunes(count: number): string {
+  return `${formatCount(count)} ${count === 1 ? 'tune' : 'tunes'}`;
+}

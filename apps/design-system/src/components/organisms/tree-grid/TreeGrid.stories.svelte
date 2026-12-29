@@ -1,6 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/svelte-vite';
   import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+  import Button from '../../atoms/button/Button.svelte';
   import TreeGrid, {
     type TreeGridColumn,
     type TreeGridRow,
@@ -45,6 +46,7 @@
     'activate',
     'large',
     'scrolled',
+    'reset',
   ] as const;
   type Key = (typeof KEYS)[number];
 
@@ -184,6 +186,7 @@
   const PAGE = 20;
   const ARRIVAL_MS = 300;
 
+  let resetKey = $state('first');
   let sorting = $state<TreeGridSort>({ column: 'title', direction: 'ascending' });
   let open = $state<Record<Key, string[]>>({
     ...perKey<string[]>(() => []),
@@ -229,13 +232,20 @@
   };
 </script>
 
-{#snippet harness(key: Key, args: HarnessArgs, source: Source, onrange = args.onrange)}
+{#snippet harness(
+  key: Key,
+  args: HarnessArgs,
+  source: Source,
+  onrange = args.onrange,
+  reset?: string,
+)}
   <div class="stage">
     <TreeGrid
       label={args.label}
       columns={COLUMNS}
       rowCount={source.rowCount}
       rowAt={source.rowAt}
+      resetKey={reset}
       sort={key === 'sorted' ? sorting : null}
       onsort={(column) => {
         if (key === 'sorted') sortBy(column);
@@ -603,6 +613,23 @@
 >
   {#snippet template(args)}
     {@render harness('scrolled', args, filesOf(60_000))}
+  {/snippet}
+</Story>
+
+<Story
+  name="Back to the top when its reset key changes"
+  play={async ({ canvas }) => {
+    const grid = canvas.getByRole('treegrid', { name: 'Tunes' });
+    grid.scrollTop = 900_000;
+    await waitFor(() => expect(canvas.queryByRole('row', { name: /File 1\b/ })).toBeNull());
+    await userEvent.click(canvas.getByRole('button', { name: 'New set' }));
+    await waitFor(() => expect(grid.scrollTop).toBe(0));
+    await waitFor(() => expect(canvas.getByRole('row', { name: /File 1\b/ })).toBeVisible());
+  }}
+>
+  {#snippet template(args)}
+    <Button size="sm" variant="outline" onclick={() => (resetKey = 'second')}>New set</Button>
+    {@render harness('reset', args, filesOf(60_000), args.onrange, resetKey)}
   {/snippet}
 </Story>
 

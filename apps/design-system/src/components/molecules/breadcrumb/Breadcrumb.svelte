@@ -1,30 +1,31 @@
 <script lang="ts">
-  import { Icon } from '@live-sid/design-system';
-  import { formatCount } from './format.js';
+  import Icon from '../../atoms/icon/Icon.svelte';
 
   interface Props {
-    /** The grouping's label, then each node's label down to the selection. */
+    /** The trail, outermost first; the last is the current location. */
     labels: readonly string[];
-    /** How many tunes the selection holds; nothing is said while it is not known. */
-    count: number | null;
+    /** The trail's accessible name. */
+    label?: string;
+    /** A short note at the row's end, such as a count. */
+    meta?: string | undefined;
   }
 
-  let { labels, count }: Props = $props();
+  let { labels, label = 'Breadcrumb', meta }: Props = $props();
 </script>
 
 <div class="breadcrumb">
-  <nav aria-label="Selection">
+  <nav aria-label={label}>
     <ol>
-      {#each labels as label, position (position)}
+      {#each labels as step, position (position)}
         <li aria-current={position === labels.length - 1 ? 'location' : undefined}>
           {#if position > 0}<Icon name="chevron-right" />{/if}
-          <span class="label">{label}</span>
+          <span class="step">{step}</span>
         </li>
       {/each}
     </ol>
   </nav>
-  {#if count !== null}
-    <span class="count">{formatCount(count)} {count === 1 ? 'tune' : 'tunes'}</span>
+  {#if meta}
+    <span class="meta">{meta}</span>
   {/if}
 </div>
 
@@ -70,13 +71,13 @@
       color: var(--foreground);
     }
 
-    .label {
+    .step {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
 
-    .count {
+    .meta {
       flex: none;
       color: var(--muted-foreground);
       font-size: var(--text-small);

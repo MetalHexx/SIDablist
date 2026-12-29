@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { formatBpm, formatChip, formatClock, formatCount, formatLength } from './format.js';
+import {
+  formatBpm,
+  formatChip,
+  formatClock,
+  formatCount,
+  formatLength,
+  formatTunes,
+} from './format.js';
 
 describe('formatLength', () => {
   it('writes minutes and zero-padded seconds', () => {
@@ -55,5 +62,13 @@ describe('formatCount', () => {
     expect(formatCount(1234567)).toBe('1,234,567');
     expect(formatCount(999)).toBe('999');
     expect(formatCount(0)).toBe('0');
+  });
+});
+
+describe('formatTunes', () => {
+  it('counts with a plural except for one', () => {
+    expect(formatTunes(1)).toBe('1 tune');
+    expect(formatTunes(0)).toBe('0 tunes');
+    expect(formatTunes(1234)).toBe('1,234 tunes');
   });
 });

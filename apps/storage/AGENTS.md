@@ -12,6 +12,8 @@ owns no opinion about what a valid settings record is.
 - `src/handler.ts` — `serveStorage(store, link)`: `load` and `save`, one call per link.
 - `src/seed.ts` — `openProcessStore` opens the store for the process, applies the development seed
   and hands back the shared `database` beside it.
+- `src/query.worker.ts` — the query worker's entry, a file of its own beside `process.js` (the bundle emits it as
+  `query.worker`): a read-only connection answering `tree`, `rows` and `subtunes`; see Hazards.
 - `src/process.ts` — the Electron utility-process entry (`./process` export). Lowers its own priority
   to below normal first, so a long read yields to playback's frame releases. Reads `LIVE_SID_DB`,
   `LIVE_SID_MODE` and `LIVE_SID_SEED`, builds the collection and resumes its sources, serves
@@ -93,17 +95,17 @@ owns no opinion about what a valid settings record is.
 - **`node:sqlite` may print an ExperimentalWarning** on some Node builds. It is harmless.
 - **The settings store closes the shared connection.** Close the collection first; its jobs check
   that they were closed before they touch the database, and that check only holds if `close()` ran.
-- **Everything shares one thread with the links.** A synchronous run longer than about 10 ms delays
-  every query behind it, and while a collection is read the thread is never idle. Keep a transaction
+- **The writer shares one thread with the links.** A synchronous run longer than about 10 ms delays
+  every link message behind it, and while a collection is read the thread is never idle. Keep a transaction
   to a few rows and `setImmediate` between batches; do not widen a batch to go faster. On HVSC's
   database file a tune row costs about 2.5 ms (26 sort indexes) and a commit about 10 ms of sync, so
   the reader, the removal and the watcher's changes write `ROW_CHUNK` rows per transaction and yield
   through `createYielder` (`collection/slices.ts`) once about 8 ms have run, rather than counting
-  rows. Size a new loop against a file, not `:memory:`. What this leaves: a checkpoint (the log
-  moved into the file, with its syncs) stops the thread for 40 to 50 ms about once a second during a
-  read, so a query that lands on one waits for it. A checkpoint in a worker was tried and fails: the
-  log never restarts under continuous writes and grew to 8 GB in three minutes. Moving the queries
-  to a connection of their own on another thread is what would remove the wait.
+  rows. Size a new loop against a file, not `:memory:`. A checkpoint (the log moved into the file, with
+  its syncs) stops this thread for 40 to 50 ms about once a second during a read; the Browser's
+  queries are not behind it, because they run in the query worker (next item). A checkpoint in a
+  worker was tried and fails: the log never restarts under continuous writes and grew to 8 GB in
+  three minutes.
 - **A count of places is a read of `place_counts`, not a scan.** Triggers on `places` keep it by
   source and read state; `counts` scanned the whole table before, 20 to 30 ms on HVSC, four times a
   second while reading.
@@ -114,8 +116,15 @@ owns no opinion about what a valid settings record is.
   memory: `openDatabase` sets `cache_size` and `mmap_size` for it, and without them it takes five times as long.
   The statements name their index (`INDEXED BY`, and `CROSS JOIN` for the order of tables) rather than leave it to
   the planner, so no `ANALYZE` is run and a key expression that no longer matches its index fails loudly.
-- **The queries run on the thread the links share.** `tree`, `rows` and `subtunes` are synchronous, so what they
-  cost every other request waits for. Each is one SQLite call: slicing one would let the collection change under the page.
+- **The Browser's queries run in a worker, on a read-only connection of their own.** `process.ts` starts
+  `query.worker.js` (`collection/query-worker.ts` is its client) over the same file, after `openDatabase` has
+  migrated it, and `serveCollection` takes it as its `queries`; WAL lets it read beside the one writer, so
+  a query waits for neither a read of the collection nor a checkpoint. It sees what the writer has committed
+  when the query starts, which is every change `collection-changed` has announced. `Collection.tree`, `rows`
+  and `subtunes` stay synchronous on the writer's connection for `:memory:` databases, the specs and
+  `serveCollection`'s default; a database file in the process goes through the worker. Each query is one SQLite call:
+  slicing one would let the collection change under the page. The worker's `cache_size` and `mmap_size` are the
+  writer's; a change to `openAndMigrate`'s pragmas is a change to `query.worker.ts` too.
 - **A tune with two places is a row for each under Sources, and the sort index has one entry for it.** A page is read
   by tune and its place looked up after, which is right only if no tune has two places in the node. `sk_folder_id`
   is the folder of the first place, so it answers for a node only while no two places share a hash anywhere

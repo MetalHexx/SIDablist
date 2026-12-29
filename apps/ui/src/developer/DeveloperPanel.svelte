@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ComponentProps } from 'svelte';
   import type { TimingSnapshot } from '@live-sid/core';
-  import { Button, ControlRow, SectionHeading, StatRow, Switch } from '@live-sid/design-system';
+  import { Button, FormRow, SectionHeading, StatRow, Switch } from '@live-sid/design-system';
   import PlayerCard from './PlayerCard.svelte';
 
   interface Props {
@@ -48,12 +48,12 @@
   <div class="group">
     <SectionHeading>Stress</SectionHeading>
     <div>
-      <ControlRow label="Busy UI" for={busySwitch}>
+      <FormRow layout="inline" label="Busy UI" for={busySwitch}>
         {#snippet control()}
           <Switch id={busySwitch} checked={busy} onchange={onbusy} />
         {/snippet}
-      </ControlRow>
-      <ControlRow label="Late frame">
+      </FormRow>
+      <FormRow layout="inline" label="Late frame">
         {#snippet control()}
           <Button
             size="sm"
@@ -65,7 +65,7 @@
             Inject
           </Button>
         {/snippet}
-      </ControlRow>
+      </FormRow>
     </div>
   </div>
 </div>

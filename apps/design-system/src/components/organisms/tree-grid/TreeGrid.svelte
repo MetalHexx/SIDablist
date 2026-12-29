@@ -68,6 +68,8 @@
     onexpand?: ((id: string, expanded: boolean) => void) | undefined;
     /** The grid's accessible name. */
     label: string;
+    /** When this changes the grid scrolls back to the top: a new set of rows, or a new order. */
+    resetKey?: string | undefined;
   }
 
   let {
@@ -81,6 +83,7 @@
     onselect,
     onexpand,
     label,
+    resetKey,
   }: Props = $props();
 
   const OVERSCAN = 6;
@@ -148,6 +151,16 @@
   const mount: Attachment<HTMLElement> = (node) => {
     viewport = node;
     return () => (viewport = undefined);
+  };
+
+  let lastResetKey = untrack(() => resetKey);
+
+  /** Scrolls to the top each time `resetKey` changes. */
+  const scrollOnReset: Attachment<HTMLElement> = (node) => {
+    if (resetKey === lastResetKey) return;
+    lastResetKey = resetKey;
+    node.scrollTop = 0;
+    scrollTop = 0;
   };
 
   /** Tells the app which rows are in the window, each time that range changes. */
@@ -265,6 +278,7 @@
   aria-rowcount={rowCount + 1}
   bind:clientHeight
   {@attach mount}
+  {@attach scrollOnReset}
   {@attach reportRange}
   {@attach settleSelection}
   onscroll={(event) => (scrollTop = event.currentTarget.scrollTop)}

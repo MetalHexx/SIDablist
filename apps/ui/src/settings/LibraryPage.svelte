@@ -9,7 +9,7 @@
     type LibrarySettings,
     type SourceInfo,
   } from '@live-sid/core';
-  import { Button, ControlRow, Icon, SegmentedControl, Switch } from '@live-sid/design-system';
+  import { Button, FormRow, Icon, SegmentedControl, Switch } from '@live-sid/design-system';
   import SourceList from './library/SourceList.svelte';
 
   interface Props {
@@ -57,7 +57,8 @@
       {#each groupingColumns as ids, index (index)}
         <div class="rows">
           {#each ids as id (id)}
-            <ControlRow
+            <FormRow
+              layout="inline"
               label={GROUPING_LABELS[id]}
               for={`settings-grouping-${id}`}
               description={AFTER_FIRST_PLAY.includes(id) ? 'after first play' : ''}
@@ -70,7 +71,7 @@
                   onchange={(on) => ongrouping(id, on)}
                 />
               {/snippet}
-            </ControlRow>
+            </FormRow>
           {/each}
         </div>
       {/each}
@@ -82,7 +83,8 @@
       {#each columnColumns as ids, index (index)}
         <div class="rows">
           {#each ids as id (id)}
-            <ControlRow
+            <FormRow
+              layout="inline"
               label={COLUMN_LABELS[id]}
               for={`settings-column-${id}`}
               description={id === 'title' ? 'always shown' : ''}
@@ -96,7 +98,7 @@
                   onchange={(on) => oncolumn(id, on)}
                 />
               {/snippet}
-            </ControlRow>
+            </FormRow>
           {/each}
         </div>
       {/each}

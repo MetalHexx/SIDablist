@@ -12,7 +12,6 @@
     type PlayerState,
     type RowSort,
   } from '@live-sid/core';
-  import type { Attachment } from 'svelte/attachments';
   import { TreeGrid, type TreeGridColumn, type TreeGridRow } from '@live-sid/design-system';
   import type { TableEntry } from './collection-view.svelte.js';
   import { formatBpm, formatChip, formatClock, formatLength } from './format.js';
@@ -155,20 +154,14 @@
     const entry = rowAt(index);
     return entry === null ? null : gridRow(entry);
   }
-
-  /** The kit's grid keeps its own scroll, so a new node or sort scrolls it back from outside. */
-  const scrollToTop: Attachment<HTMLElement> = (host) => {
-    void resetKey;
-    const viewport = host.querySelector<HTMLElement>('[role="treegrid"]');
-    if (viewport) viewport.scrollTop = 0;
-  };
 </script>
 
-<div class="table" {@attach scrollToTop}>
+<div class="table">
   <TreeGrid
     label="Tunes"
     columns={gridColumns}
     {rowCount}
+    {resetKey}
     rowAt={rowOf}
     {onrange}
     {sort}
