@@ -145,11 +145,12 @@ export function createTables(db: DatabaseSync): Tables {
   const updateStatus = db.prepare('UPDATE sources SET status = ? WHERE id = ?');
   const updateCaughtUp = db.prepare('UPDATE sources SET last_caught_up = ? WHERE id = ?');
   const countStates = db.prepare(
-    'SELECT read_state AS state, COUNT(*) AS n FROM places WHERE source = ? GROUP BY read_state',
+    'SELECT read_state AS state, n FROM place_counts WHERE source = ? AND n > 0',
   );
   const sourceName = db.prepare('SELECT name FROM sources WHERE id = ?');
   const deleteSourceFolders = db.prepare('DELETE FROM folders WHERE source = ?');
   const deleteSourceRow = db.prepare('DELETE FROM sources WHERE id = ?');
+  const deleteSourceCounts = db.prepare('DELETE FROM place_counts WHERE source = ?');
 
   const folderId = db.prepare('SELECT id FROM folders WHERE source = ? AND path = ?');
   const insertFolder = db.prepare(
@@ -301,6 +302,7 @@ export function createTables(db: DatabaseSync): Tables {
 
     deleteSource(id) {
       deleteSourceFolders.run(id);
+      deleteSourceCounts.run(id);
       deleteSourceRow.run(id);
     },
 

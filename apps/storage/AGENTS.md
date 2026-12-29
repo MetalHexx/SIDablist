@@ -94,12 +94,19 @@ owns no opinion about what a valid settings record is.
 - **The settings store closes the shared connection.** Close the collection first; its jobs check
   that they were closed before they touch the database, and that check only holds if `close()` ran.
 - **Everything shares one thread with the links.** A synchronous run longer than about 10 ms delays
-  every query behind it. Keep a transaction to tens of rows and `setImmediate` between batches; do
-  not widen a batch to go faster. On a database file a row costs about 0.2 ms (12.9 ms per 64 reads
-  and 41.6 ms per 200 deletes measured, 9 times the in-memory cost), so the reader, the removal and
-  the watcher's changes write `ROW_CHUNK` rows per transaction and yield through `createYielder`
-  (`collection/slices.ts`) once about 8 ms have run, rather than counting rows. Size a new loop
-  against a file, not `:memory:`.
+  every query behind it, and while a collection is read the thread is never idle. Keep a transaction
+  to a few rows and `setImmediate` between batches; do not widen a batch to go faster. On HVSC's
+  database file a tune row costs about 2.5 ms (26 sort indexes) and a commit about 10 ms of sync, so
+  the reader, the removal and the watcher's changes write `ROW_CHUNK` rows per transaction and yield
+  through `createYielder` (`collection/slices.ts`) once about 8 ms have run, rather than counting
+  rows. Size a new loop against a file, not `:memory:`. What this leaves: a checkpoint (the log
+  moved into the file, with its syncs) stops the thread for 40 to 50 ms about once a second during a
+  read, so a query that lands on one waits for it. A checkpoint in a worker was tried and fails: the
+  log never restarts under continuous writes and grew to 8 GB in three minutes. Moving the queries
+  to a connection of their own on another thread is what would remove the wait.
+- **A count of places is a read of `place_counts`, not a scan.** Triggers on `places` keep it by
+  source and read state; `counts` scanned the whole table before, 20 to 30 ms on HVSC, four times a
+  second while reading.
 - **A deep page of a node with no bit and no folder costs a probe per tune the scan passes.** That is a composer, group,
   year or cover node past `scanFrom` members, and any Sources node once two places share a hash. The middle of
   one passes up to half the collection, and more when its members sit at one end of the order: 25 to 45 ms on

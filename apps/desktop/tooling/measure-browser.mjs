@@ -2,10 +2,10 @@
 //   node apps/desktop/tooling/measure-browser.mjs [--runs 5] [--source C64Music] [--only select,sort,jump,scroll]
 // Start the app (`node .claude/skills/dev-app/scripts/start.mjs`) and add the collection first: the
 // app's `__liveSidDev.addFolder(path)` hook does it without the OS dialog. Measured, each `--runs`
-// times (a scroll fling counts as one run):
+// times (a scroll run is the five flings below, down and up):
 //   select  every Browse root, the largest child of Composers, Covers > Depeche Mode, Chip > 6581
 //   sort    every visible column of the source's node, both directions
-//   scroll  wheel flings down and up
+//   scroll  wheel flings of 3,000 to 240,000 px, down and up
 //   jump    End, Home, and a scrollTop set to the middle of the list
 // Each is timed in the page, from the input event to the moment the table's visible area is fully
 // covered by rows that hold data, with a MutationObserver and `performance.now()`. The Browser is not
@@ -518,15 +518,17 @@ try {
 
   const box = await table.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  for (const distance of ONLY.has('scroll') ? FLINGS_PX : []) {
-    await timed('scroll', `${distance} px`, { kind: 'scroll' }, async () => {
-      const delta = Math.sign(distance) * WHEEL_STEP_PX;
-      for (let sent = 0; sent < Math.abs(distance); sent += WHEEL_STEP_PX)
-        await page.mouse.wheel(0, delta);
-    });
+  for (let run = 0; ONLY.has('scroll') && run < RUNS; run++) {
+    for (const distance of FLINGS_PX) {
+      await timed('scroll', `${distance} px`, { kind: 'scroll' }, async () => {
+        const delta = Math.sign(distance) * WHEEL_STEP_PX;
+        for (let sent = 0; sent < Math.abs(distance); sent += WHEEL_STEP_PX)
+          await page.mouse.wheel(0, delta);
+      });
+    }
+    await anyRow().focus();
+    await page.keyboard.press('Home');
   }
-  await anyRow().focus();
-  await page.keyboard.press('Home');
   log('scroll done');
 
   const grid = await page.evaluate(() => globalThis.__browserMeasure.gridState());

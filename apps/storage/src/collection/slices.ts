@@ -1,10 +1,11 @@
 /** How long synchronous work runs before it lets the event loop go. */
 export const SLICE_MS = 8;
 /**
- * Rows written per transaction by the batched jobs. A row costs about 0.2 ms on a database file, so
- * a chunk is a couple of milliseconds and the slice budget, not the chunk, sets how long a run is.
+ * Rows written per transaction by the batched jobs. On a database file a tune row costs about 2.5 ms
+ * (it updates the 26 sort indexes) and each commit a sync of its own, so a chunk is some 20 ms of
+ * the thread: whatever waits behind it, a query from the page included, waits that long.
  */
-export const ROW_CHUNK = 8;
+export const ROW_CHUNK = 4;
 
 export const yieldToLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 

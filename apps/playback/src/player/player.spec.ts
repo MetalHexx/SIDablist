@@ -19,7 +19,7 @@ import {
   sidBytes,
 } from '../__fixtures__/sids.js';
 import { createPlaybackHost, type PlaybackHost } from '../host.js';
-import { REPORT_TICK_MS } from '../test/test-runner.js';
+import { LOOKAHEAD_MS, REPORT_TICK_MS } from '../test/test-runner.js';
 import {
   aDevice,
   aWorkerAnalysis,
@@ -253,6 +253,21 @@ describe('playback host: the player', () => {
     expect(r.seen('timing').length).toBe(timings + 1);
     expect(r.timers.running(REPORT_TICK_MS)).toBe(0);
     expect(r.playerWake.periodUs).toBeNull();
+  }, 90_000);
+
+  it('injects a late frame while a tune plays, and ignores the request when none does', async () => {
+    r = await rig();
+    const stalled = (): number => r.time.ms;
+    const before = stalled();
+    await r.tell({ kind: 'inject-late-frame' });
+    expect(stalled()).toBe(before);
+
+    await r.tell(play('master', 1));
+    await r.untilState((s) => s.status === 'playing', 'playing');
+    await r.play(200);
+    const playing = stalled();
+    await r.tell({ kind: 'inject-late-frame' });
+    expect(stalled() - playing).toBeCloseTo(LOOKAHEAD_MS + 15 + 2 * 19.95, 1);
   }, 90_000);
 
   it('reports the elapsed time about once a second, and never more often', async () => {

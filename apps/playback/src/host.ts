@@ -85,6 +85,7 @@ export function createPlaybackHost(deps: PlaybackHostDeps): PlaybackHost {
   const player = createPlayer({
     time: deps.time,
     wake: deps.playerWake,
+    stall: deps.stall,
     timers: deps.timers,
     ...(deps.log && { log: deps.log }),
     store,
@@ -135,6 +136,7 @@ export function createPlaybackHost(deps: PlaybackHostDeps): PlaybackHost {
         break;
       case 'inject-late-frame':
         runner.injectLateFrame();
+        player.injectLateFrame();
         break;
       default: {
         // A new inbound kind in `apps/core` fails to compile here instead of being ignored.

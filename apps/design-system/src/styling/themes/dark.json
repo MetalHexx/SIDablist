@@ -72,6 +72,10 @@
     "ok": "emerald-400",
     "playing": "emerald-400",
     "warning": "amber-400",
+    "warning-tint": {
+      "mix": "amber-400",
+      "percent": 12
+    },
     "missing": "zinc-400",
     "winctl-glyph": "zinc-400",
     "winctl-hover": {

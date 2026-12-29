@@ -31,26 +31,16 @@
   };
 </script>
 
-{#snippet fold()}
-  <IconButton
-    label={open ? `Fold ${title}` : `Unfold ${title}`}
-    icon={open ? TOWARD_EDGE[edge] : AWAY_FROM_EDGE[edge]}
-    size="icon"
-    onclick={ontoggle}
-  />
-{/snippet}
-
-<!-- The fold button stays at the docked edge, where the folded bar was clicked. -->
-<div class="header" data-edge={edge}>
-  {#if edge !== 'right'}
-    {@render fold()}
-  {/if}
+<div class="header">
   <h2 class="title">{title}</h2>
   <div class="controls">
     {@render actions?.()}
-    {#if edge === 'right'}
-      {@render fold()}
-    {/if}
+    <IconButton
+      label={open ? `Fold ${title}` : `Unfold ${title}`}
+      icon={open ? TOWARD_EDGE[edge] : AWAY_FROM_EDGE[edge]}
+      size="icon"
+      onclick={ontoggle}
+    />
   </div>
 </div>
 
@@ -61,19 +51,8 @@
       align-items: center;
       gap: var(--space-3);
       block-size: var(--size-panel-head);
+      padding-inline: var(--space-4) var(--space-1);
       border-block-end: var(--size-line) solid var(--border);
-    }
-
-    .header[data-edge='left'] {
-      padding-inline: 0 var(--space-1);
-    }
-
-    .header[data-edge='right'] {
-      padding-inline: var(--space-4) 0;
-    }
-
-    .header[data-edge='bottom'] {
-      padding-inline: var(--space-1);
     }
 
     .title {

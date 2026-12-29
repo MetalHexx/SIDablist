@@ -6,9 +6,9 @@ export type ViewId = 'session' | 'arrangement' | 'dj';
 export const VIEWS: readonly ViewId[] = ['session', 'arrangement', 'dj'];
 
 export const VIEW_LABELS: Readonly<Record<ViewId, string>> = {
-  session: 'Session',
-  arrangement: 'Arrangement',
-  dj: 'DJ',
+  session: 'Session View',
+  arrangement: 'Arrangement View',
+  dj: 'DJ View',
 };
 
 export type PanelId = 'browser' | 'browse' | 'strip' | 'developer';

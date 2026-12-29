@@ -31,7 +31,7 @@ export interface CollectionOptions {
   readonly offlinePollMs?: number;
   /** How long after a watcher fails on a reachable root before it is restarted. Default 5000. */
   readonly watchRetryMs?: number;
-  /** At most one `collection-changed` per this long. Default 500. */
+  /** At most one `collection-changed` per this long. Default 2000. */
   readonly changedIntervalMs?: number;
   /** At most one `sources` progress broadcast per this long. Default 250. */
   readonly progressIntervalMs?: number;
@@ -84,7 +84,7 @@ export interface Collection {
 
 const DEFAULT_OFFLINE_POLL_MS = 5000;
 const DEFAULT_WATCH_RETRY_MS = 5000;
-const DEFAULT_CHANGED_INTERVAL_MS = 500;
+const DEFAULT_CHANGED_INTERVAL_MS = 2000;
 const DEFAULT_PROGRESS_INTERVAL_MS = 250;
 /** Watcher changes statted at once. */
 const CHANGE_BATCH = 200;

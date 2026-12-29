@@ -1,3 +1,4 @@
+import { constants, setPriority } from 'node:os';
 import {
   connectPeerOf,
   linkFromEmitterPort,
@@ -42,6 +43,14 @@ const log: EngineLog = {
   warn: (message) => console.log(`[playback] warn: ${message}`),
   error: (message) => console.log(`[playback] error: ${message}`),
 };
+
+// Frames are released to the millisecond. Reading a collection keeps storage and the renderer busy for
+// minutes, so playback takes the processor ahead of them (high, never realtime).
+try {
+  setPriority(constants.priority.PRIORITY_HIGH);
+} catch (error) {
+  log.warn(`could not raise this process's priority: ${String(error)}`);
+}
 
 /** `LIVE_SID_FAKE_MIDI` is `{ "outputs": FakeOutput[] }`, honored in development only. */
 function fakeOutputs(): readonly FakeOutput[] | null {

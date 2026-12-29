@@ -23,8 +23,8 @@
   name="Session"
   play={async ({ canvas, args }) => {
     await expect(canvas.getByRole('radiogroup', { name: 'View' })).toBeInTheDocument();
-    await expect(canvas.getByRole('radio', { name: 'Session' })).toBeChecked();
-    await userEvent.click(canvas.getByRole('radio', { name: 'DJ' }));
+    await expect(canvas.getByRole('radio', { name: 'Session View' })).toBeChecked();
+    await userEvent.click(canvas.getByRole('radio', { name: 'DJ View' }));
     await expect(args.onview).toHaveBeenCalledWith('dj');
     await userEvent.click(canvas.getByRole('button', { name: 'Settings' }));
     await expect(args.onsettings).toHaveBeenCalledTimes(1);
@@ -35,8 +35,8 @@
   name="Arrangement"
   args={{ view: 'arrangement' }}
   play={async ({ canvas }) => {
-    await expect(canvas.getByRole('radio', { name: 'Arrangement' })).toBeChecked();
-    await expect(canvas.getByRole('radio', { name: 'Session' })).not.toBeChecked();
+    await expect(canvas.getByRole('radio', { name: 'Arrangement View' })).toBeChecked();
+    await expect(canvas.getByRole('radio', { name: 'Session View' })).not.toBeChecked();
   }}
 />
 
@@ -44,7 +44,7 @@
   name="DJ"
   args={{ view: 'dj' }}
   play={async ({ canvas }) => {
-    await expect(canvas.getByRole('radio', { name: 'DJ' })).toBeChecked();
+    await expect(canvas.getByRole('radio', { name: 'DJ View' })).toBeChecked();
   }}
 />
 

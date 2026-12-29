@@ -280,6 +280,29 @@ const MIGRATIONS: readonly string[] = [
    CREATE INDEX tunes_by_subtunes_desc ON tunes ((sk_subtunes IS NULL), sk_subtunes DESC, sk_title, sid_hash, sk_members, sk_folder_id);
    CREATE INDEX tunes_by_sids ON tunes ((sk_sids IS NULL), sk_sids, sk_title, sid_hash, sk_members, sk_folder_id);
    CREATE INDEX tunes_by_sids_desc ON tunes ((sk_sids IS NULL), sk_sids DESC, sk_title, sid_hash, sk_members, sk_folder_id);`,
+  // A source's places by read state, kept by triggers so a count is a read of three rows, not a scan
+  // of every place: the scan took 20 to 30 ms on HVSC and ran several times a second during a read.
+  `CREATE TABLE place_counts (
+     source TEXT NOT NULL,
+     read_state TEXT NOT NULL,
+     n INTEGER NOT NULL,
+     PRIMARY KEY (source, read_state)
+   ) WITHOUT ROWID;
+   INSERT INTO place_counts (source, read_state, n)
+     SELECT source, read_state, COUNT(*) FROM places GROUP BY source, read_state;
+   CREATE TRIGGER places_counted_on_insert AFTER INSERT ON places BEGIN
+     INSERT INTO place_counts (source, read_state, n) VALUES (NEW.source, NEW.read_state, 1)
+       ON CONFLICT (source, read_state) DO UPDATE SET n = n + 1;
+   END;
+   CREATE TRIGGER places_counted_on_delete AFTER DELETE ON places BEGIN
+     UPDATE place_counts SET n = n - 1 WHERE source = OLD.source AND read_state = OLD.read_state;
+   END;
+   CREATE TRIGGER places_counted_on_update AFTER UPDATE OF source, read_state ON places
+     WHEN OLD.source IS NOT NEW.source OR OLD.read_state IS NOT NEW.read_state BEGIN
+     UPDATE place_counts SET n = n - 1 WHERE source = OLD.source AND read_state = OLD.read_state;
+     INSERT INTO place_counts (source, read_state, n) VALUES (NEW.source, NEW.read_state, 1)
+       ON CONFLICT (source, read_state) DO UPDATE SET n = n + 1;
+   END;`,
 ];
 
 const RECORD_KEYS = ['settings', 'layout', 'window'] as const;

@@ -21,7 +21,7 @@
       },
       timing: null,
       busy: false,
-      testing: false,
+      playing: false,
       onbusy: fn(),
       oninject: fn(),
     },
@@ -49,7 +49,7 @@
 
 <Story
   name="Live timing"
-  args={{ timing: TIMING, testing: true }}
+  args={{ timing: TIMING, playing: true }}
   play={async ({ canvas, args }) => {
     await expect(canvas.getByRole('status', { name: 'Jitter' })).toHaveTextContent('0.42ms');
     await expect(canvas.getByRole('status', { name: 'Worst gap' })).toHaveTextContent('3.50ms');
@@ -63,7 +63,7 @@
 
 <Story
   name="Late frames"
-  args={{ timing: { ...TIMING, lateFrames: 3 }, testing: true }}
+  args={{ timing: { ...TIMING, lateFrames: 3 }, playing: true }}
   play={async ({ canvas }) => {
     await expect(canvas.getByRole('status', { name: 'Late frames' })).toHaveTextContent('3');
     await expect(canvas.getByText('Warning')).toBeInTheDocument();

@@ -11,13 +11,13 @@
     timing: TimingSnapshot | null;
     /** Busy UI is on: the renderer's thread is being held on purpose. */
     busy: boolean;
-    /** A test is playing, so a late frame can be injected. */
-    testing: boolean;
+    /** A test or a library tune is playing, so a late frame can be injected. */
+    playing: boolean;
     onbusy: (on: boolean) => void;
     oninject: () => void;
   }
 
-  let { player, timing, busy, testing, onbusy, oninject }: Props = $props();
+  let { player, timing, busy, playing, onbusy, oninject }: Props = $props();
 
   const uid = $props.id();
   const busySwitch = `${uid}-busy`;
@@ -58,7 +58,7 @@
           <Button
             size="sm"
             variant="outline"
-            disabled={!testing}
+            disabled={!playing}
             aria-label="Inject late frame"
             onclick={oninject}
           >

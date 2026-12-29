@@ -54,6 +54,10 @@
     "ok": "emerald-600",
     "playing": "emerald-600",
     "warning": "amber-600",
+    "warning-tint": {
+      "mix": "amber-600",
+      "percent": 12
+    },
     "missing": "zinc-500",
     "winctl-glyph": "zinc-600",
     "winctl-hover": {

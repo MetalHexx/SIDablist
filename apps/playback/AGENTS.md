@@ -18,7 +18,8 @@ or code, that a small 6502 driver plays as a register script, one step at a time
   `connect` (a port, and `peer`: `ui` is served as a host link; `storage` is kept in `storage-link.ts`,
   the latest only, the previous one closed, and handed to the host as its tune-store link), `smoke`
   (replies `{ binding, worker, analysis, outputs }`) and `shutdown` (disposes the host, exits 0). Logs go
-  to stdout prefixed `[playback] `.
+  to stdout prefixed `[playback] `. It raises its own priority to high first (never realtime), so the
+  frames' release wins the processor over storage and the renderer while a collection is read.
 - `src/host.ts` — `createPlaybackHost`: serves any number of links, sends every outbound message to
   all of them, and gives a new link `device-types`, `outputs`, `test-state` and `player-state`. It holds
   the test runner and the player, and each stops the other.
@@ -31,7 +32,7 @@ or code, that a small 6502 driver plays as a register script, one step at a time
 - `src/player/player.ts` — `createPlayer`: one library tune at a time, on a DJ deck of its own,
   `player`, over its device's sink. Resolves through `@sidablist/tunes`' resolver, checks `playability`,
   reports `player-state`, `player-position` (each whole second) and the same activity, timing and late
-  frames as the test runner.
+  frames as the test runner, and inject late frame.
 - `src/tunes/tune-store-client.ts` — `TuneStore` over the link to storage: requests with a 10 s
   timeout, rejected when the link is replaced; `putBytes` is refused.
 - `src/analysis.worker.ts` and `src/analysis/` — the `worker_threads` worker and its main-thread
@@ -114,7 +115,8 @@ or code, that a small 6502 driver plays as a register script, one step at a time
   counting them only in `released`. Drift never anchors on a first reading: any single startup
   outlier would otherwise sit in it for the whole run.
 - **Inject late frame holds the deck's thread** for `LOOKAHEAD_MS + SCHEDULE_AHEAD_MS + 2` frames of
-  the device clock, so at least one frame is rendered after its moment and released late.
+  the device clock, so at least one frame is rendered after its moment and released late. Whichever
+  of the test runner and the player has a deck takes it; with neither playing it does nothing.
 - **Device types are the only home of a make.** Nothing else in the app names TeensyROM.
 - **The driver bytes are hand-assembled and are the source of truth.** The listing explains them.
   Change both together and re-run `test-tune.spec.ts`. The script's address is baked into the

@@ -37,13 +37,17 @@ below are from one session on one machine; the last section lists what they do n
    `__liveSidDev.addFolder('<scratch>/C64Music')` (Playwright's `page.evaluate`, over port 9222).
 5. **Watch playback through the read.** Sample `node .claude/skills/dev-app/scripts/timing.mjs` every
    couple of seconds until the source reports `watching`, and record the last `lateFrames`, `jitterMs`
-   and `worstGapMs`. `lateFrames` counts since the tune started, so start the tune fresh.
+   and `worstGapMs`. `lateFrames` counts since the tune started, so start the tune fresh. Take a
+   **control** first: the same tune alone for as long as a read lasts, with no collection added. The
+   machine's own late frames are the floor the read is judged against.
 6. **Time the Browser mid-read**, a minute or two after step 4:
-   `node apps/desktop/tooling/measure-browser.mjs --runs 1`.
+   `node apps/desktop/tooling/measure-browser.mjs --runs 3`. It takes some three minutes, so it
+   spans about 10,000 to 50,000 files read; take the count from the report's `reading`.
 7. **Time it after the read:** `node apps/desktop/tooling/measure-browser.mjs --runs 5`.
 8. **Time the storage queries**, with no app running: `pnpm build`, then
    `node apps/storage/scripts/bench-collection.mjs <scratch>/C64Music`.
-9. **Clean up.** Remove the scratch sources (`__liveSidDev.removeSource(id)`; removing 61,722 places
+9. **Clean up.** Every run needs a user-data folder of its own, and the read leaves a database of
+   about 300 MB in it: delete it. Remove the scratch sources (`__liveSidDev.removeSource(id)`; removing 61,722 places
    keeps storage busy for several minutes), stop the app if you started it, delete the scratch folder.
 
 ### What `measure-browser.mjs` measures
@@ -51,7 +55,7 @@ below are from one session on one machine; the last section lists what they do n
 It attaches over CDP, adds nothing to the app, and times each interaction inside the page with
 `performance.now()` and a `MutationObserver`, from the input event to the moment the table's visible
 area is covered by rows that hold their data (no placeholder, no gap), layout included and the paint
-not. `--runs N` repeats each; `--only select,sort,jump,scroll` runs some; `--source` names the
+not. `--runs N` repeats each (a scroll run is the five flings, so five samples a run); `--only select,sort,jump,scroll` runs some; `--source` names the
 collection's source. It prints one JSON report with the worst and median ms per interaction and exits 1
 when any is over 50 ms or never rendered.
 
@@ -73,7 +77,7 @@ other programs were busy during the runs. That is the load playback had to survi
 
 ## Results
 
-### Storage queries (`bench-collection.mjs`, 61,722 places, read in 383 s)
+### Storage queries (`bench-collection.mjs`, 61,722 places, read in 383 s; not repeated after the count change, which no query uses)
 
 Worst ms per kind of query, over a link, so the structured clone is in the time:
 
@@ -91,51 +95,60 @@ Every kind is under the 50 ms budget.
 
 ### The Browser, after the read (`--runs 5`)
 
-| Interaction                  | Samples | Median ms | Worst ms | Worst case                |
-| ---------------------------- | ------: | --------: | -------: | ------------------------- |
-| select                       |      61 |      20.8 |     30.5 | C64Music                  |
-| sort (11 columns, both ways) |     110 |      18.8 |     26.4 | Original artist ascending |
-| scroll (flings)              |       5 |      10.4 |     17.2 | 240,000 px                |
-| jump, End                    |       5 |       5.1 |     28.6 |                           |
-| jump, Home                   |      10 |       7.0 |     20.7 |                           |
-| jump, middle                 |       5 |       8.1 |     31.2 | `scrollTop` 802,268       |
+| Interaction                  | Samples | Median ms | Worst ms | Worst case                  |
+| ---------------------------- | ------: | --------: | -------: | --------------------------- |
+| select                       |      61 |      30.1 |     42.8 | Composers > Richard Bayliss |
+| sort (11 columns, both ways) |     110 |      31.9 |     43.2 | SIDs descending             |
+| scroll (flings)              |      25 |       4.2 |      9.8 | 240,000 px                  |
+| jump, End                    |       5 |       3.5 |     24.5 |                             |
+| jump, Home                   |      10 |       4.6 |      6.5 |                             |
+| jump, middle                 |       5 |       6.7 | **53.3** | `scrollTop` 802,272         |
 
-Every interaction is under 50 ms.
+Everything is under 50 ms but the first jump to the middle of the list. It is a deep page that storage
+has not served yet, 20 to 30 ms in storage alone, and it is the one figure that moves with how warm the
+database is: the same jump measured in the run before this one cost 58.7, and in two runs of ten jumps
+each (`--only jump --runs 10`) 44.5 and 12.2. After the first, a jump to the middle is 5 to 12 ms.
 
-### The Browser, mid-read (`--runs 1`, from 19,000 files read)
+### The Browser, mid-read (`--runs 3`, from 11,000 files read to about 50,000)
 
-| Interaction  | Median ms | Worst ms |
-| ------------ | --------: | -------: |
-| select       |     133.1 |    181.4 |
-| sort         |     103.4 |    222.0 |
-| scroll       |      32.9 |    143.3 |
-| jump, End    |      31.1 |     31.1 |
-| jump, Home   |      10.8 |     10.8 |
-| jump, middle |      42.4 |     42.4 |
+| Interaction  | Samples | Median ms | Worst ms |
+| ------------ | ------: | --------: | -------: |
+| select       |      37 |      56.3 |    135.7 |
+| sort         |      66 |      48.2 |    154.8 |
+| scroll       |      15 |      19.4 |    132.6 |
+| jump, End    |       3 |      48.3 |     79.1 |
+| jump, Home   |       6 |       4.1 |     63.3 |
+| jump, middle |       3 |      11.0 |    209.7 |
 
-**Mid-read, select and sort miss the bar by a wide margin, and a scroll fling does once in a while.**
-Each of them asks storage for a page while storage is writing, and storage runs below normal priority
-(below). This run is one run, taken before the page ahead of a scroll was widened from half a page to a
-whole one, so its scroll numbers are not the final code's; it was not repeated.
+**Mid-read, the Browser still misses the bar.** Before this pass the same measurement, one run from 19,000
+files read, was 133.1 median and 181.4 worst for select, 103.4 and 222.0 for sort. The medians are
+halved and the worst cases are a little better; the worst case is still two to four times the bar.
+The remaining cause is known and is storage's, not the UI's (see below): for as long as a collection is
+read the storage thread is never idle, and a query waits behind whatever it is doing, up to a
+checkpoint of 40 to 50 ms and then its own 20 to 30 ms. Raising or lowering storage's priority did not
+move it (select median 50.7 below normal, 88.2 at normal, worst 259 and 221, one run each).
 
 ### Late frames while the collection is read
 
-The fixture tune played through each full read, on a fake TeensyROM output. A full read takes 6 to 10
-minutes here.
+The fixture tune played through each full read, on a fake TeensyROM output.
 
-| Storage priority | Read alone / measured | Late frames | Worst gap |
-| ---------------- | --------------------- | ----------: | --------: |
-| normal           | alone                 |         366 |   28.9 ms |
-| normal           | alone, profiler on    |         853 |   99.5 ms |
-| below normal     | alone                 |           4 |   15.1 ms |
-| below normal     | measured mid-read     |           2 |   15.0 ms |
-| below normal     | measured mid-read     |           8 |   18.8 ms |
+| Playback priority | Storage priority | What ran                                    |        Read took | Late frames |       Worst gap |
+| ----------------- | ---------------- | ------------------------------------------- | ---------------: | ----------: | --------------: |
+| normal            | normal           | control: the tune alone, no read            |         10.5 min |           0 |         21.2 ms |
+| normal            | normal           | read                                        |      6 to 10 min |         366 |         28.9 ms |
+| normal            | below normal     | read, three runs                            |      6 to 10 min |     4, 2, 8 | 15.1 to 18.8 ms |
+| high              | below normal     | read                                        |          6.2 min |           0 |         20.6 ms |
+| high              | below normal     | read, Browser measured mid-read             |          5.5 min |           0 |         20.8 ms |
+| high              | normal           | read, Browser measured mid-read             | 5.7 min, cut off |           0 |         21.3 ms |
+| high              | below normal     | read, final code                            |          5.3 min |           0 |         21.7 ms |
+| high              | below normal     | read, final code, Browser measured mid-read |          6.1 min |           0 |         20.5 ms |
 
-**The late-frame count did not reach 0.** Lowering storage's priority took hundreds of late frames
-to a handful, with no gap between releases over 19 ms; it did not take them to none. A fourth run had
-the priority changed while it ran, and is left out.
-
-Playback's own constants (`LOOKAHEAD_MS`, `SCHEDULE_AHEAD_MS`, `LATE_AFTER_MS`) were not touched.
+**With playback at high priority the late-frame count is 0 for every full read**, as it is for the
+control. The first three rows are from the pass before this one, which could only lower what storage
+took. Playback's own constants (`LOOKAHEAD_MS`, `SCHEDULE_AHEAD_MS`, `LATE_AFTER_MS`) were not touched.
+A worst gap of 20 to 21 ms is the frame interval itself. The fixture is one tune with 19 subtunes played
+on a fake output, on a machine with OBS, Ableton Live and Traktor running; a real TeensyROM and the
+listening check of [`live-sid-proof.md`](./live-sid-proof.md) were not part of this.
 
 ## What was found, and what was done
 
@@ -150,22 +163,39 @@ Playback's own constants (`LOOKAHEAD_MS`, `SCHEDULE_AHEAD_MS`, `LATE_AFTER_MS`) 
   They are one element now.
 - **A fling met every page cold.** The view asks for the page beyond the edge the scroll is heading to,
   so it is there when the scroll gets to it. The 240,000 px fling went from 63 ms to 17 ms.
-- **Storage ran at normal priority while it read,** and a full read of HVSC made hundreds of frames
-  late. It starts below normal priority now (`apps/storage/src/process.ts`).
+- **A full read made playback's frames late, and no amount of lowering storage's priority took the last
+  few away.** The control showed the machine itself makes none, so the rest was the read. Playback now
+  raises its own priority to high (`apps/playback/src/process.ts`), and storage still starts below
+  normal (`apps/storage/src/process.ts`). Four full reads since: 0 late frames.
+- **The count of a source's places scanned the whole table, 20 to 30 ms on HVSC, four times a second
+  while reading.** It is a read of a small table kept by triggers now (`place_counts`).
+- **The reader's chunks were 8 rows and some 25 ms each** (a tune row updates 26 sort indexes, and a
+  commit syncs), and `collection-changed` reached the page twice a second, each making the page ask
+  storage for every opened node and its table again. A chunk is 4 rows now, and the change is announced
+  every 2 s. How long the storage thread went without looking at the link, measured inside it (the
+  longest of each second of a read, over 100 s): 70 to 100 ms before the pass, then with the count
+  fixed a median of 81 and a worst of 117 with 8-row chunks, and 58 and 81 with 4. Four rows read
+  23% slower (19,000 files in 100 s against 24,800), and a removal takes about twice as long.
+- **What is left is a checkpoint.** SQLite moves its log into the file about once a second during a read
+  and syncs twice to do it: 40 to 50 ms of the thread on this disk. Two ways to take it off the thread
+  were tried and dropped. A worker on a second connection checkpointing passively let the log grow to
+  8 GB in three minutes, because under continuous writes the log never gets to restart. Syncing only at
+  a checkpoint (`synchronous = NORMAL`) made each commit cheap, so the reader ran faster and each
+  checkpoint was a 110 ms stop, several a second. Neither is in the code. What would take the wait away
+  is serving the queries from a connection of their own on another thread, which reads beside the writer
+  in a write-ahead log; it is a change to how storage answers the link and was not made here.
 
 ## What these numbers do not show
 
-- **The late-frame count is not 0** (above), and a few frames is not what the bar asks. What causes the
-  rest is not known: a spinning CPU load of eight processes, a storm of 250 concurrent `stat` calls and
-  a full-speed SQLite write loop, run beside playback at normal priority, each made none late.
-- **Reading is slower for the Browser.** Mid-read select and sort take 100 ms and more. Raising storage's
-  priority would likely bring them down and bring the late frames back; no run proved the exchange.
+- **Mid-read still misses the bar** (above), for the six minutes a read of HVSC takes and only then.
+  After the read every interaction is under 50 ms but the first deep jump.
 - **A duplicate tune slows deep pages.** With one tune of the collection also in another source (the
   first fixture was a copy of three HVSC files), storage can no longer treat places as tunes, and a page
   deep in the list costs about 75 ms (offset 30,800 of 61,722, title ascending) instead of about 10 ms.
   The bench's collection has no duplicates and does not see it.
 - **Paint is not timed.** The time stops when the rows are laid out, and one frame's compositing is
   after it.
-- **Mid-read is one run, and the numbers move between runs**: the same interaction measured twice on
-  this machine differed by a factor of two now and then, which is why the table reports the median
-  beside the worst.
+- **Each run is one run.** The numbers move between runs, the same interaction twice on this machine
+  differing by a factor of two now and then, which is why the tables report the median beside the worst.
+- **The late-frame runs are on a fake output.** The release thread, the clock and the late-frame
+  definition are the real ones; the device and the listening check are not.

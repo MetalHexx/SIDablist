@@ -28,7 +28,7 @@
       display: grid;
       grid-template-columns: var(--size-settings-nav) minmax(0, 1fr);
       flex: 0 1 auto;
-      block-size: var(--size-dialog-h);
+      block-size: calc(var(--size-dialog-h) - var(--size-dialog-head) - 2 * var(--size-line));
       min-block-size: 0;
     }
 

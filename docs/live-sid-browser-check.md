@@ -18,16 +18,16 @@ Screenshots are under `.dev-app/screenshots/p07/`, which is not committed.
 
 ## States
 
-| Wireframe state                                          | Screenshot                   | Verdict                         |
-| -------------------------------------------------------- | ---------------------------- | ------------------------------- |
-| Browser: reading, Covers > Depeche Mode, subtune 2       | `browser-1-reading.png`      | Matches                         |
-| Browser: Chip > 4 SIDs or more, dimmed, with its tooltip | `browser-2-dimmed.png`       | Matches                         |
-| Browser: Browse folded away                              | `browser-3-folded.png`       | Matches                         |
-| Browser: first launch                                    | `browser-4-first-launch.png` | Matches                         |
-| Settings > Library: Sources                              | `settings-1-sources.png`     | Matches                         |
-| Settings > Library: Browse by                            | `settings-2-browse-by.png`   | Matches                         |
-| Settings > Library: Columns                              | `settings-3-columns.png`     | Matches                         |
-| Developer panel: playing the selected subtune            | `developer-player.png`       | Matches, but for Inject (below) |
+| Wireframe state                                          | Screenshot                   | Verdict |
+| -------------------------------------------------------- | ---------------------------- | ------- |
+| Browser: reading, Covers > Depeche Mode, subtune 2       | `browser-1-reading.png`      | Matches |
+| Browser: Chip > 4 SIDs or more, dimmed, with its tooltip | `browser-2-dimmed.png`       | Matches |
+| Browser: Browse folded away                              | `browser-3-folded.png`       | Matches |
+| Browser: first launch                                    | `browser-4-first-launch.png` | Matches |
+| Settings > Library: Sources                              | `settings-1-sources.png`     | Matches |
+| Settings > Library: Browse by                            | `settings-2-browse-by.png`   | Matches |
+| Settings > Library: Columns                              | `settings-3-columns.png`     | Matches |
+| Developer panel: playing the selected subtune            | `developer-player.png`       | Matches |
 
 "Matches" means apart from the differences listed under "Left as they are".
 
@@ -52,17 +52,28 @@ Screenshots are under `.dev-app/screenshots/p07/`, which is not committed.
 - **Developer panel.** Padding around the panel; ruled Timing and Stress rows aligned with their
   headings; the small status lamp and button icons.
 
+- **Panel headers.** The fold button ends every header, as the wireframes draw the Browser's and
+  Browse's, whichever edge the panel is docked to.
+- **Top bar.** The app mark at the start (not on macOS, where the traffic lights are); the view switch
+  at the end, before the output light and Settings; the views named `Session View`, `Arrangement View`
+  and `DJ View`, which is also the name each view shows; the output light with its `OUT` caption and a
+  tinted warning state (a `warning-tint` token in both themes).
+- **Segmented control.** A tray in the muted colour with the chosen option raised on its own tint and
+  edge, as the wireframes' tabs are, in place of the outlined group.
+- **Settings dialog.** The page's colour, up to 900 by 600 px and within 94% by 90% of the window,
+  and an icon for each page in its navigation (`NavItem` takes an optional `icon`).
+- **Inject.** Playback injects a late frame into a library tune as it does into Test, so the button is
+  enabled while either plays.
+
+The screenshots were retaken for Settings > Library > Sources, the Browser with a tune selected and
+playing, and the Developer panel's player. The other states differ from those in their content only,
+which this pass did not touch.
+
 ## Left as they are
 
-- **The window's own chrome is the shell's, which the Browser work did not change:** the top bar (view
-  names, their place, the OUT light), the view's name, a panel header's fold button sitting at the
-  panel's docked edge (the wireframes put the Browser's and Browse's at the far end) with a rule under
-  each header, the settings dialog's colour, size and navigation without icons, and the outlined
-  segmented control.
+- **The window's own controls** (minimize, maximize, close) are drawn by the operating system.
 - **Panel sizes.** The defaults stay a 320 px Browser and a 264 px Developer panel; both are dragged
   and remembered.
-- **Inject is disabled while a library tune plays,** where the wireframe draws it enabled. Playback
-  injects a late frame into Test only, so enabling it needs playback work, not a change of look.
 - **Timing figures** keep the panel's two decimals and unsigned drift.
 - **Data, not design:** every node shows its count of tunes, so groupings the wireframe leaves bare
   have one; songs under an artist are in name order; the figures are HVSC's.

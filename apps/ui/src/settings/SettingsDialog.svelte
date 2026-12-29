@@ -12,7 +12,7 @@
     SourceInfo,
     ZoomLevel,
   } from '@live-sid/core';
-  import { SettingsLayout, SideNav } from '@live-sid/design-system';
+  import { SettingsLayout, SideNav, type IconName } from '@live-sid/design-system';
   import DeveloperPage from './DeveloperPage.svelte';
   import DevicesPage from './DevicesPage.svelte';
   import LibraryPage from './LibraryPage.svelte';
@@ -74,11 +74,11 @@
     oncolumn,
   }: Props = $props();
 
-  const PAGES: readonly { id: SettingsPage; label: string }[] = [
-    { id: 'devices', label: 'Devices' },
-    { id: 'library', label: 'Library' },
-    { id: 'look', label: 'Look & Feel' },
-    { id: 'developer', label: 'Developer' },
+  const PAGES: readonly { id: SettingsPage; label: string; icon: IconName }[] = [
+    { id: 'devices', label: 'Devices', icon: 'chip' },
+    { id: 'library', label: 'Library', icon: 'library' },
+    { id: 'look', label: 'Look & Feel', icon: 'contrast' },
+    { id: 'developer', label: 'Developer', icon: 'code' },
   ];
 
   function select(id: string) {

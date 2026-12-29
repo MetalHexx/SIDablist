@@ -59,6 +59,7 @@ export const SEMANTIC_COLOR_TOKENS: readonly string[] = [
   'selection',
   'grid-line',
   'row-nested',
+  'warning-tint',
   'dimmed-foreground',
   'titlebar',
   'field',

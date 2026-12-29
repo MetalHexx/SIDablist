@@ -191,7 +191,7 @@
           player={playerCard}
           timing={coreState.timing}
           {busy}
-          testing={snapshot.test !== null}
+          playing={snapshot.test !== null || snapshot.player.status === 'playing'}
           onbusy={(on) => (busy = on)}
           oninject={() => core.injectLateFrame()}
         />

@@ -30,16 +30,64 @@ function logs() {
   };
 }
 
+/** Takes the place counts back out, to stand in for a database from before they existed. */
+const DROP_PLACE_COUNTS =
+  'DROP TRIGGER places_counted_on_insert; DROP TRIGGER places_counted_on_delete; DROP TRIGGER places_counted_on_update; DROP TABLE place_counts';
+
 describe('openStore', () => {
   it('creates the full schema and loads nothing from an empty file', () => {
     const path = join(dir, 'a.db');
     openStore(path).close();
     const db = new DatabaseSync(path);
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 7 });
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 8 });
     db.close();
     const store = openStore(path);
     expect(store.load()).toEqual({ settings: null, devices: [], layout: null, window: null });
     store.close();
+  });
+
+  it('counts places by source and read state as they are added, moved and removed', () => {
+    const path = join(dir, 'a.db');
+    openStore(path).close();
+    const db = new DatabaseSync(path);
+    const counts = (): unknown =>
+      db
+        .prepare(
+          'SELECT source, read_state, n FROM place_counts WHERE n > 0 ORDER BY source, read_state',
+        )
+        .all()
+        .map((row) => [row['source'], row['read_state'], row['n']]);
+    const add = db.prepare(
+      "INSERT INTO places (source, folder, file_name, path, size, modified_ms, read_state) VALUES (?, 1, 'f', ?, 1, 1, ?)",
+    );
+    add.run('a', 'p1', 'pending');
+    add.run('a', 'p2', 'pending');
+    add.run('b', 'p1', 'read');
+    expect(counts()).toEqual([
+      ['a', 'pending', 2],
+      ['b', 'read', 1],
+    ]);
+
+    db.exec("UPDATE places SET read_state = 'read' WHERE source = 'a' AND path = 'p1'");
+    db.exec("UPDATE places SET file_name = 'g' WHERE source = 'a' AND path = 'p2'");
+    expect(counts()).toEqual([
+      ['a', 'pending', 1],
+      ['a', 'read', 1],
+      ['b', 'read', 1],
+    ]);
+
+    db.exec("DELETE FROM places WHERE source = 'a'");
+    expect(counts()).toEqual([['b', 'read', 1]]);
+
+    db.exec(DROP_PLACE_COUNTS);
+    db.exec('PRAGMA user_version = 7');
+    db.close();
+    openStore(path).close();
+    const again = new DatabaseSync(path);
+    expect(again.prepare('SELECT source, read_state, n FROM place_counts').all()).toEqual([
+      { source: 'b', read_state: 'read', n: 1 },
+    ]);
+    again.close();
   });
 
   it('round-trips every record across a reopen, keeping device order', () => {
@@ -86,7 +134,7 @@ describe('openStore', () => {
     expect(tables).toEqual(
       expect.arrayContaining(['sources', 'folders', 'places', 'tunes', 'subtunes']),
     );
-    expect(migrated.prepare('PRAGMA user_version').get()).toEqual({ user_version: 7 });
+    expect(migrated.prepare('PRAGMA user_version').get()).toEqual({ user_version: 8 });
     migrated.close();
   });
 
@@ -152,6 +200,7 @@ describe('openStore', () => {
     place(5, 'h1', 11, 'read');
     place(6, 'h1', 12, 'read');
     place(7, 'h2', 13, 'pending');
+    db.exec(DROP_PLACE_COUNTS);
     db.exec('PRAGMA user_version = 5');
     db.close();
 

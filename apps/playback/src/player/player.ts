@@ -8,7 +8,9 @@ import {
 } from '@live-sid/core';
 import type { AnalysisScanner } from '@sidablist/analysis';
 import {
+  NTSC_FRAME_INTERVAL_US,
   NTSC_PHI2_HZ,
+  PAL_FRAME_INTERVAL_US,
   PAL_PHI2_HZ,
   parseSidFile,
   type EngineLog,
@@ -16,7 +18,7 @@ import {
 } from '@sidablist/core';
 import { createDj, createInlineHeavyWork, type Dj, type Wake } from '@sidablist/dj';
 import { createTuneResolver, type TuneIndexer, type TuneStore } from '@sidablist/tunes';
-import type { OpenDevice } from '../devices/device-manager.js';
+import { SCHEDULE_AHEAD_MS, type OpenDevice } from '../devices/device-manager.js';
 import type { PlaybackTimers } from '../runtime/timers.js';
 import { LOOKAHEAD_MS, REPORT_TICK_MS, TIMING_EVERY_MS } from '../test/test-runner.js';
 import { createTimingMeter, type TimingMeter } from '../timing/timing-meter.js';
@@ -31,6 +33,8 @@ export interface PlayerDeps {
   readonly time: TimeSource;
   /** The player's own: `Wake.start` replaces its subscriber, so it cannot be the test runner's. */
   readonly wake: Wake;
+  /** Holds the calling thread busy for `ms`. */
+  readonly stall: (ms: number) => void;
   readonly timers: PlaybackTimers;
   readonly log?: EngineLog;
   readonly store: TuneStore;
@@ -53,6 +57,8 @@ export interface Player {
   play(open: OpenDevice | null, sidHash: string, subtune: number | null): Promise<void>;
   /** Stops it and reports `stopped`; with nothing playing, only a `failed` state is cleared. */
   stop(): void;
+  /** While a tune plays, holds the deck's thread long enough that frames are released late. */
+  injectLateFrame(): void;
   dispose(): void;
 }
 
@@ -60,6 +66,7 @@ interface Active {
   readonly open: OpenDevice;
   readonly tune: string;
   readonly bytes: Uint8Array;
+  readonly frameMs: number;
   /** The whole second last sent as the position, so the UI hears one a second. */
   lastSecond: number;
   lastTimingAtMs: number;
@@ -241,6 +248,7 @@ export function createPlayer(deps: PlayerDeps): Player {
           open,
           tune,
           bytes: playable.bytes,
+          frameMs: (device.clock === 'pal' ? PAL_FRAME_INTERVAL_US : NTSC_FRAME_INTERVAL_US) / 1000,
           lastSecond: -1,
           lastTimingAtMs: deps.time.now(),
         };
@@ -271,6 +279,11 @@ export function createPlayer(deps: PlayerDeps): Player {
 
     stop() {
       stopWith(STOPPED_PLAYER);
+    },
+
+    injectLateFrame() {
+      if (active === null) return;
+      deps.stall(LOOKAHEAD_MS + SCHEDULE_AHEAD_MS + 2 * active.frameMs);
     },
 
     dispose() {
