@@ -86,6 +86,36 @@ describe('createCoreState', () => {
     cleanup();
   });
 
+  it('keeps the position while playing, and drops it once the player is not', async () => {
+    const core = newCore();
+    const [coreEnd, end] = createLinkPair<PlaybackOutbound, PlaybackInbound>();
+    core.attachPlayback(coreEnd);
+    let adapter: CoreState | undefined;
+    const cleanup = $effect.root(() => {
+      adapter = createCoreState(core);
+      flushSync();
+    });
+    const player = async (status: 'starting' | 'playing' | 'stopped') => {
+      end.send({
+        kind: 'player-state',
+        state: { status, sidHash: 'a', subtune: 1, device: 'd1', reason: null },
+      });
+      await drain();
+    };
+
+    await player('playing');
+    end.send({ kind: 'player-position', elapsedMs: 9000 });
+    await drain();
+    core.setView('dj');
+    expect(adapter?.elapsedMs).toBe(9000);
+
+    await player('starting');
+    expect(adapter?.elapsedMs).toBeNull();
+    await player('playing');
+    expect(adapter?.elapsedMs).toBeNull();
+    cleanup();
+  });
+
   it('selects the first switched-on device when settings open with nothing selected', async () => {
     const core = newCore();
     const [coreEnd, end] = createLinkPair<PlaybackOutbound, PlaybackInbound>();

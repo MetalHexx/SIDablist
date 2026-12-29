@@ -4,8 +4,8 @@
 # push a `v*` tag; it publishes nothing.
 #
 # The smoke is the only honest test of packaging: it fails unless storage loaded, the window loaded
-# and playback loaded the native MIDI binding and started a release thread from the bundled worker
-# file (apps/desktop/AGENTS.md, Packaging).
+# and playback loaded the native MIDI binding, started a release thread from the bundled worker
+# file and started its analysis worker (apps/desktop/AGENTS.md, Packaging).
 name: Installers
 
 on:
@@ -92,7 +92,7 @@ jobs:
           node -e '
             const result = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
             console.log(result);
-            const failed = ["ok", "storage", "midiLoaded", "window"].filter((key) => result[key] !== true);
+            const failed = ["ok", "storage", "midiLoaded", "analysis", "window"].filter((key) => result[key] !== true);
             if (failed.length > 0) {
               console.error("the smoke check failed: " + failed.join(", "));
               process.exit(1);

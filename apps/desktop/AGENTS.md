@@ -13,7 +13,11 @@ process talk directly.
 - `src/mode.ts` — every environment-dependent decision in one pure function (`resolveMode`), and the
   environment and `--inspect` flags a utility process starts with.
 - `src/processes.ts` — one utility process kept alive (re-forked at most once per 5 s), and the
-  channels main hands out to it.
+  channels main hands out to it. A `connect` message carries `peer` (`ui`, `storage` or `playback`:
+  who holds the other end) and a port; `openChannel(peer)` makes the pair, `attach(peer, port)` hands
+  over an existing port. `main.ts` `linkProcesses()` gives storage and playback each one end of a
+  new channel at start and after either re-forks; the survivor closes its previous link to that peer.
+  Main keeps neither end and relays nothing.
 - `src/dev-reload.ts` — development only, under `pnpm dev`: re-forks playback or storage when its build
   output changes, through `Utility.restart`; the fork listeners hand the page a new channel.
 - `src/storage-client.ts` — main's own link to storage: the first load (2 s, then defaults) and the
@@ -30,14 +34,15 @@ process talk directly.
   Library packages (`libs/*`) are built by `pnpm build`, not watched; neither is `apps/core`'s output for
   the processes' sake: a core edit reaches playback and storage after their next restart.
 - `scripts/bundle.mjs` — `pnpm --filter @live-sid/desktop bundle`: esbuild bundles main, the preload,
-  playback, storage and the MIDI release worker into `bundle/` (gitignored) and copies the UI's
+  playback, storage and the MIDI release, analysis and query workers into `bundle/` (gitignored) and copies the UI's
   `dist/` to `bundle/ui`. It bundles the packages' compiled output, resolved by package name, so
   `pnpm build` comes first.
 - `electron-builder.config.mjs` — the unsigned installers from `bundle/`, written to `release/`
   (gitignored) by `pnpm --filter @live-sid/desktop package`; `build/` holds the placeholder icons.
   `.github/workflows/installers.yml` builds each platform's installer on its own OS and smokes it.
 - `tooling/` — `app-page.mjs` (finds the app's window among Playwright pages; used by `e2e/` and the
-  skill) and `log-filter.mjs`.
+  skill), `log-filter.mjs`, and `measure-browser.mjs` (times the Browser's interactions in the running
+  app over CDP; see `docs/live-sid-browser-performance.md`).
 - `e2e/` — Playwright driven by Vitest (`pnpm test:e2e`); `launch.ts` is the one way to start the app.
 
 ## Conventions
@@ -101,6 +106,15 @@ process talk directly.
   and `bundle.mjs` emits the worker there. Nothing but the packaged smoke notices a mistake: every
   port then fails to open. That is why `midiLoaded` is `binding && worker`, where `worker` is playback
   opening and closing a real release thread.
+- **The analysis worker's place is fixed by playback.** Its `process.ts` resolves
+  `new URL('./analysis.worker.js', import.meta.url)`, so `bundle.mjs` emits it as the entry
+  `analysis.worker`, beside `playback.js`. A mistake is noticed only by the packaged smoke: playing a
+  tune that is not yet scanned fails. That is why the smoke's `analysis` flag, which `ok` requires, is
+  playback's ping to the worker.
+- **The query worker's place is fixed by storage.** Its `process.ts` resolves
+  `new URL('./query.worker.js', import.meta.url)`, so `bundle.mjs` emits it as the entry `query.worker`,
+  beside `storage.js`. A mistake shows as every Browser query failing ("the query worker failed"); the
+  Electron e2e that adds a folder and reads its tree is what notices it.
 - **`@julusian/midi` is the only production dependency; every `@live-sid/*` is a dev dependency.** The
   bundle inlines the workspace packages, and electron-builder ships each production dependency with
   its whole tree, so a workspace package left in `dependencies` puts `@sidablist/*` and what they
@@ -137,17 +151,21 @@ process talk directly.
 ## When a change here ripples
 
 - **Changed the `./process` entry of `apps/playback` or `apps/storage`, a message it answers
-  (`connect`, `smoke`, `shutdown`), or an environment name it reads (`LIVE_SID_MODE`,
+  (`connect` with its `peer` and port, `smoke`, `shutdown`), or an environment name it reads (`LIVE_SID_MODE`,
   `LIVE_SID_DB`, `LIVE_SID_SEED`, `LIVE_SID_FAKE_MIDI`)?** This package forks them and speaks those
-  messages, and reads playback's smoke reply as `midiLoaded = binding && worker`; a mismatch leaves
+  messages, and reads playback's smoke reply as `midiLoaded = binding && worker` and `analysis`; a mismatch leaves
   the app with no storage or no MIDI and no compile error. Update `processes.ts`, `smoke.ts` and
   `mode.ts` in the same change. Detail: [`apps/playback/AGENTS.md`](../playback/AGENTS.md),
   [`apps/storage/AGENTS.md`](../storage/AGENTS.md).
 - **Changed `ShellBridge`, `normalizeSnapshot` or a storage message in `apps/core`?** `preload.cts`
   implements `ShellBridge` and `storage-client.ts` speaks the storage messages. The channel names
-  (`live-sid:chrome`, `live-sid:flush`, `live-sid:flushed`, `live-sid:action`, `live-sid:port`) are
+  (`live-sid:chrome`, `live-sid:flush`, `live-sid:flushed`, `live-sid:action`, `live-sid:port`,
+  `live-sid:pick-folder`) are
   strings shared by `preload.cts` and `main.ts`, so renaming one compiles and silently breaks the
-  other. Detail: [`apps/core/AGENTS.md`](../core/AGENTS.md).
+  other. `live-sid:pick-folder` is an `invoke`/`handle` pair: main answers only the live window's
+  `webContents` and returns the chosen path or `null`; main relays nothing else of the collection,
+  because the renderer sends the path to storage over its own port. Detail:
+  [`apps/core/AGENTS.md`](../core/AGENTS.md).
 - **Changed a port message (`{ liveSidPort }`), the `live-sid:chrome` IPC or `ShellBridge`?**
   `apps/ui`'s `bridge.ts` receives the ports and calls the bridge, and `chrome.ts` sends the colors
   and height main validates in `chrome.ts` here; a mismatch compiles on both sides and fails in the
@@ -164,7 +182,11 @@ process talk directly.
 - **Changed how the app is packaged or bundled, a process entry's name, or where the UI builds?**
   `bundle.mjs` names the entries, `main.ts` (`entryOf`, `resolveUiRoot`) names the bundled files and
   `installers.yml` names the `release/` folders it smokes. Run `pnpm build`, then
-  `pnpm --filter @live-sid/desktop package` and the unpacked app's `--smoke`: all four flags true.
+  `pnpm --filter @live-sid/desktop package` and the unpacked app's `--smoke`: every flag true.
+- **Moved or renamed `analysis.worker.ts` in `apps/playback`?** `bundle.mjs` reads it from playback's
+  compiled folder and emits it where `process.ts`'s URL points; a mismatch fails the smoke's `analysis`.
+- **Moved or renamed `query.worker.ts` in `apps/storage`?** `bundle.mjs` reads it from storage's compiled
+  folder and emits it where `process.ts`'s URL points.
 - **Moved the release worker, or changed `@julusian/midi`'s range in `libs/node-midi`?**
   `bundle.mjs` reads the worker from node-midi's compiled folder and emits it where node-midi's
   `workerUrl` default points, and this package's `@julusian/midi` range must equal node-midi's.

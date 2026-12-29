@@ -68,7 +68,7 @@ export function createStorageClient(options: {
       link = options.open();
       stopListening =
         link?.onMessage((message) => {
-          if (typeof message !== 'object' || message === null) return;
+          if (typeof message !== 'object' || message === null || !('id' in message)) return;
           waiting.get(message.id)?.(message);
         }) ?? null;
     },

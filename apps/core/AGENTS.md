@@ -11,8 +11,14 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
 
 - `model/` — the stored records and their defaults, and `normalizeSnapshot`, the one reader of
   whatever storage held.
+- `collection/` — the collection's records (sources, tree nodes, file rows, selection, Library
+  settings), the grouping and column lists, and `nodeKey`/`sameNode`, which are how a node is
+  compared.
 - `layout/`, `keys/`, `devices/` — pure rules over those records. No timers, no I/O.
 - `messages/` — the message unions both processes speak, `Link`, and the adapters from a real port.
+- `player/` — `PlayerState`, and the rules over it: `playerDevice` (which device plays), `playability`
+  (the reasons a device cannot play a tune), `playRefusal` (an unreadable file, else `playability`) and
+  `NO_PLAYER_DEVICE`.
 - `core/` — `createAppCore`, the model and its choices behind `getSnapshot`/`subscribe`.
 
 ## Conventions
@@ -34,8 +40,14 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
 
 - **The snapshot is replaced, never mutated.** A UI reads it by identity. Mutating a record in place
   re-renders nothing.
-- **Activity and timing never touch the snapshot.** They arrive too often to re-render the app; a
-  change that routes them through `commit` makes the UI redraw on every frame.
+- **Activity, timing and the player's position never touch the snapshot.** They arrive too often to
+  re-render the app; a change that routes them through `commit` makes the UI redraw on every frame.
+  Only `player-state` is committed.
+- **`playRefusal` is the one rule for whether a tune may play.** The row dimming, the player card and
+  `AppCore.play()` all read it: an unreadable file is refused with or without a device, and
+  everything else by `playability`, which judges chip count and FM only. With no device `playability`
+  refuses nothing, and the player alone says `NO_PLAYER_DEVICE`; `play()` also refuses with no
+  device, so playback is never asked to.
 - **Only the first `attachStorage` loads.** Core's in-memory model is the authority, so a re-forked
   storage process gets no reload. Making a later attach reload loses whatever was still unsaved.
 - **Saves are tracked to their answer.** `flush()` waits on them, and the shell calls it before the
@@ -57,8 +69,15 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
   `StoredPatch`, so update its `storage-client.ts` and `window.ts` too. Detail:
   [`apps/storage/AGENTS.md`](../storage/AGENTS.md).
 
+- **Changed a collection message (`add-folder`, `remove-source`, `tree`, `rows`, `subtunes` and their
+  results, `sources`, `collection-changed`) or a `collection/` record?** `apps/storage` has to serve
+  the requests and send the broadcasts: its handler ignores a kind it does not know, so an
+  unhandled one compiles and then simply times out after 5 s in the app core. A request's reply
+  carries its `id`; the two broadcasts carry none, and `onStorageMessage` checks the kind before it
+  checks `id`. Keep every record structured-cloneable. Detail: [`apps/storage/AGENTS.md`](../storage/AGENTS.md).
+
 - **Changed a playback message (`PlaybackInbound`, `PlaybackOutbound`, `DeviceStateEntry`,
-  `TimingSnapshot`) or `DeviceType`?** `apps/playback`'s host speaks those shapes to every linked
+  `TimingSnapshot`, `PlayerState`) or `DeviceType`?** `apps/playback`'s host speaks those shapes to every linked
   UI and builds its device types from `DeviceType`, so a renamed field compiles in the host and
   then plays wrong or goes unseen by the UI. Update the host and run
   `pnpm --filter @live-sid/playback test`. Detail: [`apps/playback/AGENTS.md`](../playback/AGENTS.md).

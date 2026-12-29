@@ -2,6 +2,14 @@ import { deviceEntries, switchOutput, updateDevice } from '../devices/index.js';
 import { resizePanel, setView, stepView, togglePanel } from '../layout/layout-rules.js';
 import type { ActionId } from '../keys/index.js';
 import type {
+  ColumnId,
+  GroupingId,
+  NodeRef,
+  RowsQuery,
+  SourceId,
+  TuneSelection,
+} from '../collection/index.js';
+import type {
   Link,
   PlaybackInbound,
   PlaybackOutbound,
@@ -24,11 +32,13 @@ import {
   type ViewId,
   type ZoomLevel,
 } from '../model/index.js';
+import { STOPPED_PLAYER, playRefusal, playerDevice } from '../player/index.js';
 import type { AppCore, AppCoreOptions, AppSnapshot, SettingsPage } from './types.js';
 
 const DEFAULT_SAVE_DELAY_MS = 250;
 const LOAD_TIMEOUT_MS = 2000;
 const FLUSH_TIMEOUT_MS = 1000;
+const QUERY_TIMEOUT_MS = 5000;
 
 type LoadState = 'idle' | 'loading' | 'done';
 
@@ -52,11 +62,16 @@ export function createAppCore(options: AppCoreOptions): AppCore {
     test: null,
     lateWarning: false,
     playbackConnected: false,
+    sources: [],
+    collectionRevision: 0,
+    selection: null,
+    player: STOPPED_PLAYER,
   };
 
   const listeners = new Set<() => void>();
   const activityListeners = new Set<(frames: number) => void>();
   const timingListeners = new Set<(timing: TimingSnapshot) => void>();
+  const positionListeners = new Set<(elapsedMs: number) => void>();
 
   let storage: Link<StorageOutbound, StorageInbound> | null = null;
   let storageOff: (() => void) | null = null;
@@ -70,6 +85,11 @@ export function createAppCore(options: AppCoreOptions): AppCore {
   let loadDone: (() => void) | null = null;
   let loadPromise: Promise<void> = Promise.resolve();
 
+  interface Query {
+    reply(message: StorageOutbound): void;
+    abort(error: Error): void;
+  }
+  const queries = new Map<number, Query>();
   const outstanding = new Set<number>();
   const drainWaiters = new Set<() => void>();
   let layoutHandle: unknown = null;
@@ -114,6 +134,47 @@ export function createAppCore(options: AppCoreOptions): AppCore {
     const id = nextMessageId++;
     outstanding.add(id);
     storage.send({ kind: 'save', id, patch });
+  }
+
+  function abortQueries(reason: string): void {
+    for (const query of [...queries.values()]) query.abort(new Error(reason));
+  }
+
+  /** Sends a request and settles with the reply `read` accepts: a `failed` reply, a wrong kind, the timeout and a lost link reject. */
+  function request<T>(
+    message: (id: number) => StorageInbound,
+    read: (reply: StorageOutbound) => T | undefined,
+  ): Promise<T> {
+    const link = storage;
+    if (link === null) return Promise.reject(new Error('storage is not connected'));
+    const id = nextMessageId++;
+    return new Promise<T>((resolve, reject) => {
+      const finish = (): void => {
+        timers.clearTimeout(handle);
+        queries.delete(id);
+      };
+      const handle = timers.setTimeout(() => {
+        finish();
+        reject(new Error('storage did not answer'));
+      }, QUERY_TIMEOUT_MS);
+      queries.set(id, {
+        reply(reply) {
+          finish();
+          if (reply.kind === 'failed') {
+            reject(new Error(reply.reason));
+            return;
+          }
+          const value = read(reply);
+          if (value === undefined) reject(new Error(`unexpected storage reply: ${reply.kind}`));
+          else resolve(value);
+        },
+        abort(error) {
+          finish();
+          reject(error);
+        },
+      });
+      link.send(message(id));
+    });
   }
 
   function cancelLayoutSave(): boolean {
@@ -164,7 +225,21 @@ export function createAppCore(options: AppCoreOptions): AppCore {
   }
 
   function onStorageMessage(message: StorageOutbound): void {
-    if (typeof message !== 'object' || message === null || typeof message.id !== 'number') return;
+    if (typeof message !== 'object' || message === null) return;
+    // The broadcasts carry no id; everything below is a reply to a request.
+    switch (message.kind) {
+      case 'sources':
+        if (Array.isArray(message.sources)) commit({ sources: message.sources });
+        return;
+      case 'collection-changed':
+        if (
+          typeof message.revision === 'number' &&
+          message.revision !== snapshot.collectionRevision
+        )
+          commit({ collectionRevision: message.revision });
+        return;
+    }
+    if (typeof message.id !== 'number') return;
     switch (message.kind) {
       case 'loaded':
         if (loadState === 'loading' && message.id === loadId)
@@ -176,10 +251,19 @@ export function createAppCore(options: AppCoreOptions): AppCore {
       case 'failed':
         if (loadState === 'loading' && message.id === loadId) {
           loadFailed(message.reason);
+        } else if (queries.has(message.id)) {
+          queries.get(message.id)?.reply(message);
         } else {
           log?.error(`storage save failed: ${message.reason}`);
           settleOutstanding(message.id);
         }
+        break;
+      case 'source-added':
+      case 'source-removed':
+      case 'tree-result':
+      case 'rows-result':
+      case 'subtunes-result':
+        queries.get(message.id)?.reply(message);
         break;
     }
   }
@@ -227,6 +311,14 @@ export function createAppCore(options: AppCoreOptions): AppCore {
         break;
       case 'late-frame':
         if (!snapshot.lateWarning) commit({ lateWarning: true });
+        break;
+      case 'player-state':
+        if (typeof message.state === 'object' && message.state !== null)
+          commit({ player: message.state });
+        break;
+      case 'player-position':
+        if (typeof message.elapsedMs === 'number')
+          for (const listener of [...positionListeners]) listener(message.elapsedMs);
         break;
     }
   }
@@ -312,8 +404,16 @@ export function createAppCore(options: AppCoreOptions): AppCore {
       };
     },
 
+    onPlayerPosition(listener) {
+      positionListeners.add(listener);
+      return () => {
+        positionListeners.delete(listener);
+      };
+    },
+
     attachStorage(link) {
       storageOff?.();
+      abortQueries('storage re-attached');
       // Saves sent on the old link will never be answered.
       const orphaned = [...outstanding];
       outstanding.clear();
@@ -372,6 +472,79 @@ export function createAppCore(options: AppCoreOptions): AppCore {
     },
 
     setZoom,
+
+    addFolder: (path) =>
+      request(
+        (id) => ({ kind: 'add-folder', id, path }),
+        (reply) => (reply.kind === 'source-added' ? true : undefined),
+      ).then(() => undefined),
+
+    removeSource: (source: SourceId) =>
+      request(
+        (id) => ({ kind: 'remove-source', id, source }),
+        (reply) => (reply.kind === 'source-removed' ? true : undefined),
+      ).then(() => undefined),
+
+    tree: (node: NodeRef | null) =>
+      request(
+        (id) => ({ kind: 'tree', id, node }),
+        (reply) => (reply.kind === 'tree-result' ? reply.nodes : undefined),
+      ),
+
+    rows: (query: RowsQuery) =>
+      request(
+        (id) => ({ kind: 'rows', id, query }),
+        (reply) => (reply.kind === 'rows-result' ? reply.page : undefined),
+      ),
+
+    subtunes: (sidHash: string) =>
+      request(
+        (id) => ({ kind: 'subtunes', id, sidHash }),
+        (reply) => (reply.kind === 'subtunes-result' ? reply.subtunes : undefined),
+      ),
+
+    select(selection: TuneSelection | null) {
+      if (selection !== snapshot.selection) commit({ selection });
+    },
+
+    play() {
+      const { selection } = snapshot;
+      if (selection === null) return;
+      const device = playerDevice(snapshot.devices, snapshot.states);
+      if (device === null || playRefusal(selection, device) !== null) return;
+      playback?.send({
+        kind: 'play',
+        device: device.id,
+        sidHash: selection.sidHash,
+        subtune: selection.subtune,
+      });
+    },
+
+    stopPlayer() {
+      playback?.send({ kind: 'stop-player' });
+    },
+
+    setGrouping(id: GroupingId, on: boolean) {
+      const { library } = snapshot.settings;
+      if (library.groupings[id] === on) return;
+      const settings = {
+        ...snapshot.settings,
+        library: { ...library, groupings: { ...library.groupings, [id]: on } },
+      };
+      commit({ settings });
+      save({ settings });
+    },
+
+    setColumn(id: ColumnId, on: boolean) {
+      const { library } = snapshot.settings;
+      if (id === 'title' || library.columns[id] === on) return;
+      const settings = {
+        ...snapshot.settings,
+        library: { ...library, columns: { ...library.columns, [id]: on } },
+      };
+      commit({ settings });
+      save({ settings });
+    },
 
     switchOutput(output, on) {
       const before = snapshot.devices;
@@ -433,11 +606,13 @@ export function createAppCore(options: AppCoreOptions): AppCore {
       disposed = true;
       cancelLayoutSave();
       if (loadHandle !== null) timers.clearTimeout(loadHandle);
+      abortQueries('the app core was disposed');
       storageOff?.();
       playbackOff?.();
       listeners.clear();
       activityListeners.clear();
       timingListeners.clear();
+      positionListeners.clear();
       for (const waiter of [...drainWaiters]) waiter();
     },
   };

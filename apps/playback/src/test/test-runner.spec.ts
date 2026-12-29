@@ -17,6 +17,7 @@ import { createPlaybackHost, type PlaybackHost } from '../host.js';
 import { TEST_TUNE_LOOP_FRAMES } from '../test-tune/test-tune.js';
 import {
   aDevice,
+  aWorkerAnalysis,
   DoubleMidi,
   FakeTime,
   ManualTimers,
@@ -60,8 +61,10 @@ async function rig(devices: readonly Device[], outputs: readonly string[]): Prom
     midi,
     time,
     wake,
+    playerWake: new ManualWake(),
     timers,
     log,
+    analysis: aWorkerAnalysis(),
     stall: (ms) => {
       stalls.push(ms);
       time.ms += ms;
@@ -117,7 +120,7 @@ describe('playback host: test runner', () => {
       r = await rig([aDevice()], ['TeensyROM']);
     });
 
-    it('greets a new link with the device types, the outputs with their states and the test state', async () => {
+    it('greets a new link with the device types, the outputs with their states, the test state and the player state', async () => {
       expect(r.received.slice(0, 3)).toEqual([
         { kind: 'device-types', types: [{ id: 'teensyrom', label: 'TeensyROM' }] },
         { kind: 'outputs', outputs: ['TeensyROM'], states: [] },
@@ -130,7 +133,12 @@ describe('playback host: test runner', () => {
       laterUi.onMessage((m) => got.push(m));
       r.host.connect(later);
       await settle();
-      expect(got.map((m) => m.kind)).toEqual(['device-types', 'outputs', 'test-state']);
+      expect(got.map((m) => m.kind)).toEqual([
+        'device-types',
+        'outputs',
+        'test-state',
+        'player-state',
+      ]);
       expect(got[1]).toMatchObject({ states: [{ device: 'dev-1', state: 'available' }] });
     });
 

@@ -8,6 +8,7 @@ interface SmokeResult {
   ok: boolean;
   storage: boolean;
   midiLoaded: boolean;
+  analysis: boolean;
   outputs: number;
   window: boolean;
 }
@@ -35,14 +36,20 @@ describe('smoke', () => {
     app = null;
   });
 
-  it('starts storage and playback and reports them loaded, with fake MIDI', async () => {
+  it('starts storage and playback and reports them loaded, with fake MIDI and the analysis worker', async () => {
     // Playwright's own launch carries this switch; main must not push the run onto port 9222.
     app = prepareApp({
       fakeMidi: { outputs: [{ name: 'Fake SID' }] },
       args: ['--remote-debugging-port=0'],
     });
     const { code, result } = await runSmoke(app);
-    expect(result).toMatchObject({ ok: true, storage: true, midiLoaded: true, window: true });
+    expect(result).toMatchObject({
+      ok: true,
+      storage: true,
+      midiLoaded: true,
+      analysis: true,
+      window: true,
+    });
     expect(code).toBe(0);
     const active = join(app.userDataDir, 'DevToolsActivePort');
     if (existsSync(active)) expect(readFileSync(active, 'utf8').split('\n')[0]).not.toBe('9222');
@@ -51,7 +58,13 @@ describe('smoke', () => {
   it('runs as packaged in its own folder: a database there, and no debugging port', async () => {
     app = prepareApp({ asPackaged: true });
     const { code, result } = await runSmoke(app);
-    expect(result).toMatchObject({ ok: true, storage: true, midiLoaded: true, window: true });
+    expect(result).toMatchObject({
+      ok: true,
+      storage: true,
+      midiLoaded: true,
+      analysis: true,
+      window: true,
+    });
     expect(code).toBe(0);
     expect(existsSync(join(app.userDataDir, 'live-sid.db'))).toBe(true);
     expect(existsSync(join(app.userDataDir, 'DevToolsActivePort'))).toBe(false);

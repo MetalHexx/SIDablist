@@ -1,8 +1,12 @@
+import { constants, setPriority } from 'node:os';
 import {
+  connectPeerOf,
   linkFromEmitterPort,
   type EmitterPortLike,
   type PlaybackInbound,
   type PlaybackOutbound,
+  type TuneStoreReply,
+  type TuneStoreRequest,
 } from '@live-sid/core';
 import type { EngineLog } from '@sidablist/core';
 import {
@@ -12,11 +16,13 @@ import {
   type FakeOutput,
   type MidiSystem,
 } from '@sidablist/node-midi';
+import { createWorkerAnalysis } from './analysis/worker-analysis.js';
 import { createPlaybackHost } from './host.js';
 import { createNodeTime } from './runtime/node-time.js';
 import { createNodeWake } from './runtime/node-wake.js';
 import { stall } from './runtime/stall.js';
 import { nodeTimers } from './runtime/timers.js';
+import { createStorageLink } from './storage-link.js';
 
 /** The utility process's entry. Electron's `process.parentPort` is the only way in and out. */
 
@@ -38,6 +44,14 @@ const log: EngineLog = {
   error: (message) => console.log(`[playback] error: ${message}`),
 };
 
+// Frames are released to the millisecond. Reading a collection keeps storage and the renderer busy for
+// minutes, so playback takes the processor ahead of them (high, never realtime).
+try {
+  setPriority(constants.priority.PRIORITY_HIGH);
+} catch (error) {
+  log.warn(`could not raise this process's priority: ${String(error)}`);
+}
+
 /** `LIVE_SID_FAKE_MIDI` is `{ "outputs": FakeOutput[] }`, honored in development only. */
 function fakeOutputs(): readonly FakeOutput[] | null {
   const raw = process.env['LIVE_SID_FAKE_MIDI'];
@@ -52,6 +66,9 @@ function fakeOutputs(): readonly FakeOutput[] | null {
   return null;
 }
 
+/** The latest port to storage: a new one closes the one it replaces. */
+const storageLink = createStorageLink();
+
 const time = createNodeTime();
 const native: MidiSystem = createMidiSystem({ log });
 
@@ -60,14 +77,24 @@ const binding = loadNativeBinding();
 if (!binding.loaded)
   log.error(`the native MIDI binding did not load: ${binding.error ?? 'unknown'}`);
 
+/**
+ * A file of its own beside this one (`dist/`, and `bundle/` when packaged): the bundle emits it as
+ * the entry `analysis.worker`. The thread starts on first use.
+ */
+const analysis = createWorkerAnalysis({
+  workerUrl: new URL('./analysis.worker.js', import.meta.url),
+});
+
 const fake = fakeOutputs();
 const host = createPlaybackHost({
   midi: fake === null ? native : createFakeMidiSystem(fake, { log }),
   time,
   wake: createNodeWake(),
+  playerWake: createNodeWake(),
   stall,
   timers: nodeTimers,
   log,
+  analysis,
 });
 
 /** Opens a release thread on a throwaway fake output and closes it: the worker file resolves from here. */
@@ -84,11 +111,14 @@ async function workerRuns(): Promise<boolean> {
 
 async function smoke(): Promise<void> {
   const worker = await workerRuns();
+  const analysisAlive = await analysis.ping();
+  if (!analysisAlive) log.error('the analysis worker did not answer');
   const outputs = native.listOutputs().length;
   parentPort?.postMessage({
     kind: 'smoke',
     binding: binding.loaded,
     worker,
+    analysis: analysisAlive,
     outputs: native.listingFailed ? -1 : outputs,
   });
 }
@@ -98,11 +128,18 @@ parentPort.on('message', (event) => {
   switch (message?.kind) {
     case 'connect': {
       const port = event.ports[0];
+      const peer = connectPeerOf(message);
       if (port === undefined) {
         log.error('connect arrived without a port');
-        return;
+      } else if (peer === 'ui') {
+        host.connect(linkFromEmitterPort<PlaybackInbound, PlaybackOutbound>(port));
+      } else if (peer === 'storage') {
+        log.warn('linked to storage');
+        storageLink.replace(port);
+        host.connectStorage(linkFromEmitterPort<TuneStoreReply, TuneStoreRequest>(port));
+      } else {
+        log.error(`connect names no peer to serve: ${String(peer)}`);
       }
-      host.connect(linkFromEmitterPort<PlaybackInbound, PlaybackOutbound>(port));
       break;
     }
     case 'smoke':

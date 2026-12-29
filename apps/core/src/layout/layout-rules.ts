@@ -29,6 +29,8 @@ export function togglePanel(layout: Layout, panel: PanelId): Layout {
         ...layout,
         browser: { ...layout.browser, [layout.view]: !layout.browser[layout.view] },
       };
+    case 'browse':
+      return { ...layout, browse: !layout.browse };
     case 'strip':
       return layout.view === 'dj'
         ? { ...layout, strip: { ...layout.strip, dj: !layout.strip.dj } }

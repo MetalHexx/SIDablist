@@ -19,6 +19,8 @@ export interface ShellBridge {
   }): void;
   /** Clamped to 0.8-2.0 by the shell. */
   setZoomFactor(factor: number): void;
+  /** Opens the OS folder picker. Resolves the chosen folder's path, or `null` when cancelled. */
+  pickFolder(): Promise<string | null>;
   /** The native menu's actions (macOS). Returns the unsubscribe. */
   onAction(listener: (action: ActionId) => void): () => void;
   /** Main asks before quitting and waits for the answer: pass `core.flush`. The latest listener wins. */

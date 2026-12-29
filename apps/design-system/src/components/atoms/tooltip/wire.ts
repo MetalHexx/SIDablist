@@ -15,7 +15,8 @@ export function wireTooltip(
 
   const show = () => {
     clearTimeout(timer);
-    if (!tip.matches(':popover-open')) tip.showPopover();
+    // The source is the popover's anchor: `position-area` is measured from it.
+    if (!tip.matches(':popover-open')) tip.showPopover({ source: trigger });
   };
   const hide = () => {
     clearTimeout(timer);
@@ -38,7 +39,6 @@ export function wireTooltip(
     if (event.key === 'Escape') hide();
   };
 
-  tip.setAttribute('anchor', trigger.id);
   if (describe) trigger.setAttribute('aria-describedby', tip.id);
   trigger.addEventListener('pointerenter', onEnter);
   trigger.addEventListener('pointerleave', hide);
@@ -49,7 +49,6 @@ export function wireTooltip(
 
   return () => {
     hide();
-    tip.removeAttribute('anchor');
     if (describe) trigger.removeAttribute('aria-describedby');
     trigger.removeEventListener('pointerenter', onEnter);
     trigger.removeEventListener('pointerleave', hide);

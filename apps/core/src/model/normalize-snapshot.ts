@@ -1,3 +1,10 @@
+import {
+  COLUMNS,
+  GROUPINGS,
+  type ColumnId,
+  type GroupingId,
+  type LibrarySettings,
+} from '../collection/types.js';
 import { DEFAULT_LAYOUT, DEFAULT_SETTINGS, clampPanelSize } from './defaults.js';
 import {
   VIEWS,
@@ -16,7 +23,7 @@ import {
 
 type Rec = Readonly<Record<string, unknown>>;
 
-const PANELS: readonly PanelId[] = ['browser', 'strip', 'developer'];
+const PANELS: readonly PanelId[] = ['browser', 'browse', 'strip', 'developer'];
 const CLOCKS: readonly Clock[] = ['pal', 'ntsc'];
 const CHIP_MODELS: readonly ChipModel[] = ['6581', '8580'];
 
@@ -40,6 +47,21 @@ function nearestZoom(value: number): ZoomLevel {
   return best;
 }
 
+function normalizeLibrary(raw: unknown): LibrarySettings {
+  const r = isRec(raw) ? raw : {};
+  const groupings = isRec(r['groupings']) ? r['groupings'] : {};
+  const columns = isRec(r['columns']) ? r['columns'] : {};
+  const defaults = DEFAULT_SETTINGS.library;
+  return {
+    groupings: Object.fromEntries(
+      GROUPINGS.map((g) => [g, bool(groupings[g], defaults.groupings[g])]),
+    ) as Record<GroupingId, boolean>,
+    columns: Object.fromEntries(
+      COLUMNS.map((c) => [c, c === 'title' || bool(columns[c], defaults.columns[c])]),
+    ) as Record<ColumnId, boolean>,
+  };
+}
+
 function normalizeSettings(raw: unknown): Settings {
   const r = isRec(raw) ? raw : {};
   return {
@@ -49,6 +71,7 @@ function normalizeSettings(raw: unknown): Settings {
       typeof r['zoom'] === 'number' && Number.isFinite(r['zoom'])
         ? nearestZoom(r['zoom'])
         : DEFAULT_SETTINGS.zoom,
+    library: normalizeLibrary(r['library']),
   };
 }
 
@@ -74,6 +97,7 @@ function normalizeLayout(raw: unknown): Layout {
   ) as Record<PanelId, number>;
   return {
     view,
+    browse: bool(r['browse'], DEFAULT_LAYOUT.browse),
     browser: browserFlags,
     strip: {
       shared: bool(strip['shared'], DEFAULT_LAYOUT.strip.shared),

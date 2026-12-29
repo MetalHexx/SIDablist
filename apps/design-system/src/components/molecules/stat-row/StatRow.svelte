@@ -30,8 +30,11 @@
       justify-content: space-between;
       gap: var(--space-4);
       block-size: var(--size-stat-row);
-      padding-inline: var(--space-4);
       border-block-end: var(--size-line) solid var(--border);
+    }
+
+    .row:first-child {
+      border-block-start: var(--size-line) solid var(--border);
     }
 
     .label {

@@ -21,8 +21,12 @@ describe('layout rules', () => {
   });
 
   it('shares one strip between Session and Arrangement, with its own in DJ', () => {
-    expect(stripShowing(DEFAULT_LAYOUT)).toBe(true);
-    const folded = togglePanel(DEFAULT_LAYOUT, 'strip');
+    expect(stripShowing(DEFAULT_LAYOUT)).toBe(false);
+    const shown = togglePanel(DEFAULT_LAYOUT, 'strip');
+    expect(stripShowing(shown)).toBe(true);
+    expect(stripShowing(setView(shown, 'arrangement'))).toBe(true);
+    expect(stripShowing(setView(shown, 'dj'))).toBe(false);
+    const folded = togglePanel(shown, 'strip');
     expect(stripShowing(folded)).toBe(false);
     expect(stripShowing(setView(folded, 'arrangement'))).toBe(false);
     expect(stripShowing(setView(folded, 'dj'))).toBe(false);
@@ -51,5 +55,21 @@ describe('layout rules', () => {
     expect(resizePanel(DEFAULT_LAYOUT, 'browser', DEFAULT_LAYOUT.sizes.browser)).toBe(
       DEFAULT_LAYOUT,
     );
+  });
+});
+
+describe('Browse panel', () => {
+  it('toggles on its own flag, whatever the view', () => {
+    const hidden = togglePanel(DEFAULT_LAYOUT, 'browse');
+    expect(hidden.browse).toBe(false);
+    expect(hidden.browser).toBe(DEFAULT_LAYOUT.browser);
+    expect(togglePanel(setView(hidden, 'dj'), 'browse').browse).toBe(true);
+  });
+
+  it('clamps a resize to its limits', () => {
+    expect(resizePanel(DEFAULT_LAYOUT, 'browse', 9999).sizes.browse).toBe(PANEL_LIMITS.browse.max);
+    expect(resizePanel(DEFAULT_LAYOUT, 'browse', 1).sizes.browse).toBe(PANEL_LIMITS.browse.min);
+    expect(resizePanel(DEFAULT_LAYOUT, 'browse', 300).sizes.browse).toBe(300);
+    expect(resizePanel(DEFAULT_LAYOUT, 'browse', Number.NaN)).toBe(DEFAULT_LAYOUT);
   });
 });

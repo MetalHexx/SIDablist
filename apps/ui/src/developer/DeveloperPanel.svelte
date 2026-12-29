@@ -1,22 +1,26 @@
 <script lang="ts">
+  import type { ComponentProps } from 'svelte';
   import type { TimingSnapshot } from '@live-sid/core';
-  import { Button, StatRow, Switch } from '@live-sid/design-system';
+  import { Button, FormRow, SectionHeading, StatRow, Switch } from '@live-sid/design-system';
+  import PlayerCard from './PlayerCard.svelte';
 
   interface Props {
+    /** The throwaway player: the Browser's selection, played through the device in settings. */
+    player: ComponentProps<typeof PlayerCard>;
     /** The latest timing playback reported, or null before any arrives. */
     timing: TimingSnapshot | null;
     /** Busy UI is on: the renderer's thread is being held on purpose. */
     busy: boolean;
-    /** A test is playing, so a late frame can be injected. */
-    testing: boolean;
+    /** A test or a library tune is playing, so a late frame can be injected. */
+    playing: boolean;
     onbusy: (on: boolean) => void;
     oninject: () => void;
   }
 
-  let { timing, busy, testing, onbusy, oninject }: Props = $props();
+  let { player, timing, busy, playing, onbusy, oninject }: Props = $props();
 
   const uid = $props.id();
-  const busyLabel = `${uid}-busy`;
+  const busySwitch = `${uid}-busy`;
 
   /** A millisecond figure as a value and its unit; "—" and no unit before any timing arrives. */
   const ms = (value: number | undefined): { value: string; unit?: string } =>
@@ -24,22 +28,45 @@
 </script>
 
 <div class="panel">
-  <div>
-    <StatRow label="Jitter" {...ms(timing?.jitterMs)} />
-    <StatRow label="Worst gap" {...ms(timing?.worstGapMs)} />
-    <StatRow
-      label="Late frames"
-      value={timing?.lateFrames ?? '—'}
-      tone={timing !== null && timing.lateFrames > 0 ? 'warning' : 'default'}
-    />
-    <StatRow label="Drift" {...ms(timing?.driftMs)} />
+  <div class="group">
+    <SectionHeading>Player</SectionHeading>
+    <PlayerCard {...player} />
   </div>
-  <div class="controls">
-    <div class="busy">
-      <span id={busyLabel} class="name">Busy UI</span>
-      <Switch labelledby={busyLabel} checked={busy} onchange={onbusy} />
+  <div class="group">
+    <SectionHeading>Timing</SectionHeading>
+    <div>
+      <StatRow label="Jitter" {...ms(timing?.jitterMs)} />
+      <StatRow label="Worst gap" {...ms(timing?.worstGapMs)} />
+      <StatRow
+        label="Late frames"
+        value={timing?.lateFrames ?? '—'}
+        tone={timing !== null && timing.lateFrames > 0 ? 'warning' : 'default'}
+      />
+      <StatRow label="Drift" {...ms(timing?.driftMs)} />
     </div>
-    <Button variant="outline" disabled={!testing} onclick={oninject}>Inject late frame</Button>
+  </div>
+  <div class="group">
+    <SectionHeading>Stress</SectionHeading>
+    <div>
+      <FormRow layout="inline" label="Busy UI" for={busySwitch}>
+        {#snippet control()}
+          <Switch id={busySwitch} checked={busy} onchange={onbusy} />
+        {/snippet}
+      </FormRow>
+      <FormRow layout="inline" label="Late frame">
+        {#snippet control()}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!playing}
+            aria-label="Inject late frame"
+            onclick={oninject}
+          >
+            Inject
+          </Button>
+        {/snippet}
+      </FormRow>
+    </div>
   </div>
 </div>
 
@@ -48,25 +75,14 @@
     .panel {
       display: flex;
       flex-direction: column;
-      gap: var(--space-5);
+      gap: var(--space-7);
+      padding: var(--space-4) var(--space-5);
     }
 
-    .controls {
+    .group {
       display: flex;
       flex-direction: column;
-      gap: var(--space-4);
-      padding-inline: var(--space-4);
-    }
-
-    .busy {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--space-4);
-    }
-
-    .name {
-      font-size: var(--text-body);
+      gap: var(--space-2);
     }
   }
 </style>

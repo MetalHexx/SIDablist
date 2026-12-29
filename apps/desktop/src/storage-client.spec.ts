@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Link, StorageInbound, StorageOutbound } from '@live-sid/core';
+import {
+  DEFAULT_SETTINGS,
+  type Link,
+  type StorageInbound,
+  type StorageOutbound,
+} from '@live-sid/core';
 import { createLinkPair } from '@live-sid/core/testing';
 import { createStorageClient } from './storage-client.js';
 
@@ -42,8 +47,32 @@ describe('createStorageClient', () => {
     });
     const result = await client.load(2000);
     expect(result.loaded).toBe(true);
-    expect(result.snapshot.settings).toEqual({ theme: 'light', zoom: 125, developerMode: true });
+    expect(result.snapshot.settings).toEqual({
+      ...DEFAULT_SETTINGS,
+      theme: 'light',
+      zoom: 125,
+      developerMode: true,
+    });
     expect(result.snapshot.window).toBeNull();
+  });
+
+  it('loads through the collection broadcasts that carry no id', async () => {
+    const { client, servers } = setup();
+    client.connect();
+    servers[0]!.onMessage((message) => {
+      if (message.kind === 'load') {
+        servers[0]!.send({ kind: 'sources', sources: [] });
+        servers[0]!.send({ kind: 'collection-changed', revision: 1 });
+        servers[0]!.send({
+          kind: 'loaded',
+          id: message.id,
+          snapshot: { settings: { theme: 'light' } },
+        });
+      }
+    });
+    const result = await client.load(2000);
+    expect(result.loaded).toBe(true);
+    expect(result.snapshot.settings.theme).toBe('light');
   });
 
   it('falls back to the defaults when storage does not answer in time', async () => {

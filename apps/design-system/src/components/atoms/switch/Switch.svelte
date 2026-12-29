@@ -7,6 +7,8 @@
     /** The id of the element that names the switch. */
     labelledby?: string;
     id?: string;
+    /** The id of the text that says more about the switch. */
+    'aria-describedby'?: string | undefined;
     onchange?: (checked: boolean) => void;
   }
 
@@ -16,6 +18,7 @@
     label,
     labelledby,
     id,
+    'aria-describedby': describedby,
     onchange,
   }: Props = $props();
 
@@ -34,6 +37,7 @@
   aria-checked={checked}
   aria-label={label}
   aria-labelledby={labelledby}
+  aria-describedby={describedby}
   onclick={toggle}
 ></button>
 

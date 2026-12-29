@@ -1,21 +1,29 @@
+import { constants, setPriority } from 'node:os';
 import {
+  connectPeerOf,
   linkFromEmitterPort,
   type EmitterPortLike,
   type StorageInbound,
   type StorageOutbound,
 } from '@live-sid/core';
+import { createCollection } from './collection/collection.js';
+import { createQueryWorker } from './collection/query-worker.js';
+import { serveCollection } from './collection/serve-collection.js';
 import { serveStorage } from './handler.js';
 import { openProcessStore } from './seed.js';
 import type { StoreLog } from './store.js';
+import { createPlaybackPeer } from './tune-store/playback-peer.js';
+
+/** A `MessagePortMain` also emits `close` when the other end goes away, which `Link` does not surface. */
+interface ClosingPort extends EmitterPortLike {
+  once(event: 'close', listener: () => void): unknown;
+}
 
 /** Electron's `process.parentPort`, structurally: the utility-process end of the channel to main. */
 interface ParentPort {
   on(
     event: 'message',
-    listener: (event: {
-      readonly data: unknown;
-      readonly ports: readonly EmitterPortLike[];
-    }) => void,
+    listener: (event: { readonly data: unknown; readonly ports: readonly ClosingPort[] }) => void,
   ): unknown;
 }
 
@@ -31,21 +39,55 @@ if (!parentPort || !dbPath) {
   process.exit(1);
 }
 
+// Reading a collection keeps this process busy for minutes. Playback shares the machine and its
+// frames are released on time to the millisecond, so whatever this process takes, it takes after them:
+// with storage at normal priority a full read of HVSC made hundreds of frames late, below it a handful.
+try {
+  setPriority(constants.priority.PRIORITY_BELOW_NORMAL);
+} catch (error) {
+  log.warn(`could not lower this process's priority: ${String(error)}`);
+}
+
 const store = openProcessStore({
   dbPath,
   mode: process.env['LIVE_SID_MODE'],
   seedPath: process.env['LIVE_SID_SEED'],
   log,
 });
-process.on('exit', () => store.close());
+const collection = createCollection(store.database, { log });
+collection.resume();
+// The Browser's queries run on a thread of their own, on a read-only connection: with them on this
+// one, a query waited behind whatever a read of the collection was doing, up to 50 ms and then its own.
+// The file is `query.worker.js` beside this one; the desktop bundle emits it as the entry `query.worker`.
+const queries = createQueryWorker({
+  workerUrl: new URL('./query.worker.js', import.meta.url),
+  dbPath,
+});
+const closeAll = (): void => {
+  queries.dispose();
+  collection.close();
+  store.close();
+};
+process.on('exit', closeAll);
+const servePlayback = createPlaybackPeer(collection);
 
 parentPort.on('message', ({ data, ports }) => {
-  const kind = (data as { kind?: unknown } | null)?.kind;
-  if (kind === 'connect' && ports[0]) {
-    serveStorage(store, linkFromEmitterPort<StorageInbound, StorageOutbound>(ports[0]));
-  } else if (kind === 'shutdown') {
+  const port = ports[0];
+  const peer = connectPeerOf(data);
+  if (peer === 'ui' && port) {
+    const link = linkFromEmitterPort<StorageInbound, StorageOutbound>(port);
+    serveStorage(store, link);
+    const stopServing = serveCollection(collection, link, queries);
+    // A page that reloads leaves its port behind; stop broadcasting to it.
+    port.once('close', stopServing);
+  } else if (peer === 'playback' && port) {
+    log.warn('linked to playback');
+    servePlayback(port);
+  } else if ((data as { kind?: unknown } | null)?.kind === 'connect') {
+    log.error(`connect needs a port and a peer of ui or playback; got ${String(peer)}`);
+  } else if ((data as { kind?: unknown } | null)?.kind === 'shutdown') {
     // Main sends this only after the saves it cares about were answered, so nothing is in flight.
-    store.close();
+    closeAll();
     process.exit(0);
   }
 });

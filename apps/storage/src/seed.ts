@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
+import type { DatabaseSync } from 'node:sqlite';
 import type { StoredPatch, StoredSnapshot } from '@live-sid/core';
-import { openStore, type Store, type StoreLog } from './store.js';
+import { createStore, openDatabase, type Store, type StoreLog } from './store.js';
 
 export interface ProcessStoreOptions {
   readonly dbPath: string;
@@ -10,14 +11,21 @@ export interface ProcessStoreOptions {
   readonly log: StoreLog;
 }
 
+/** The settings store, plus the one connection it shares with the collection. */
+export interface ProcessStore extends Store {
+  readonly database: DatabaseSync;
+}
+
 /**
  * Opens the store, and in development seeds it from `seedPath` when (and only when) the database
- * did not exist yet, so a developer's later edits are never overwritten.
+ * did not exist yet, so a developer's later edits are never overwritten. `close()` closes the
+ * shared `database`, so close whatever else uses it first.
  */
-export function openProcessStore(options: ProcessStoreOptions): Store {
+export function openProcessStore(options: ProcessStoreOptions): ProcessStore {
   const { dbPath, mode, seedPath, log } = options;
   const isNew = !existsSync(dbPath);
-  const store = openStore(dbPath, { log });
+  const database = openDatabase(dbPath, log);
+  const store: ProcessStore = { ...createStore(database, { log }), database };
   if (!isNew || mode !== 'development' || !seedPath) return store;
   try {
     const seed = JSON.parse(readFileSync(seedPath, 'utf8')) as Partial<StoredSnapshot>;

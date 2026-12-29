@@ -45,7 +45,7 @@ supplies everything environmental.
   ready, so the two decks fix it on different frames) and `measure-allocation.ts` (a copy of core's,
   which core does not export).
   `src/__fixtures__/` holds the tunes cleared for redistribution (`still-time`, `insid3-out`); no
-  other HVSC tune goes in the repo.
+  other HVSC tune goes in this package.
 - `src/proof/` — specs only, across the whole package: `equivalence.spec.ts` (a deck against a bare
   engine, with and without a settings list off home, and two decks told the same commands),
   `determinism.spec.ts` (a run replayed from its `landed` events, taps and their `grid-fitted` events

@@ -19,7 +19,9 @@
     "dist"
   ],
   "dependencies": {
-    "@live-sid/core": "workspace:*"
+    "@live-sid/core": "workspace:*",
+    "@sidablist/analysis": "workspace:*",
+    "@sidablist/core": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

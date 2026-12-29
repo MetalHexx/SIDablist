@@ -39,7 +39,7 @@ describe('buildTestTune', () => {
       format: 'PSID',
       version: 2,
       clock: 'pal',
-      model: parsedModel,
+      chips: [{ address: 0xd400, model: parsedModel }],
       loadAddress: 0x1000,
       initAddress: 0x1000,
       playAddress: 0x1003,

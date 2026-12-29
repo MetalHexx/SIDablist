@@ -1,8 +1,9 @@
 <script lang="ts">
+  import type { IconName } from '../../atoms/icon/Icon.svelte';
   import NavItem from '../../molecules/nav-item/NavItem.svelte';
 
   interface Props {
-    items: readonly { id: string; label: string }[];
+    items: readonly { id: string; label: string; icon?: IconName }[];
     /** The id of the current item. */
     current: string;
     /** Names the navigation landmark. */
@@ -19,6 +20,7 @@
       <li>
         <NavItem
           label={item.label}
+          icon={item.icon}
           current={item.id === current}
           onclick={() => onselect(item.id)}
         />

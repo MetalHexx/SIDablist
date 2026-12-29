@@ -1,10 +1,28 @@
-import type { AppCore, AppSnapshot, ShellBridge, TimingSnapshot } from '@live-sid/core';
+import type {
+  AppCore,
+  AppSnapshot,
+  ColumnId,
+  GroupingId,
+  ShellBridge,
+  SourceId,
+  TimingSnapshot,
+  TuneSelection,
+} from '@live-sid/core';
 
-/** What an agent reads on the running page. Present only in development. */
+/** What an agent reads and drives on the running page. Present only in development. */
 export interface LiveSidDev {
   snapshot(): AppSnapshot;
   /** The latest timing playback reported, or null while no test has played. */
   timing(): TimingSnapshot | null;
+  /**
+   * Adds a folder by path, bypassing the OS picker, which CDP cannot dismiss. A development-only
+   * exception: in the app, paths come only from the picker.
+   */
+  addFolder(path: string): Promise<void>;
+  removeSource(id: SourceId): Promise<void>;
+  setGrouping(id: GroupingId, on: boolean): void;
+  setColumn(id: ColumnId, on: boolean): void;
+  select(selection: TuneSelection | null): void;
 }
 
 declare global {
@@ -18,7 +36,15 @@ export function installDevHook(core: AppCore, bridge: ShellBridge | undefined): 
   const release = core.onTiming((next) => {
     latestTiming = next;
   });
-  globalThis.__liveSidDev = { snapshot: () => core.getSnapshot(), timing: () => latestTiming };
+  globalThis.__liveSidDev = {
+    snapshot: () => core.getSnapshot(),
+    timing: () => latestTiming,
+    addFolder: (path) => core.addFolder(path),
+    removeSource: (id) => core.removeSource(id),
+    setGrouping: (id, on) => core.setGrouping(id, on),
+    setColumn: (id, on) => core.setColumn(id, on),
+    select: (selection) => core.select(selection),
+  };
   return () => {
     release();
     globalThis.__liveSidDev = undefined;

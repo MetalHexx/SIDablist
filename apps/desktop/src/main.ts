@@ -1,7 +1,15 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, ipcMain, screen, type BrowserWindow, type IpcMainEvent } from 'electron';
+import {
+  app,
+  dialog,
+  ipcMain,
+  MessageChannelMain,
+  screen,
+  type BrowserWindow,
+  type IpcMainEvent,
+} from 'electron';
 import {
   linkFromEmitterPort,
   type ActionId,
@@ -140,24 +148,44 @@ async function run(): Promise<void> {
   function handOver(utility: Utility): void {
     const target = liveWindow();
     if (target === null || !rendererLoaded) return;
-    const port = utility.openChannel();
+    const port = utility.openChannel('ui');
     if (port !== null)
       target.webContents.postMessage('live-sid:port', { name: utility.name }, [port]);
   }
 
   /** Opens main's own link to storage: at startup, and again after every storage fork. */
   function connectStorage() {
-    const port = storage.openChannel();
+    const port = storage.openChannel('ui');
     return port === null ? null : linkFromEmitterPort<StorageOutbound, StorageInbound>(port);
   }
+  /**
+   * Links the two processes with one new channel, each end served as the other process: at start,
+   * and after either is forked again. The process that survives closes its previous link to the peer.
+   * Main keeps neither end.
+   */
+  function linkProcesses(): void {
+    const { port1, port2 } = new MessageChannelMain();
+    if (!storage.attach('playback', port1)) {
+      port1.close();
+      port2.close();
+    } else if (!playback.attach('storage', port2)) {
+      port2.close();
+    }
+  }
+
   const storageClient = createStorageClient({ open: connectStorage, log: mainError });
   storageClient.connect();
   const storageLoad = storageClient.load(LOAD_TIMEOUT_MS);
+  linkProcesses();
   storage.onFork(() => {
     storageClient.connect();
     handOver(storage);
+    linkProcesses();
   });
-  playback.onFork(() => handOver(playback));
+  playback.onFork(() => {
+    handOver(playback);
+    linkProcesses();
+  });
 
   let windowLoaded: Promise<boolean> | null = null;
   let resolveWindowLoaded: ((loaded: boolean) => void) | null = null;
@@ -308,6 +336,15 @@ async function run(): Promise<void> {
       return;
     }
     applyChrome(open, chrome, process.platform, frame);
+  });
+
+  ipcMain.handle('live-sid:pick-folder', async (event): Promise<string | null> => {
+    const open = liveWindow();
+    if (open === null || event.sender !== open.webContents) return null;
+    const { canceled, filePaths } = await dialog.showOpenDialog(open, {
+      properties: ['openDirectory'],
+    });
+    return canceled ? null : (filePaths[0] ?? null);
   });
 
   if (mode.devServerUrl !== null) {

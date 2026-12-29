@@ -1,3 +1,13 @@
+import type {
+  NodeRef,
+  RowsPage,
+  RowsQuery,
+  SourceId,
+  SourceInfo,
+  SubtuneRow,
+  TreeNodeInfo,
+} from '../collection/types.js';
+import type { TuneIndexRecord } from '@sidablist/analysis';
 import type { DeviceTypeInfo } from '../devices/device-type.js';
 import type {
   Device,
@@ -7,6 +17,7 @@ import type {
   Settings,
   WindowState,
 } from '../model/types.js';
+import type { PlayerState } from '../player/types.js';
 
 export const TEST_STEPS = ['Voice 1', 'Voice 2', 'Voice 3', 'Filter'] as const;
 
@@ -27,7 +38,15 @@ export type PlaybackInbound =
   /** The switched-on devices only. */
   | { readonly kind: 'devices'; readonly devices: readonly Device[] }
   | { readonly kind: 'test'; readonly device: DeviceId; readonly on: boolean }
-  | { readonly kind: 'inject-late-frame' };
+  | { readonly kind: 'inject-late-frame' }
+  /** Plays the tune on `device`, stopping whatever plays; `subtune` null is the file's start subtune. */
+  | {
+      readonly kind: 'play';
+      readonly device: DeviceId;
+      readonly sidHash: string;
+      readonly subtune: number | null;
+    }
+  | { readonly kind: 'stop-player' };
 
 export type PlaybackOutbound =
   | { readonly kind: 'device-types'; readonly types: readonly DeviceTypeInfo[] }
@@ -40,7 +59,10 @@ export type PlaybackOutbound =
   | { readonly kind: 'test-state'; readonly device: DeviceId | null; readonly step: number | null }
   | { readonly kind: 'activity'; readonly frames: number }
   | { readonly kind: 'timing'; readonly timing: TimingSnapshot }
-  | { readonly kind: 'late-frame'; readonly latenessMs: number };
+  | { readonly kind: 'late-frame'; readonly latenessMs: number }
+  | { readonly kind: 'player-state'; readonly state: PlayerState }
+  /** The high-rate path, at most once a second: `onPlayerPosition`, never the snapshot. */
+  | { readonly kind: 'player-position'; readonly elapsedMs: number };
 
 export interface StoredPatch {
   readonly settings?: Settings;
@@ -51,10 +73,59 @@ export interface StoredPatch {
 
 export type StorageInbound =
   | { readonly kind: 'load'; readonly id: number }
-  | { readonly kind: 'save'; readonly id: number; readonly patch: StoredPatch };
+  | { readonly kind: 'save'; readonly id: number; readonly patch: StoredPatch }
+  | { readonly kind: 'add-folder'; readonly id: number; readonly path: string }
+  | { readonly kind: 'remove-source'; readonly id: number; readonly source: SourceId }
+  /** `node` null = the roots: one per grouping but sources, then one per source. */
+  | { readonly kind: 'tree'; readonly id: number; readonly node: NodeRef | null }
+  | { readonly kind: 'rows'; readonly id: number; readonly query: RowsQuery }
+  | { readonly kind: 'subtunes'; readonly id: number; readonly sidHash: string };
 
 export type StorageOutbound =
   /** Raw; core normalizes. */
   | { readonly kind: 'loaded'; readonly id: number; readonly snapshot: unknown }
   | { readonly kind: 'saved'; readonly id: number }
+  | { readonly kind: 'failed'; readonly id: number; readonly reason: string }
+  | { readonly kind: 'source-added'; readonly id: number; readonly source: SourceInfo }
+  | { readonly kind: 'source-removed'; readonly id: number }
+  | { readonly kind: 'tree-result'; readonly id: number; readonly nodes: readonly TreeNodeInfo[] }
+  | { readonly kind: 'rows-result'; readonly id: number; readonly page: RowsPage }
+  | {
+      readonly kind: 'subtunes-result';
+      readonly id: number;
+      readonly subtunes: readonly SubtuneRow[];
+    }
+  /** Broadcast, and sent on connect. Carries no `id`. */
+  | { readonly kind: 'sources'; readonly sources: readonly SourceInfo[] }
+  /** Broadcast, coalesced by storage. Carries no `id`. */
+  | { readonly kind: 'collection-changed'; readonly revision: number };
+
+/** Which side of a `connect` the port serves: the page, the storage process or the playback process. */
+export type ProcessPeer = 'ui' | 'storage' | 'playback';
+
+/**
+ * The peer a `connect` message names, or null when `message` is not a `connect` or names none.
+ * `peer` is who is at the other end of the port it carries.
+ */
+export function connectPeerOf(message: unknown): ProcessPeer | null {
+  const { kind, peer } = (message ?? {}) as { kind?: unknown; peer?: unknown };
+  if (kind !== 'connect') return null;
+  return peer === 'ui' || peer === 'storage' || peer === 'playback' ? peer : null;
+}
+
+/** What playback asks storage over their direct link: the library's `TuneStore`, as messages. */
+export type TuneStoreRequest =
+  | { readonly kind: 'get-bytes'; readonly id: number; readonly sidHash: string }
+  | {
+      readonly kind: 'get-index';
+      readonly id: number;
+      readonly sidHash: string;
+      readonly subtune: number;
+    }
+  | { readonly kind: 'put-index'; readonly id: number; readonly record: TuneIndexRecord };
+
+export type TuneStoreReply =
+  | { readonly kind: 'bytes'; readonly id: number; readonly bytes: Uint8Array | null }
+  | { readonly kind: 'index'; readonly id: number; readonly record: TuneIndexRecord | null }
+  | { readonly kind: 'stored'; readonly id: number }
   | { readonly kind: 'failed'; readonly id: number; readonly reason: string };

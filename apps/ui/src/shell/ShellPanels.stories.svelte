@@ -1,6 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/svelte-vite';
-  import { expect, fn, userEvent } from 'storybook/test';
+  import { expect, fn, userEvent, within } from 'storybook/test';
   import type { ComponentProps } from 'svelte';
   import ShellPanels from './ShellPanels.svelte';
 
@@ -12,7 +12,7 @@
       stripOpen: true,
       developerOpen: true,
       developerMode: false,
-      sizes: { browser: 248, strip: 180, developer: 264 },
+      sizes: { browser: 320, browse: 268, strip: 180, developer: 264 },
       ontoggle: fn(),
       onresize: fn(),
     },
@@ -32,11 +32,30 @@
   </div>
 {/snippet}
 
+{#snippet withBrowser(args: Omit<ComponentProps<typeof ShellPanels>, 'top' | 'main'>)}
+  <div class="stage">
+    <ShellPanels {...args}>
+      {#snippet top()}
+        <p class="pad">Top bar</p>
+      {/snippet}
+      {#snippet main()}
+        <p class="pad">Views</p>
+      {/snippet}
+      {#snippet browser()}
+        <p class="pad">Browser content</p>
+      {/snippet}
+      {#snippet browserActions()}
+        <span>Browser header note</span>
+      {/snippet}
+    </ShellPanels>
+  </div>
+{/snippet}
+
 <Story
   name="Browser and Track Strip"
   template={stage}
   play={async ({ canvas, args }) => {
-    await expect(canvas.getByRole('region', { name: 'Browser' })).toBeInTheDocument();
+    await expect(canvas.getByRole('region', { name: 'Library' })).toBeInTheDocument();
     await expect(canvas.getByRole('region', { name: 'Track Strip' })).toBeInTheDocument();
     await expect(canvas.queryByRole('region', { name: 'Developer' })).toBeNull();
     await userEvent.click(canvas.getByRole('button', { name: 'Fold Track Strip' }));
@@ -49,9 +68,19 @@
   args={{ browserOpen: false, stripOpen: false }}
   template={stage}
   play={async ({ canvas, args }) => {
-    await userEvent.click(canvas.getByRole('button', { name: 'Open Browser' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Open Library' }));
     await expect(args.ontoggle).toHaveBeenCalledWith('browser');
     await expect(canvas.getByRole('button', { name: 'Open Track Strip' })).toBeInTheDocument();
+  }}
+/>
+
+<Story
+  name="Browser content"
+  template={withBrowser}
+  play={async ({ canvas }) => {
+    const browser = within(canvas.getByRole('region', { name: 'Library' }));
+    await expect(browser.getByText('Browser content')).toBeInTheDocument();
+    await expect(browser.getByText('Browser header note')).toBeInTheDocument();
   }}
 />
 

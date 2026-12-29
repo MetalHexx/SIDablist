@@ -16,11 +16,14 @@
     ontoggle: () => void;
     /** Called with the clamped size while dragging (`final` false) and when the drag or key press ends. */
     onresize?: (size: number, final: boolean) => void;
+    /** Controls in the header, placed before the fold button. */
+    actions?: Snippet | undefined;
     /** Stays mounted while the panel is folded, only hidden. */
     children?: Snippet;
   }
 
-  let { edge, title, open, size, min, max, ontoggle, onresize, children }: Props = $props();
+  let { edge, title, open, size, min, max, ontoggle, onresize, actions, children }: Props =
+    $props();
 
   const clamp = (n: number) => Math.min(max, Math.max(min, n));
 
@@ -46,7 +49,7 @@
   {/if}
   <div class="body" hidden={!open}>
     {#if open}
-      <PanelHeader {title} {edge} {open} {ontoggle} />
+      <PanelHeader {title} {edge} {open} {ontoggle} {actions} />
     {/if}
     <div class="content">
       {@render children?.()}
@@ -103,15 +106,16 @@
       min-block-size: 0;
     }
 
-    .panel[data-edge='left'] .body {
+    /* Child combinators throughout: a panel may hold another panel docked to a different edge. */
+    .panel[data-edge='left'] > .body {
       border-inline-end: var(--size-line) solid var(--border);
     }
 
-    .panel[data-edge='right'] .body {
+    .panel[data-edge='right'] > .body {
       border-inline-start: var(--size-line) solid var(--border);
     }
 
-    .panel[data-edge='bottom'] .body {
+    .panel[data-edge='bottom'] > .body {
       border-block-start: var(--size-line) solid var(--border);
     }
 
@@ -130,21 +134,21 @@
       flex: none;
     }
 
-    .panel[data-edge='left'] .grip,
-    .panel[data-edge='right'] .grip {
+    .panel[data-edge='left'] > .grip,
+    .panel[data-edge='right'] > .grip {
       margin-inline: calc(var(--size-grip) / -2);
     }
 
-    .panel[data-edge='bottom'] .grip {
+    .panel[data-edge='bottom'] > .grip {
       margin-block: calc(var(--size-grip) / -2);
     }
 
-    .panel[data-edge='left'] .grip {
+    .panel[data-edge='left'] > .grip {
       order: 1;
     }
 
-    .panel[data-edge='right'] .grip,
-    .panel[data-edge='bottom'] .grip {
+    .panel[data-edge='right'] > .grip,
+    .panel[data-edge='bottom'] > .grip {
       order: -1;
     }
   }

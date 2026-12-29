@@ -10,7 +10,9 @@ export interface BundledTune {
 /**
  * The two tunes whose artists cleared them for redistribution — TeensyROM firmware 0.7.2's
  * "Featured SIDs" thanks @DivertigO and @Avrilcadabra by name for permission to share these.
- * Every other HVSC tune stays off-disk; the file picker is how a listening session reaches them.
+ * No other HVSC tune is bundled for listening; the file picker is how a listening session reaches
+ * them. The only others on disk are the header fixtures in `hvsc-header-cases.ts`, which the parser
+ * spec reads and nothing plays.
  */
 export const BUNDLED_TUNES: readonly BundledTune[] = [
   { id: 'insid3-out', label: 'InSID3 Out — Divertigo', base64: INSID3_OUT_BASE64 },

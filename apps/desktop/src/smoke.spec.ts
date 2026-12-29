@@ -10,7 +10,7 @@ import {
   type SmokeResult,
 } from './smoke.js';
 
-const loaded: PlaybackSmokeReply = { binding: true, worker: true, outputs: 2 };
+const loaded: PlaybackSmokeReply = { binding: true, worker: true, analysis: true, outputs: 2 };
 
 describe('summarizeSmoke', () => {
   it('is ok when storage loaded and MIDI loaded, with no UI to wait for', () => {
@@ -18,6 +18,7 @@ describe('summarizeSmoke', () => {
       ok: true,
       storage: true,
       midiLoaded: true,
+      analysis: true,
       outputs: 2,
       window: false,
     });
@@ -29,6 +30,15 @@ describe('summarizeSmoke', () => {
       expect(result.midiLoaded).toBe(false);
       expect(result.ok).toBe(false);
     }
+  });
+
+  it('is not ok when the analysis worker did not answer, though MIDI loaded', () => {
+    const result = summarizeSmoke({
+      storage: true,
+      playback: { ...loaded, analysis: false },
+      window: null,
+    });
+    expect(result).toMatchObject({ ok: false, midiLoaded: true, analysis: false });
   });
 
   it('is not ok without storage', () => {
@@ -50,8 +60,14 @@ describe('summarizeSmoke', () => {
 describe('parsePlaybackSmoke', () => {
   it('reads playback reply and ignores other messages', () => {
     expect(
-      parsePlaybackSmoke({ kind: 'smoke', binding: true, worker: false, outputs: -1 }),
-    ).toEqual({ binding: true, worker: false, outputs: -1 });
+      parsePlaybackSmoke({
+        kind: 'smoke',
+        binding: true,
+        worker: false,
+        analysis: true,
+        outputs: -1,
+      }),
+    ).toEqual({ binding: true, worker: false, analysis: true, outputs: -1 });
     expect(parsePlaybackSmoke({ kind: 'other' })).toBeNull();
     expect(parsePlaybackSmoke(null)).toBeNull();
   });
@@ -97,6 +113,7 @@ describe('runSmoke', () => {
       ok: false,
       storage: true,
       midiLoaded: false,
+      analysis: false,
       outputs: -1,
       window: false,
     });

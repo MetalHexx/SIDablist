@@ -1918,7 +1918,7 @@ export class Deck {
     const state = this.state;
     this.bytes = bytes;
     this.tuneRef = command.tune;
-    this.chipModel = file.model;
+    this.chipModel = file.chips[0].model;
     state.grid = command.grid ?? null;
     player.loadTune(file);
     this.hasTune = true;

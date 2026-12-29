@@ -1,7 +1,7 @@
 # ui (Live SID)
 
 Live SID's renderer: a Svelte 5 app over the framework-free app core (`@live-sid/core`) and the
-design system's components. It owns the shell (top bar, three view placeholders, the Browser, Track
+design system's components. It owns the shell (top bar, view placeholders, the Browser, Track
 Strip and Developer panels), the key map's wiring, theming and zoom, and the settings dialog. It
 holds no model of its own: core is the authority, and persistence is a process behind a message link.
 
@@ -13,15 +13,22 @@ holds no model of its own: core is the authority, and persistence is a process b
   delivers as `{ liveSidPort }` window messages.
 - `src/app/core-state.svelte.ts` is the runes adapter. `snapshot` is `$state.raw`; `activity` and
   `timing` are separate, so the high-rate streams never re-render the app.
-- `src/shell/`, `src/settings/` and `src/developer/` are presentational compositions: props and callbacks,
+- `src/shell/`, `src/browser/`, `src/settings/` and `src/developer/` are presentational compositions: props and callbacks,
   never core. Each has stories, run by `apps/storybook`.
-- `src/app/dev-hook.ts` puts `globalThis.__liveSidDev` (`snapshot()`, `timing()`) on the page, only when
-  the shell reports `production === false`; `.claude/skills/dev-app/scripts/timing.mjs` reads it.
+- `src/app/dev-hook.ts` puts `globalThis.__liveSidDev` on the page, only when the shell reports
+  `production === false`: it reads the app for an agent and drives what CDP cannot, such as adding a
+  folder without the OS picker.
 
 ## Conventions
 
 - **Compositions never import the core object**, only its types, constants and pure rules. `App.svelte`
-  maps snapshot to props and callbacks to core calls.
+  maps snapshot to props and callbacks to core calls; the player card's mapping is the pure
+  `src/developer/player-card.ts`.
+- **The Browser is titled "Library" on screen.** The code keeps `browser` (`browserOpen`, the
+  `browser/` folder); the panel nested inside it is "Browse".
+- **The Browser's collection state is one controller**, `src/browser/collection-view.svelte.ts`
+  (tree, table pages, sort, open files). `App.svelte` hands it `AppCore`'s queries as callbacks, so
+  neither it nor the compositions import core's state.
 - **The renderer persists nothing.** `localStorage`, `sessionStorage` and `indexedDB` are lint errors.
 - **Escape belongs to the settings dialog.** `keyboard.ts` removes every Escape binding from the key map
   it resolves against; the dialog's native `cancel` closes settings. A picker or tooltip open inside
@@ -40,6 +47,10 @@ holds no model of its own: core is the authority, and persistence is a process b
 - **Core ignores saves before it has loaded.** A key press before `loaded` is overwritten by the load.
 - **Runes in a Node test need the client build.** `vitest.environment.ts` makes tests transform as the
   client; without it `$effect.root` silently runs nothing and a test passes without asserting.
+- **Node refs go back to storage exactly as `tree` returned them.** Never build a path or bucket id
+  in the renderer; the controller keys nodes by `nodeKey` and looks the ref up.
+- **The table never holds the whole list and never sorts.** It keeps a few pages of 200 and asks
+  `core.rows` for every order; sorting in the renderer would be wrong past the first page.
 - **The page's CSP is `style-src 'self'`.** Themes arrive through a constructable stylesheet and a
   changing value as a custom property; an inline `<style>` or `style` attribute is blocked.
 
@@ -54,8 +65,10 @@ holds no model of its own: core is the authority, and persistence is a process b
   [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md).
 - **Changed what `dist/` holds or its base?** Main serves `dist/index.html` over `app://`; the build
   is relative (`base: './'`) and its CSS is extracted to files.
-- **Renamed `__liveSidDev` or its `timing()`?** `.claude/skills/dev-app/scripts/timing.mjs` reads them
-  from the running page and breaks with no compile error.
+- **Renamed `__liveSidDev` or one of its members?** `.claude/skills/dev-app/scripts/timing.mjs`
+  (`timing()`), the end-to-end specs in `apps/desktop/e2e/` and
+  [`docs/live-sid-browser-performance.md`](../../docs/live-sid-browser-performance.md) call them on the
+  running page, and break with no compile error.
 - **Changed the top bar's height, or the theme's `window` colors?** Main reads the same data for the
   first paint; `chrome.ts` must keep sending the same values. Detail:
   [`apps/design-system/AGENTS.md`](../design-system/AGENTS.md).

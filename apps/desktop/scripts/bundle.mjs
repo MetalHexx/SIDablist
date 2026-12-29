@@ -1,6 +1,6 @@
 // Bundles the app for electron-builder: `pnpm --filter @live-sid/desktop bundle`. Builds main, the
-// preload, the playback and storage processes and the MIDI release thread into `bundle/` with
-// esbuild, and copies the built UI beside them. Run `pnpm build` first: everything is bundled from
+// preload, the playback and storage processes, the MIDI release thread, the analysis worker and the query worker into
+// `bundle/` with esbuild, and copies the built UI beside them. Run `pnpm build` first: everything is bundled from
 // the packages' compiled output, resolved by package name.
 import { build } from 'esbuild';
 import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
@@ -40,7 +40,25 @@ const nodeMidiManifest = findPackageJSON('@sidablist/node-midi', pathToFileURL(p
 if (nodeMidiManifest === undefined) fail('@sidablist/node-midi does not resolve from playback');
 const workerEntry = join(dirname(nodeMidiManifest), 'dist', 'release', 'release.worker.js');
 
-for (const file of [mainEntry, preloadEntry, playbackEntry, storageEntry, workerEntry]) {
+// The analysis worker is a file of its own that playback's `process.ts` starts with
+// `new URL('./analysis.worker.js', import.meta.url)`: beside `bundle/playback.js` once bundled, so it is
+// emitted as the entry `analysis.worker`, from the compiled file beside playback's own.
+const analysisWorkerEntry = join(dirname(playbackEntry), 'analysis.worker.js');
+
+// The query worker is a file of its own that storage's `process.ts` starts with
+// `new URL('./query.worker.js', import.meta.url)`: beside `bundle/storage.js` once bundled, so it is
+// emitted as the entry `query.worker`, from the compiled file beside storage's own.
+const queryWorkerEntry = join(dirname(storageEntry), 'query.worker.js');
+
+for (const file of [
+  mainEntry,
+  preloadEntry,
+  playbackEntry,
+  storageEntry,
+  workerEntry,
+  analysisWorkerEntry,
+  queryWorkerEntry,
+]) {
   if (!existsSync(file)) fail(`${file} is missing: run pnpm build first`);
 }
 if (!existsSync(join(uiDist, 'index.html'))) {
@@ -69,6 +87,8 @@ await build({
     playback: playbackEntry,
     storage: storageEntry,
     'release/release.worker': workerEntry,
+    'analysis.worker': analysisWorkerEntry,
+    'query.worker': queryWorkerEntry,
   },
 });
 

@@ -1,6 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/svelte-vite';
   import { expect, fn, userEvent, waitFor } from 'storybook/test';
+  import { COLUMNS, GROUPINGS, type ColumnId, type GroupingId } from '@live-sid/core';
   import SettingsDialog from './SettingsDialog.svelte';
 
   const { Story } = defineMeta({
@@ -12,6 +13,17 @@
       theme: 'dark',
       zoom: 100,
       developerMode: false,
+      sources: [],
+      library: {
+        groupings: Object.fromEntries(GROUPINGS.map((id) => [id, true])) as Record<
+          GroupingId,
+          boolean
+        >,
+        columns: Object.fromEntries(COLUMNS.map((id) => [id, id !== 'group'])) as Record<
+          ColumnId,
+          boolean
+        >,
+      },
       entries: [],
       states: {},
       deviceTypes: [],
@@ -26,6 +38,10 @@
       onselect: fn(),
       onupdate: fn(),
       ontest: fn(),
+      onaddfolder: fn(),
+      onremovesource: fn(),
+      ongrouping: fn(),
+      oncolumn: fn(),
     },
   });
 </script>
@@ -59,6 +75,19 @@
     await expect(zoom).toHaveValue('100');
     await userEvent.selectOptions(zoom, '125%');
     await expect(args.onzoom).toHaveBeenLastCalledWith(125);
+  }}
+/>
+
+<Story
+  name="Library"
+  args={{ page: 'library' }}
+  play={async ({ canvas }) => {
+    await canvas.findByRole('dialog', { name: 'Settings' });
+    await expect(canvas.getByRole('button', { name: 'Library' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(canvas.getByRole('radiogroup', { name: 'Library sections' })).toBeVisible();
   }}
 />
 

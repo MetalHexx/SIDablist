@@ -10,11 +10,11 @@
     args: { title: 'Browser', edge: 'left', open: true, ontoggle: fn() },
   });
 
-  /** Where the fold button sits against the title: `before` it or `after` it. */
-  function foldSide(canvas: ReturnType<typeof within>, title: string): 'before' | 'after' {
+  /** The fold button ends the header, whichever edge the panel is docked to. */
+  function expectFoldAfterTitle(canvas: ReturnType<typeof within>, title: string): void {
     const button = canvas.getByRole('button', { name: `Fold ${title}` }).getBoundingClientRect();
     const heading = canvas.getByRole('heading', { name: title }).getBoundingClientRect();
-    return button.right <= heading.left ? 'before' : 'after';
+    expect(button.left).toBeGreaterThanOrEqual(heading.right);
   }
 </script>
 
@@ -22,7 +22,7 @@
   name="Left"
   play={async ({ canvas, args }) => {
     await expect(canvas.getByRole('heading', { name: 'Browser' })).toBeInTheDocument();
-    await expect(foldSide(canvas, 'Browser')).toBe('before');
+    expectFoldAfterTitle(canvas, 'Browser');
     await userEvent.click(canvas.getByRole('button', { name: 'Fold Browser' }));
     await expect(args.ontoggle).toHaveBeenCalledTimes(1);
   }}
@@ -32,7 +32,7 @@
   name="Right"
   args={{ title: 'Inspector', edge: 'right' }}
   play={async ({ canvas }) => {
-    await expect(foldSide(canvas, 'Inspector')).toBe('after');
+    expectFoldAfterTitle(canvas, 'Inspector');
   }}
 />
 
@@ -40,7 +40,7 @@
   name="Bottom"
   args={{ title: 'Console', edge: 'bottom' }}
   play={async ({ canvas }) => {
-    await expect(foldSide(canvas, 'Console')).toBe('before');
+    expectFoldAfterTitle(canvas, 'Console');
   }}
 />
 

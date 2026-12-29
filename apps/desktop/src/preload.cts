@@ -54,6 +54,7 @@ const bridge: ShellBridge = {
     if (!Number.isFinite(factor)) return;
     webFrame.setZoomFactor(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, factor)));
   },
+  pickFolder: () => ipcRenderer.invoke('live-sid:pick-folder') as Promise<string | null>,
   onAction(listener) {
     actionListeners.add(listener);
     return () => {

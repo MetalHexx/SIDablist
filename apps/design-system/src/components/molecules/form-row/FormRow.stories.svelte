@@ -1,6 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/svelte-vite';
-  import { expect } from 'storybook/test';
+  import { expect, userEvent } from 'storybook/test';
+  import Button from '../../atoms/button/Button.svelte';
   import Readout from '../../atoms/readout/Readout.svelte';
   import Switch from '../../atoms/switch/Switch.svelte';
   import TextField from '../../atoms/text-field/TextField.svelte';
@@ -80,6 +81,42 @@
     <FormRow {...args}>
       {#snippet control()}
         <SegmentedControl label="Density" options={DENSITIES} value="compact" />
+      {/snippet}
+    </FormRow>
+  {/snippet}
+</Story>
+
+<Story
+  name="Inline, switch with a hint"
+  args={{ label: 'Tempo', for: 'tempo-switch', description: 'after first play', layout: 'inline' }}
+  play={async ({ canvas }) => {
+    const control = canvas.getByRole('switch', { name: 'Tempo' });
+    await expect(control).toHaveAccessibleDescription('after first play');
+    await userEvent.click(canvas.getByText('Tempo'));
+    await expect(control).toBeChecked();
+  }}
+>
+  {#snippet template(args)}
+    <FormRow {...args}>
+      {#snippet control(aria)}
+        <Switch id="tempo-switch" {...aria} />
+      {/snippet}
+    </FormRow>
+  {/snippet}
+</Story>
+
+<Story
+  name="Inline, button"
+  args={{ label: 'Late frame', layout: 'inline' }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText('Late frame')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Inject' })).toBeEnabled();
+  }}
+>
+  {#snippet template(args)}
+    <FormRow {...args}>
+      {#snippet control()}
+        <Button size="sm" variant="outline">Inject</Button>
       {/snippet}
     </FormRow>
   {/snippet}

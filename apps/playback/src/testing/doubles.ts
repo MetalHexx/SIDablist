@@ -8,6 +8,7 @@ import {
   type NodeMidiPort,
   type NodeMidiPortOptions,
 } from '@sidablist/node-midi';
+import { createWorkerAnalysis, type WorkerAnalysis } from '../analysis/worker-analysis.js';
 import type { PlaybackTimers } from '../runtime/timers.js';
 
 /** Spec-only. Time that moves when a spec says so. */
@@ -213,6 +214,16 @@ export function aDevice(overrides: Partial<Device> = {}): Device {
     on: true,
     ...overrides,
   };
+}
+
+/**
+ * Spec-only. The analysis worker over the built `dist/analysis.worker.js`: a thread starts on first
+ * use, so a spec that plays nothing starts none. `pnpm test` builds first.
+ */
+export function aWorkerAnalysis(): WorkerAnalysis {
+  return createWorkerAnalysis({
+    workerUrl: new URL('../../dist/analysis.worker.js', import.meta.url),
+  });
 }
 
 /** Lets the microtasks a link hop or an open promise leaves behind run. */

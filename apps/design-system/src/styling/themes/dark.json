@@ -38,6 +38,18 @@
       "mix": "white",
       "percent": 20
     },
+    "grid-line": {
+      "mix": "white",
+      "percent": 5.5
+    },
+    "row-nested": {
+      "mix": "zinc-950",
+      "percent": 35
+    },
+    "dimmed-foreground": {
+      "mix": "zinc-400",
+      "percent": 70
+    },
     "titlebar": "zinc-950",
     "field": {
       "mix": "white",
@@ -60,6 +72,10 @@
     "ok": "emerald-400",
     "playing": "emerald-400",
     "warning": "amber-400",
+    "warning-tint": {
+      "mix": "amber-400",
+      "percent": 12
+    },
     "missing": "zinc-400",
     "winctl-glyph": "zinc-400",
     "winctl-hover": {

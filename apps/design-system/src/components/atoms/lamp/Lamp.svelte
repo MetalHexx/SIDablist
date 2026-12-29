@@ -9,12 +9,14 @@
     label: string;
     /** Breathes while lit, except under reduced motion. */
     pulse?: boolean;
+    /** `sm` sits beside a line of text. */
+    size?: 'default' | 'sm';
   }
 
-  let { state = 'off', label, pulse = false }: Props = $props();
+  let { state = 'off', label, pulse = false, size = 'default' }: Props = $props();
 </script>
 
-<span class="lamp" data-state={state} data-pulse={pulse ? '' : undefined}>
+<span class="lamp" data-state={state} data-size={size} data-pulse={pulse ? '' : undefined}>
   <span class="visually-hidden">{label}</span>
 </span>
 
@@ -28,6 +30,11 @@
       block-size: var(--size-lamp);
       border-radius: 50%;
       background: var(--input);
+    }
+
+    .lamp[data-size='sm'] {
+      inline-size: var(--size-lamp-sm);
+      block-size: var(--size-lamp-sm);
     }
 
     .lamp[data-state='ok'] {

@@ -36,6 +36,11 @@
     const tip = canvasElement.querySelector<HTMLElement>('[role="tooltip"]')!;
     await userEvent.hover(canvas.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(tip).toBeVisible(), { timeout: 3000 });
+    // It opens just under its trigger, not where the page happens to put a popover.
+    const trigger = canvas.getByRole('button', { name: 'Save' }).getBoundingClientRect();
+    const box = tip.getBoundingClientRect();
+    await expect(box.top).toBeGreaterThanOrEqual(trigger.bottom);
+    await expect(box.top - trigger.bottom).toBeLessThan(trigger.height);
     await userEvent.unhover(canvas.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(tip).not.toBeVisible());
   }}

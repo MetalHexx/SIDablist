@@ -8,9 +8,35 @@
   const { Story } = defineMeta({
     title: 'Developer/DeveloperPanel',
     component: DeveloperPanel,
-    args: { timing: null, busy: false, testing: false, onbusy: fn(), oninject: fn() },
+    args: {
+      player: {
+        title: 'Nothing selected',
+        subtitle: '',
+        status: 'stopped',
+        statusText: 'Stopped',
+        elapsedMs: null,
+        canPlay: false,
+        onplay: fn(),
+        onstop: fn(),
+      },
+      timing: null,
+      busy: false,
+      playing: false,
+      onbusy: fn(),
+      oninject: fn(),
+    },
   });
 </script>
+
+<Story
+  name="Sections"
+  play={async ({ canvas }) => {
+    for (const heading of ['Player', 'Timing', 'Stress']) {
+      await expect(canvas.getByRole('heading', { name: heading })).toBeInTheDocument();
+    }
+    await expect(canvas.getByText('Late frame')).toBeInTheDocument();
+  }}
+/>
 
 <Story
   name="No timing"
@@ -23,7 +49,7 @@
 
 <Story
   name="Live timing"
-  args={{ timing: TIMING, testing: true }}
+  args={{ timing: TIMING, playing: true }}
   play={async ({ canvas, args }) => {
     await expect(canvas.getByRole('status', { name: 'Jitter' })).toHaveTextContent('0.42ms');
     await expect(canvas.getByRole('status', { name: 'Worst gap' })).toHaveTextContent('3.50ms');
@@ -37,7 +63,7 @@
 
 <Story
   name="Late frames"
-  args={{ timing: { ...TIMING, lateFrames: 3 }, testing: true }}
+  args={{ timing: { ...TIMING, lateFrames: 3 }, playing: true }}
   play={async ({ canvas }) => {
     await expect(canvas.getByRole('status', { name: 'Late frames' })).toHaveTextContent('3');
     await expect(canvas.getByText('Warning')).toBeInTheDocument();

@@ -8,7 +8,7 @@ import { createNodeWake } from './runtime/node-wake.js';
 import { stall } from './runtime/stall.js';
 import { nodeTimers } from './runtime/timers.js';
 import { LATE_AFTER_MS } from './timing/timing-meter.js';
-import { aDevice } from './testing/doubles.js';
+import { aDevice, aWorkerAnalysis } from './testing/doubles.js';
 
 /**
  * The host over what runs in production but the hardware: the real release thread (on node-midi's
@@ -41,8 +41,10 @@ describe('the playback host on real time, over the real release thread', () => {
       midi: createFakeMidiSystem([{ name: 'TeensyROM' }]),
       time: createNodeTime(),
       wake: createNodeWake(),
+      playerWake: createNodeWake(),
       stall,
       timers: nodeTimers,
+      analysis: aWorkerAnalysis(),
     });
     const [playbackEnd, ui] = createLinkPair<PlaybackInbound, PlaybackOutbound>();
     const received: PlaybackOutbound[] = [];
