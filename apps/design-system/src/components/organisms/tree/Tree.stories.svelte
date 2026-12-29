@@ -1,11 +1,12 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/svelte-vite';
   import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+  import { TREE_ROW_HEIGHT_PX } from '../../../styling/tokens/sizes.js';
   import type { IconName } from '../../atoms/icon/Icon.svelte';
   import Tree, { type TreeRow } from './Tree.svelte';
 
   type Node =
-    | { id: string; separator: true }
+    | { id: string; separator: true; label?: string }
     | {
         id: string;
         label: string;
@@ -57,6 +58,13 @@
     },
   ];
 
+  const HEADED: Node[] = [
+    { id: 'pinned', separator: true, label: 'Pinned' },
+    { id: 'starred', label: 'Starred', icon: 'disc', count: '18' },
+    { id: 'on-disk', separator: true, label: 'On disk' },
+    { id: 'downloads', label: 'Downloads', icon: 'folder', count: '204' },
+  ];
+
   const BIG: Node[] = [
     {
       id: 'big',
@@ -77,7 +85,10 @@
     parentId: string | null = null,
   ): TreeRow[] {
     return nodes.flatMap((node): TreeRow[] => {
-      if ('separator' in node) return [{ kind: 'separator', id: node.id }];
+      if ('separator' in node) {
+        const { id, label } = node;
+        return [{ kind: 'separator', id, ...(label ? { label } : {}) }];
+      }
       const { children, ...item } = node;
       const expanded = open.includes(node.id);
       return [
@@ -107,6 +118,7 @@
     'typeahead',
     'muted',
     'separators',
+    'headings',
     'large',
     'scrolled',
   ] as const;
@@ -124,6 +136,7 @@
     typeahead: ['artists'],
     muted: ['artists'],
     separators: [],
+    headings: [],
     large: ['big'],
     scrolled: ['big'],
   });
@@ -139,6 +152,7 @@
     typeahead: null,
     muted: null,
     separators: null,
+    headings: null,
     large: null,
     scrolled: null,
   });
@@ -296,6 +310,41 @@
 >
   {#snippet template(args)}
     {@render harness('separators', args)}
+  {/snippet}
+</Story>
+
+<Story
+  name="Labelled separators"
+  play={async ({ canvas, canvasElement }) => {
+    // Each heading is there twice: the one drawn, and the hidden one that describes the items.
+    await expect(canvas.getByText('Pinned', { ignore: '[hidden]' })).toBeVisible();
+    await expect(canvas.getByText('On disk', { ignore: '[hidden]' })).toBeVisible();
+    await expect(canvas.getAllByRole('treeitem')).toHaveLength(2);
+    const separators = canvasElement.querySelectorAll('[role="none"][aria-hidden="true"]');
+    await expect(separators).toHaveLength(2);
+    for (const separator of separators) {
+      await expect(separator).not.toHaveAttribute('tabindex');
+      await expect(separator.getBoundingClientRect().height).toBe(TREE_ROW_HEIGHT_PX);
+    }
+    const first = canvas.getByRole('treeitem', { name: 'Starred, 18' });
+    const last = canvas.getByRole('treeitem', { name: 'Downloads, 204' });
+    await expect(first).toHaveAttribute('aria-setsize', '2');
+    await expect(first).toHaveAccessibleDescription('Pinned');
+    await expect(last).toHaveAccessibleDescription('On disk');
+    await userEvent.tab();
+    await expect(first).toHaveFocus();
+    await userEvent.keyboard('{ArrowUp}');
+    await expect(first).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => expect(last).toHaveFocus());
+    await userEvent.keyboard('{Home}');
+    await waitFor(() => expect(first).toHaveFocus());
+    await userEvent.keyboard('o');
+    await expect(first).toHaveFocus();
+  }}
+>
+  {#snippet template(args)}
+    {@render harness('headings', args, HEADED)}
   {/snippet}
 </Story>
 

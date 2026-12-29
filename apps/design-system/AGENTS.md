@@ -111,7 +111,8 @@ SvelteKit documentation. Here's how to use the available tools effectively:
 
 - **Changed a tree or grid row height?** `Tree` and `TreeGrid` window their rows from the figure in
   `sizes.json`, so a CSS-only change leaves gaps or overlaps as the list scrolls. Change the token and
-  its twin together and run the package's tests.
+  its twin together and run the package's tests. The same holds for any row that is not an item, such
+  as `Tree`'s separator with or without a heading: it must be exactly one row high.
 - **Renamed or removed a token?** Every component and `apps/ui` names tokens as plain strings, so
   nothing fails to compile and the value silently falls back to nothing. Run `pnpm lint` and the
   package's tests.

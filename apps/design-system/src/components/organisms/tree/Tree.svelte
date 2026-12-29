@@ -23,7 +23,12 @@
         expandable: boolean;
         expanded: boolean;
       }
-    | { kind: 'separator'; id: string };
+    | {
+        kind: 'separator';
+        id: string;
+        /** A heading over the rows that follow, drawn before the rule; describes their top-level items. */
+        label?: string;
+      };
 </script>
 
 <script lang="ts">
@@ -31,6 +36,7 @@
   import { TREE_ROW_HEIGHT_PX } from '../../../styling/tokens/sizes.js';
   import { virtualWindow } from '../../../utils/virtual-window.js';
   import Icon from '../../atoms/icon/Icon.svelte';
+  import SectionHeading from '../../atoms/section-heading/SectionHeading.svelte';
 
   interface Props {
     rows: readonly TreeRow[];
@@ -65,6 +71,25 @@
       positions[row.id] = sizes[group];
     }
     return { sizes, positions };
+  });
+
+  const uid = $props.id();
+
+  /**
+   * The headings, and the id of the one each top-level item stands under. A heading cannot be in a
+   * tree's accessibility tree, so each is repeated outside it, hidden, and the items under it take it
+   * as their description. The copy stays when its row has scrolled out of the window.
+   */
+  const headings = $derived.by(() => {
+    const labels: string[] = [];
+    const over: Record<string, string> = {};
+    let current: string | undefined;
+    for (const row of rows) {
+      if (row.kind === 'separator') {
+        current = row.label ? `${uid}-heading-${labels.push(row.label) - 1}` : undefined;
+      } else if (current && row.level === 0) over[row.id] = current;
+    }
+    return { labels, over };
   });
 
   function setSize(row: TreeRow & { kind: 'item' }): number {
@@ -232,7 +257,9 @@
         {#if row.kind === 'separator'}
           <!-- A separator must stay out of the accessibility tree: role="separator" is not allowed in a tree. -->
           <!-- svelte-ignore a11y_role_supports_aria_props -->
-          <div class="separator" role="none" aria-hidden="true"></div>
+          <div class="separator" role="none" aria-hidden="true">
+            {#if row.label}<SectionHeading>{row.label}</SectionHeading>{/if}
+          </div>
         {:else}
           <div
             class="item"
@@ -244,6 +271,7 @@
             aria-expanded={row.expandable ? row.expanded : undefined}
             aria-selected={selected === row.id}
             aria-label={accessibleName(row)}
+            aria-describedby={headings.over[row.id]}
             data-id={row.id}
             data-muted={row.muted ? '' : undefined}
             data-pinned={pinned ? '' : undefined}
@@ -270,6 +298,9 @@
     </div>
   </div>
 </div>
+{#each headings.labels as heading, at (at)}
+  <span id="{uid}-heading-{at}" hidden>{heading}</span>
+{/each}
 
 <style>
   @layer components {
@@ -376,11 +407,14 @@
     .separator {
       display: flex;
       align-items: center;
+      gap: var(--space-3);
       block-size: var(--size-tree-row);
       padding-inline: var(--space-5);
+      overflow: hidden;
+      white-space: nowrap;
     }
 
-    .separator::before {
+    .separator::after {
       content: '';
       flex: 1;
       border-block-start: var(--size-line) solid var(--border);
