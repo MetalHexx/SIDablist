@@ -1,3 +1,4 @@
+import { constants, setPriority } from 'node:os';
 import {
   connectPeerOf,
   linkFromEmitterPort,
@@ -35,6 +36,15 @@ const dbPath = process.env['LIVE_SID_DB'];
 if (!parentPort || !dbPath) {
   log.error("needs Electron's parentPort and LIVE_SID_DB; exiting");
   process.exit(1);
+}
+
+// Reading a collection keeps this process busy for minutes. Playback shares the machine and its
+// frames are released on time to the millisecond, so whatever this process takes, it takes after them:
+// with storage at normal priority a full read of HVSC made hundreds of frames late, below it a handful.
+try {
+  setPriority(constants.priority.PRIORITY_BELOW_NORMAL);
+} catch (error) {
+  log.warn(`could not lower this process's priority: ${String(error)}`);
 }
 
 const store = openProcessStore({

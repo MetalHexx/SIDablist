@@ -41,7 +41,8 @@ process talk directly.
   (gitignored) by `pnpm --filter @live-sid/desktop package`; `build/` holds the placeholder icons.
   `.github/workflows/installers.yml` builds each platform's installer on its own OS and smokes it.
 - `tooling/` — `app-page.mjs` (finds the app's window among Playwright pages; used by `e2e/` and the
-  skill) and `log-filter.mjs`.
+  skill), `log-filter.mjs`, and `measure-browser.mjs` (times the Browser's interactions in the running
+  app over CDP; see `docs/live-sid-browser-performance.md`).
 - `e2e/` — Playwright driven by Vitest (`pnpm test:e2e`); `launch.ts` is the one way to start the app.
 
 ## Conventions

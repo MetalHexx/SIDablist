@@ -105,3 +105,9 @@ One record per session:
 - The probe's output, if it was run.
 - The listening verdict, and where any break, stutter or wobble was heard: which step, and when.
 - The packaged check: pass or fail, the installer's name, and what the output did on close.
+
+## The Browser on all of HVSC
+
+How fast the Browser answers on the whole collection, and that reading it does not make a frame late,
+is measured by its own procedure: [`live-sid-browser-performance.md`](./live-sid-browser-performance.md).
+Follow it when a change touches the collection's queries, the reader, or the Browser's tree and table.

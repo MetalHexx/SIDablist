@@ -270,13 +270,38 @@ describe('the table', () => {
     t.view.range(190, 230);
     t.view.range(195, 235);
     await settle();
-    expect(t.rows.mock.calls.map(([query]) => query.offset)).toEqual([0, 200]);
+    expect(t.rows.mock.calls.map(([query]) => query.offset)).toEqual([0, 200, 400]);
     for (let page = 2; page <= 8; page++) {
       t.view.range(page * PAGE_SIZE, page * PAGE_SIZE + 10);
       await settle();
     }
     expect(t.view.rowAt(0)).toBeNull();
     expect(t.view.rowAt(8 * PAGE_SIZE)).not.toBeNull();
+    t.done();
+  });
+
+  it('asks for the page beyond the edge the screen is heading to, once', async () => {
+    const t = setup();
+    await settle();
+    t.view.selectNode(key(COMPOSERS));
+    await settle();
+    const asked = () => t.rows.mock.calls.map(([query]) => query.offset).sort((a, b) => a - b);
+    t.rows.mockClear();
+    t.view.range(20, 60);
+    await settle();
+    expect(asked()).toEqual([200]);
+    t.view.range(120, 160);
+    await settle();
+    expect(asked()).toEqual([200]);
+
+    t.rows.mockClear();
+    t.view.range(1000, 1040);
+    await settle();
+    expect(asked()).toEqual([1000, 1200]);
+    t.rows.mockClear();
+    t.view.range(700, 740);
+    await settle();
+    expect(asked()).toEqual([400, 600]);
     t.done();
   });
 
@@ -401,12 +426,28 @@ describe('open files', () => {
     t.view.toggleRow('h3', true);
     await settle();
     t.rows.mockClear();
+    const next = deferred<RowsPage>();
+    t.rows.mockImplementationOnce(() => next.promise);
     t.view.range(200, 204);
     await settle();
-    expect(t.rows).not.toHaveBeenCalled();
+    // The rows on screen are files 195 to 199, from the page held; the next page is only the one ahead.
+    expect(fileEntry(t.view.rowAt(200)).file.rowKey).toBe('h195');
+    expect(t.rows.mock.calls.map(([query]) => query.offset)).toEqual([200]);
     t.view.range(204, 210);
     await settle();
-    expect(t.rows.mock.calls.map(([query]) => query.offset)).toEqual([200]);
+    expect(t.rows.mock.calls.map(([query]) => query.offset)).toEqual([200, 400]);
+    next.resolve(
+      pageOf(
+        {
+          node: DEPECHE.ref,
+          sort: { column: 'title', direction: 'ascending' },
+          offset: 200,
+          limit: PAGE_SIZE,
+        },
+        450,
+      ),
+    );
+    await settle();
     expect(fileEntry(t.view.rowAt(209)).file.rowKey).toBe('h204');
     t.done();
   });
@@ -490,7 +531,8 @@ describe('a change to the collection', () => {
     expect(t.subtunes).toHaveBeenCalledWith('h3');
     expect(fileEntry(t.view.rowAt(0)).file.rowKey).toBe('h0');
 
-    // Two tunes arrived before the open one.
+    // Two tunes arrived before the open one; the page ahead, asked for after, agrees on the total.
+    t.rows.mockImplementation(async () => ({ total: 452, rows: [] }));
     answer.resolve({
       total: 452,
       rows: [file(0, 'n'), file(1, 'n'), ...pageOf({ ...PAGE_ONE, limit: 198 }, 450).rows],
@@ -511,6 +553,46 @@ describe('a change to the collection', () => {
     offset: 0,
     limit: PAGE_SIZE,
   };
+
+  it('ignores a new snapshot that changes nothing it reads', async () => {
+    const tree = vi.fn(async (): Promise<readonly TreeNodeInfo[]> => ROOTS);
+    const rows = vi.fn(async (query: RowsQuery): Promise<RowsPage> => pageOf(query, 1000));
+    const subtunes = vi.fn(async (): Promise<readonly SubtuneRow[]> => []);
+    // Core replaces its snapshot on every change, however little of it the view reads.
+    let snapshot = $state.raw({ sources: 1, revision: 0, library: library() });
+    const replace = (patch: { revision?: number }) => void (snapshot = { ...snapshot, ...patch });
+
+    let view!: CollectionView;
+    const done = $effect.root(() => {
+      view = createCollectionView({
+        tree,
+        rows,
+        subtunes,
+        select: () => undefined,
+        enabled: () => snapshot.sources > 0,
+        revision: () => snapshot.revision,
+        library: () => snapshot.library,
+      });
+      flushSync();
+    });
+    await settle();
+    view.selectNode(key(SOURCE));
+    await settle();
+    const tree0 = tree.mock.calls.length;
+    const rows0 = rows.mock.calls.length;
+    const items = view.treeItems;
+
+    replace({});
+    await settle();
+    expect(tree.mock.calls).toHaveLength(tree0);
+    expect(rows.mock.calls).toHaveLength(rows0);
+    expect(view.treeItems).toBe(items);
+
+    replace({ revision: 1 });
+    await settle();
+    expect(rows.mock.calls.length).toBeGreaterThan(rows0);
+    done();
+  });
 
   it('takes the node new count and the new total together', async () => {
     const t = setup();

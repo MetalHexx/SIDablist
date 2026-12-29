@@ -12,7 +12,8 @@ owns no opinion about what a valid settings record is.
 - `src/handler.ts` — `serveStorage(store, link)`: `load` and `save`, one call per link.
 - `src/seed.ts` — `openProcessStore` opens the store for the process, applies the development seed
   and hands back the shared `database` beside it.
-- `src/process.ts` — the Electron utility-process entry (`./process` export). Reads `LIVE_SID_DB`,
+- `src/process.ts` — the Electron utility-process entry (`./process` export). Lowers its own priority
+  to below normal first, so a long read yields to playback's frame releases. Reads `LIVE_SID_DB`,
   `LIVE_SID_MODE` and `LIVE_SID_SEED`, builds the collection and resumes its sources, serves
   `serveStorage` and `serveCollection` on each `connect` message with `peer: 'ui'` and a port
   (stopping the latter when that port closes), serves the tune store on `peer: 'playback'` (a new

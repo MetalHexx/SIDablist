@@ -19,6 +19,8 @@ import {
 export const PAGE_SIZE = 200;
 /** Pages kept for the current node and sort; the least recently used goes first. */
 const MAX_PAGES = 8;
+/** Rows asked for beyond the edge of the screen the scroll is heading to, so it finds that page already there. */
+const LOOKAHEAD_ROWS = PAGE_SIZE;
 export const DEFAULT_SORT: RowSort = { column: 'title', direction: 'ascending' };
 
 /** The collection queries as `AppCore` answers them, handed over as plain callbacks. */
@@ -139,6 +141,14 @@ function selectionOf(file: FileRow, subtune: SubtuneRow | null): TuneSelection {
  * answered is no longer on screen. Call it while a component initializes (or inside `$effect.root`).
  */
 export function createCollectionView(options: CollectionViewOptions): CollectionView {
+  // The callbacks read core's snapshot, which is replaced on every change (a tune selected, a file
+  // read). Each is held as a derived so that only a change to what it answers wakes the view: the
+  // opened tree and the pages on screen are not asked for again, or rebuilt, on a selection.
+  const enabled = $derived(options.enabled());
+  const revision = $derived(options.revision());
+  const groupings = $derived(options.library().groupings);
+  const columns = $derived(options.library().columns);
+
   // ---- tree
 
   let roots = $state.raw<readonly TreeEntry[] | null>(null);
@@ -165,7 +175,6 @@ export function createCollectionView(options: CollectionViewOptions): Collection
   const treeItems = $derived.by(() => {
     const items: TreeItem[] = [];
     if (roots === null) return items;
-    const groupings = options.library().groupings;
     const walk = (list: readonly TreeEntry[], level: number, parentKey: string | null) => {
       for (const entry of list) {
         const open = entry.info.hasChildren && expanded.has(entry.key);
@@ -311,6 +320,8 @@ export function createCollectionView(options: CollectionViewOptions): Collection
   let clock = 0;
   /** The files on screen, as indexes among the node's files. */
   let lastRange: readonly [start: number, end: number] | null = null;
+  /** Which way the screen last moved: the pages beyond that edge are the ones to have ready. */
+  let heading: 1 | -1 = 1;
 
   const blocks = $derived.by(() => {
     let added = 0;
@@ -372,6 +383,7 @@ export function createCollectionView(options: CollectionViewOptions): Collection
     opening.clear();
     used.clear();
     lastRange = null;
+    heading = 1;
     pages.clear();
     expansions = [];
     total = selectedEntry?.info.count ?? 0;
@@ -446,6 +458,7 @@ export function createCollectionView(options: CollectionViewOptions): Collection
     if (selectedRef === null || end <= start) return;
     const first = locate(start).file;
     const last = Math.min(locate(end - 1).file, Math.max(first, total - 1));
+    if (lastRange !== null && first !== lastRange[0]) heading = first > lastRange[0] ? 1 : -1;
     lastRange = [first, last + 1];
     fetchWanted();
   }
@@ -453,18 +466,33 @@ export function createCollectionView(options: CollectionViewOptions): Collection
   /** The pages the screen shows, or the first one before it has said. */
   function wantedPages(): number[] {
     if (lastRange === null) return [0];
-    const wanted: number[] = [];
-    for (let page = Math.floor(lastRange[0] / PAGE_SIZE); page * PAGE_SIZE < lastRange[1]; page++) {
-      wanted.push(page);
-    }
-    return wanted;
+    return pagesOf(lastRange[0], lastRange[1]);
   }
 
+  /** The pages holding rows `[from, to)`. */
+  function pagesOf(from: number, to: number): number[] {
+    const pages: number[] = [];
+    for (let page = Math.floor(from / PAGE_SIZE); page * PAGE_SIZE < to; page++) pages.push(page);
+    return pages;
+  }
+
+  /** The pages beyond the edge the screen is heading to, as far as the node goes, that it does not show. */
+  function lookaheadPages(): number[] {
+    if (lastRange === null) return [];
+    const [from, to] =
+      heading === 1
+        ? [lastRange[1], Math.min(total, lastRange[1] + LOOKAHEAD_ROWS)]
+        : [Math.max(0, lastRange[0] - LOOKAHEAD_ROWS), lastRange[0]];
+    const shown = wantedPages();
+    return pagesOf(from, to).filter((page) => !shown.includes(page));
+  }
+
+  /** Asks for the pages on screen first, then those beyond it; the ones on screen stay the longest. */
   function fetchWanted() {
-    for (const page of wantedPages()) {
-      used.set(page, ++clock);
-      void fetchPage(page);
-    }
+    const shown = wantedPages();
+    const ahead = lookaheadPages();
+    for (const page of [...ahead, ...shown]) used.set(page, ++clock);
+    for (const page of [...shown, ...ahead]) void fetchPage(page);
   }
 
   /**
@@ -605,8 +633,8 @@ export function createCollectionView(options: CollectionViewOptions): Collection
   }
 
   $effect(() => {
-    const on = options.enabled();
-    options.revision();
+    const on = enabled;
+    void revision;
     untrack(() => {
       if (!on) {
         if (started) drop();
@@ -619,10 +647,10 @@ export function createCollectionView(options: CollectionViewOptions): Collection
 
   // A grouping or column that is switched off takes the node or the sort that stood on it.
   $effect(() => {
-    const { groupings, columns } = options.library();
+    const [on, shown] = [groupings, columns];
     untrack(() => {
-      if (selectedRef !== null && !groupings[selectedRef.grouping]) clearNode();
-      if (!columns[sort.column]) {
+      if (selectedRef !== null && !on[selectedRef.grouping]) clearNode();
+      if (!shown[sort.column]) {
         sort = DEFAULT_SORT;
         resetTable();
       }

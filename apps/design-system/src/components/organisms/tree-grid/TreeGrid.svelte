@@ -326,14 +326,14 @@
                   {/if}
                 </span>
               {/if}
-              {#if !row}
-                {#if position === 0}<span class="visually-hidden">Loading</span>{/if}
-                <span class="skeleton" aria-hidden="true"></span>
-              {:else}
-                {#if position === 0 && row.ordinal}<span class="ordinal">{row.ordinal}</span>{/if}
-                <span class="text">{row.cells[column.id] ?? ''}</span>
-                {#if position === 0 && row.marker}<Lamp state="playing" label="Playing" />{/if}
-              {/if}
+              {#if position === 0 && !row}<span class="visually-hidden">Loading</span>{/if}
+              {#if position === 0 && row?.ordinal}<span class="ordinal">{row.ordinal}</span>{/if}
+              <!-- One element for a placeholder and a filled cell, so a page landing updates the
+                   text in place instead of tearing the cell down and building it again. -->
+              <span class={row ? 'text' : 'skeleton'} aria-hidden={row ? undefined : 'true'}>
+                {row ? (row.cells[column.id] ?? '') : ''}
+              </span>
+              {#if position === 0 && row?.marker}<Lamp state="playing" label="Playing" />{/if}
             </div>
           {/each}
         </div>
