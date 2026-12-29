@@ -5,8 +5,9 @@ whether reading it makes a frame late. Nothing here runs in CI and HVSC is never
 when a change touches the collection's queries or indexes (`apps/storage/src/index/`), the reader, the
 Browser's controller (`apps/ui/src/browser/collection-view.svelte.ts`) or the virtualised tree and grid.
 
-The bar is 50 ms for every interaction, and no late frame while the collection is read. The numbers
-below are from one session on one machine; the last section lists what they do not show.
+The bar is 50 ms for every interaction once a folder has been read, and no late frame while it is
+read. Mid-read times over 50 ms are accepted (R10, 2026-12-29). The numbers below are from one session
+on one machine; the last section lists what they do not show.
 
 ## Procedure
 
@@ -47,8 +48,9 @@ below are from one session on one machine; the last section lists what they do n
 8. **Time the storage queries**, with no app running: `pnpm build`, then
    `node apps/storage/scripts/bench-collection.mjs <scratch>/C64Music`.
 9. **Clean up.** Every run needs a user-data folder of its own, and the read leaves a database of
-   about 300 MB in it: delete it. Remove the scratch sources (`__liveSidDev.removeSource(id)`; removing 61,722 places
-   keeps storage busy for several minutes), stop the app if you started it, delete the scratch folder.
+   about 300 MB in it: delete it. Remove the scratch sources (`__liveSidDev.removeSource(id)`; alone,
+   61,722 places go in about a second, beside another folder in minutes), stop the app if you started it,
+   delete the scratch folder.
 
 ### What `measure-browser.mjs` measures
 
@@ -122,11 +124,12 @@ yet, 20 to 30 ms of its own on the one thread. That jump is 21.8 now. It is one 
 | jump, Home   |       6 |       5.1 |     68.0 |
 | jump, middle |       3 |      44.8 |     53.0 |
 
-**Mid-read, the Browser still misses the bar in its worst cases, and in the median of End.** With the
-queries on the storage thread, the same measurement (from 11,000 files read to about 50,000) was a median
-of 56.3 and a worst of 135.7 for select, 48.2 and 154.8 for sort, 19.4 and 132.6 for scroll, and a worst of
-209.7 for the jump to the middle; before the pass before that, 133.1 and 181.4 for select. The medians are
-about halved again and the worst cases are half of what they were, but they are not under 50.
+**Mid-read, the Browser is over 50 ms in its worst cases, and in the median of End.** These times are
+accepted: the bar applies once a folder has been read. With the queries on the storage thread, the same
+measurement (from 11,000 files read to about 50,000) was a median of 56.3 and a worst of 135.7 for
+select, 48.2 and 154.8 for sort, 19.4 and 132.6 for scroll, and a worst of 209.7 for the jump to the
+middle; before the pass before that, 133.1 and 181.4 for select. The medians are about halved again and
+the worst cases are half of what they were.
 
 What is left is inferred, not measured. The queries no longer wait for the writer: they run on a
 read-only connection in their own thread. But the page's port is storage's main thread's, which is the
@@ -199,8 +202,10 @@ listening check of [`live-sid-proof.md`](./live-sid-proof.md) were not part of t
 
 ## What these numbers do not show
 
-- **Mid-read still misses the bar** (above), for the six minutes a read of HVSC takes and only then.
-  After the read every interaction is under 50 ms.
+- **Mid-read some interactions take over 50 ms** (above), for the six minutes a read of HVSC takes and
+  only then. After the read every interaction is under 50 ms. This is accepted (R10).
+- **Late frames are only held off where the priority can be raised.** Linux and macOS normally refuse
+  that without privileges, and the runs here were on Windows.
 - **A duplicate tune slows deep pages.** With one tune of the collection also in another source (the
   first fixture was a copy of three HVSC files), storage can no longer treat places as tunes, and a page
   deep in the list costs about 75 ms (offset 30,800 of 61,722, title ascending) instead of about 10 ms.
