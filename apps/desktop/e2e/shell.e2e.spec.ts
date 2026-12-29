@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TOP_BAR_HEIGHT_PX } from '../src/theme.js';
 import { sid } from './fixtures/sid.js';
 import { launchApp, type LaunchedApp } from './launch.js';
+import { killAndAwaitRefork, utilityPids } from './utility-processes.js';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 const VIEW_LABELS = ['Session', 'Arrangement', 'DJ'] as const;
@@ -67,17 +68,6 @@ const lastOverlay = (app: ElectronApplication): Promise<{ color: string; height:
     const calls = (globalThis as { overlayCalls?: { color: string; height: number }[] })
       .overlayCalls;
     return calls?.at(-1) ?? null;
-  });
-
-/** The live-sid utility processes: their pids, by name, from Electron's own process list. */
-const utilityPids = (app: ElectronApplication): Promise<Record<string, number>> =>
-  app.evaluate(({ app: electronApp }) => {
-    const pids: Record<string, number> = {};
-    for (const metric of electronApp.getAppMetrics()) {
-      const name = metric.name ?? '';
-      if (metric.type === 'Utility' && name.startsWith('live-sid-')) pids[name] = metric.pid;
-    }
-    return pids;
   });
 
 const contentBounds = (app: ElectronApplication) =>
@@ -421,20 +411,7 @@ describe('shell', () => {
     expect(Object.keys(before).sort()).toEqual(['live-sid-playback', 'live-sid-storage']);
     const origin = await page.evaluate(() => performance.timeOrigin);
 
-    await app.evaluate((_electron, pids) => {
-      for (const pid of pids) process.kill(pid);
-    }, Object.values(before));
-    await expect
-      .poll(
-        async () => {
-          const now = await utilityPids(app);
-          return Object.keys(before).every(
-            (name) => now[name] !== undefined && now[name] !== before[name],
-          );
-        },
-        { timeout: 30_000, interval: 500 },
-      )
-      .toBe(true);
+    await killAndAwaitRefork(app, Object.keys(before));
     expect(await page.evaluate(() => performance.timeOrigin)).toBe(origin);
 
     await page.keyboard.press(`${MOD}+Alt+KeyB`);
