@@ -39,7 +39,7 @@
   }
 
   const COMPOSERS = node('composers', [], 'Composers', 61722);
-  const GROUPS = node('groups', [], 'Groups and publishers', 61722);
+  const GROUPS = node('groups', [], 'Groups', 61722);
   const YEARS = node('years', [], 'Years', 61000);
   const COVERS = node('covers', [], 'Covers', 4210);
   const BPM = node('bpm', [], 'BPM', 52000);

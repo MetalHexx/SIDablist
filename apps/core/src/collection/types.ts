@@ -31,7 +31,7 @@ export const GROUPINGS: readonly GroupingId[] = [
 
 export const GROUPING_LABELS: Readonly<Record<GroupingId, string>> = {
   composers: 'Composers',
-  groups: 'Groups and publishers',
+  groups: 'Groups',
   years: 'Years',
   covers: 'Covers',
   bpm: 'BPM',
@@ -92,7 +92,7 @@ export const COLUMN_LABELS: Readonly<Record<ColumnId, string>> = {
   clock: 'Clock',
   subtunes: 'Subtunes',
   sids: 'SIDs',
-  group: 'Group or publisher',
+  group: 'Group',
   folder: 'Folder',
 };
 

@@ -294,9 +294,7 @@
   args={{ columns: { ...DEFAULT_COLUMNS, group: true, folder: true } }}
   template={stage}
   play={async ({ canvas }) => {
-    await expect(
-      canvas.getByRole('columnheader', { name: 'Group or publisher' }),
-    ).toBeInTheDocument();
+    await expect(canvas.getByRole('columnheader', { name: 'Group' })).toBeInTheDocument();
     await expect(canvas.getByRole('columnheader', { name: 'Folder' })).toBeInTheDocument();
     await expect(
       within(canvas.getByRole('row', { name: /^Commando/ })).getByText('Hewson'),

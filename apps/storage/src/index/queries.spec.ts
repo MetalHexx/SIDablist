@@ -255,7 +255,7 @@ describe('tree', () => {
     const nodes = q.tree(null);
     expect(nodes.slice(0, 8).map((n) => [n.ref.grouping, n.label])).toEqual([
       ['composers', 'Composers'],
-      ['groups', 'Groups and publishers'],
+      ['groups', 'Groups'],
       ['years', 'Years'],
       ['covers', 'Covers'],
       ['bpm', 'BPM'],
