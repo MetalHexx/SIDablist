@@ -153,6 +153,28 @@ describe('sort keys', () => {
     expect(sortKeysOf(facts({ title: '  ', fileName: 'Ärger.SID' })).title).toBe('ärger.sid');
   });
 
+  it('keys a composer of <?> as missing, and keeps one that only contains it', () => {
+    expect(sortKeysOf(facts({ composer: ' <?> ' })).composer).toBe('');
+    expect(sortKeysOf(facts({ composer: 'D. Ritter <?>' })).composer).toBe('d. ritter <?>');
+  });
+
+  it('sorts a header title of <?> by the file name', () => {
+    expect(sortKeysOf(facts({ title: ' <?> ', fileName: 'A.sid' })).title).toBe('a.sid');
+    expect(sortKeysOf(facts({ title: 'Game <?>' })).title).toBe('game <?>');
+  });
+
+  it('takes the first known artist, the start subtune before the rest of the file', () => {
+    const covers = [
+      { subtune: 1, artist: '<?>', song: 'a' },
+      { subtune: 1, artist: 'Third', song: 'b' },
+      { subtune: 2, artist: '<?>', song: 'c' },
+      { subtune: 2, artist: 'Second', song: 'd' },
+    ];
+    expect(sortKeysOf(facts({ covers, startSong: 2 })).artist).toBe('second');
+    expect(sortKeysOf(facts({ covers, startSong: 3 })).artist).toBe('third');
+    expect(sortKeysOf(facts({ covers: [covers[0]!, covers[2]!] })).artist).toBe('');
+  });
+
   it('takes the start subtune artist, falling back to the whole file', () => {
     const covers = [
       { subtune: 1, artist: 'First', song: 'a' },

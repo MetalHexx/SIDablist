@@ -14,7 +14,9 @@ import {
   BUCKET_ORDER,
   groupOf,
   GROUPINGS,
+  known,
   memberBit,
+  startFirst,
   yearText,
   type Grouping,
 } from './groupings.js';
@@ -85,6 +87,25 @@ const FLAT: ReadonlySet<Grouping> = new Set([
   'length',
   'chip',
 ]);
+
+/** What a row reads for a composer, artist or song title that is not known. */
+const UNKNOWN_LABEL = 'Unknown';
+
+/**
+ * The artists as one text: each once, in the order given, blank ones left out, and any `<?>` among
+ * them read as a single `Unknown` at the end.
+ */
+function artistList(artists: readonly string[]): string {
+  const names = new Set<string>();
+  let unknown = false;
+  for (const artist of artists) {
+    const name = known(artist);
+    if (name !== null) names.add(name);
+    else if (artist.trim() !== '') unknown = true;
+  }
+  if (unknown) names.add(UNKNOWN_LABEL);
+  return [...names].join(' / ');
+}
 
 const text = (value: unknown): string => String(value ?? '');
 const maybeNumber = (value: unknown): number | null =>
@@ -164,17 +185,13 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
   const selectTune = db.prepare('SELECT * FROM tunes WHERE sid_hash = ?');
   /**
    * The row of each `Entry` of the JSON array it is given, in that order. The start subtune's length
-   * and scan record, and the original artist (the start subtune's first cover, else any subtune's),
-   * are looked up beside the tune.
+   * and scan record are looked up beside the tune.
    */
   const selectRows = db.prepare(
     `SELECT t.sid_hash AS hash, t.title, t.composer, t.released, t.songs, t.start_song, t.clock,
        t.chip_model, t.sid_count, t.fm, t.readable,
        p.id AS place, p.file_name, p.path, s.name AS source,
-       u.length_ms, r.bpm, r.camelot,
-       (SELECT c.artist FROM subtune_covers c
-        WHERE c.sid_hash = t.sid_hash AND TRIM(c.artist) <> ''
-        ORDER BY (c.subtune = COALESCE(t.start_song, 1)) DESC, c.subtune, c.position LIMIT 1) AS artist
+       u.length_ms, r.bpm, r.camelot
      FROM json_each(?) j
      CROSS JOIN tunes t ON t.sid_hash = json_extract(j.value, '$[0]')
      LEFT JOIN places p ON p.id = CASE
@@ -472,6 +489,12 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     const folders = text(row['path']).split('/').slice(0, -1).join('/');
     const released = text(row['released']);
     const title = text(row['title']);
+    const composer = text(row['composer']);
+    const startSubtune = Number(row['start_song'] ?? 1);
+    const covers = selectCovers.all(hash).map((cover) => ({
+      subtune: Number(cover['subtune']),
+      artist: text(cover['artist']),
+    }));
     const camelot = row['camelot'];
     const readable = Number(row['readable']) === 1;
     return {
@@ -480,9 +503,9 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
       place: placeId,
       fileName,
       // An unreadable tune's stored title is the name of whichever of its files was read first.
-      title: readable && title.trim() !== '' ? title : fileName,
-      composer: text(row['composer']),
-      artist: text(row['artist']),
+      title: readable && known(title) !== null ? title : fileName,
+      composer: known(composer) === null ? UNKNOWN_LABEL : composer,
+      artist: artistList(startFirst(covers, startSubtune).map((cover) => cover.artist)),
       year: yearText(released),
       group: groupOf(released) ?? '',
       folder:
@@ -493,7 +516,7 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
       chipModel: CHIP_MODELS[text(row['chip_model'])] ?? null,
       clock: CLOCKS[text(row['clock'])] ?? null,
       subtunes: Number(row['songs'] ?? 0),
-      startSubtune: Number(row['start_song'] ?? 1),
+      startSubtune,
       sids: Number(row['sid_count'] ?? 0),
       fm: Number(row['fm']) === 1,
       readable,
@@ -536,9 +559,10 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     if (songs <= 0) return [];
     const lengths = new Map<number, { length: number | null; name: string }>();
     for (const row of selectSubtunes.all(sidHash)) {
+      const name = text(row['stil_name']).trim();
       lengths.set(Number(row['subtune']), {
         length: maybeNumber(row['length_ms']),
-        name: text(row['stil_name']).trim(),
+        name: name === '' ? '' : (known(name) ?? UNKNOWN_LABEL),
       });
     }
     const covers = new Map<number, { songs: string[]; artists: string[] }>();
@@ -546,9 +570,8 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
       const subtune = Number(row['subtune']);
       const entry = covers.get(subtune) ?? { songs: [], artists: [] };
       const song = text(row['song']).trim();
-      const artist = text(row['artist']).trim();
-      if (song !== '') entry.songs.push(song);
-      if (artist !== '' && !entry.artists.includes(artist)) entry.artists.push(artist);
+      if (song !== '') entry.songs.push(known(song) ?? UNKNOWN_LABEL);
+      entry.artists.push(text(row['artist']));
       covers.set(subtune, entry);
     }
     const scans = new Map(
@@ -556,14 +579,14 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     );
     return Array.from({ length: songs }, (_, index): SubtuneRow => {
       const subtune = index + 1;
-      const known = lengths.get(subtune);
+      const stored = lengths.get(subtune);
       const cover = covers.get(subtune);
       const scan = scans.get(subtune);
       return {
         subtune,
-        title: cover?.songs.length ? cover.songs.join(' / ') : (known?.name ?? ''),
-        artist: cover?.artists.join(' / ') ?? '',
-        lengthMs: known?.length ?? null,
+        title: cover?.songs.length ? cover.songs.join(' / ') : (stored?.name ?? ''),
+        artist: artistList(cover?.artists ?? []),
+        lengthMs: stored?.length ?? null,
         bpm: maybeNumber(scan?.['bpm']),
         musicalKey: scan?.['camelot'] == null ? null : text(scan['camelot']),
       };

@@ -15,7 +15,7 @@ import {
   type StorageOutbound,
 } from '@live-sid/core';
 import { createLinkPair } from '@live-sid/core/testing';
-import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   DECLINE_FM,
   FOERKLAEDD_GUD_7SID,
@@ -386,7 +386,11 @@ async function collectionOf(
   for (const [index, files] of folders.entries()) {
     const root = join(dir, `source-${index}`);
     mkdirSync(root);
-    for (const [name, bytes] of Object.entries(files)) writeFileSync(join(root, name), bytes);
+    for (const [name, bytes] of Object.entries(files)) {
+      const file = join(root, ...name.split('/'));
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, bytes);
+    }
     sources.push((await collection.addFolder(root)).id);
   }
   await waitFor(() => {
@@ -458,13 +462,129 @@ describe('files with the same content and no title to show', () => {
   });
 });
 
+describe('values HVSC writes as <?>', () => {
+  const file = (title: string, author: string, songs = 1, start = 1): Uint8Array =>
+    tune({ title, author, released: '1990 Group', songs, start });
+  const files = {
+    'MUSICIANS/A/mixed.sid': file('<?>', '<?>', 3, 2),
+    'MUSICIANS/A/nobody.sid': file('Nobody', 'Zed Composer'),
+    'MUSICIANS/A/partly.sid': file('Partly <?>', 'D. Ritter <?>'),
+    'MUSICIANS/A/anon.sid': file('Anon', ''),
+  };
+  const STIL_UNKNOWNS = `/MUSICIANS/A/mixed.sid
+(#1)
+  TITLE: One
+ ARTIST: <?>
+  TITLE: Two
+ ARTIST: Zulu
+(#2)
+  TITLE: Three
+ ARTIST: <?>
+  TITLE: Four
+ ARTIST: Mike
+  TITLE: Five
+(#3)
+  TITLE: Six
+ ARTIST: Alpha
+  TITLE: Seven
+ ARTIST: Mike
+
+/MUSICIANS/A/nobody.sid
+(#1)
+  TITLE: Eight
+ ARTIST: <?>
+  TITLE: <?>
+ ARTIST: <?>
+
+/MUSICIANS/A/partly.sid
+(#1)
+  NAME: <?>
+
+/MUSICIANS/A/anon.sid
+(#1)
+  TITLE: Ten
+ ARTIST: November
+`;
+
+  let queries: Queries;
+  let source: NodeRef;
+  const sorted = (column: ColumnId, direction: SortDirection): string[] =>
+    page(queries, source, column, direction).rows.map((row) => row.fileName);
+  const rowOf = (fileName: string): FileRow =>
+    page(queries, source, 'title', 'ascending').rows.find((row) => row.fileName === fileName)!;
+
+  beforeEach(async () => {
+    const built = await collectionOf({
+      ...files,
+      'DOCUMENTS/STIL.txt': windows1252Bytes(STIL_UNKNOWNS),
+      'DOCUMENTS/Songlengths.md5': windows1252Bytes('[Database]\n'),
+    });
+    queries = built.queries;
+    source = { grouping: 'sources', path: [built.sources[0]!] };
+    await waitFor(() => expect(rowOf('anon.sid').artist).toBe('November'));
+  }, 15_000);
+
+  it('reads an unknown or blank composer as Unknown and sorts it last both ways', () => {
+    expect(rowOf('mixed.sid').composer).toBe('Unknown');
+    expect(rowOf('anon.sid').composer).toBe('Unknown');
+    expect(rowOf('partly.sid').composer).toBe('D. Ritter <?>');
+    expect(sorted('composer', 'ascending').slice(0, 2)).toEqual(['partly.sid', 'nobody.sid']);
+    expect(sorted('composer', 'descending').slice(0, 2)).toEqual(['nobody.sid', 'partly.sid']);
+  });
+
+  it('shows and sorts a title of <?> by the file name', () => {
+    expect(rowOf('mixed.sid').title).toBe('mixed.sid');
+    expect(rowOf('partly.sid').title).toBe('Partly <?>');
+    expect(sorted('title', 'ascending')).toEqual([
+      'anon.sid',
+      'mixed.sid',
+      'nobody.sid',
+      'partly.sid',
+    ]);
+  });
+
+  it('lists every artist of a file, the start subtune first and Unknown once at the end', () => {
+    expect(rowOf('mixed.sid').artist).toBe('Mike / Zulu / Alpha / Unknown');
+    expect(rowOf('nobody.sid').artist).toBe('Unknown');
+    expect(rowOf('partly.sid').artist).toBe('');
+  });
+
+  it('sorts by the first known artist, and a file with none as missing', () => {
+    expect(sorted('artist', 'ascending').slice(0, 2)).toEqual(['mixed.sid', 'anon.sid']);
+    expect(sorted('artist', 'descending').slice(0, 2)).toEqual(['anon.sid', 'mixed.sid']);
+    // By title between themselves, in both directions.
+    for (const direction of ['ascending', 'descending'] as const) {
+      expect(sorted('artist', direction).slice(2)).toEqual(['nobody.sid', 'partly.sid']);
+    }
+  });
+
+  it('reads a song title or subtune name of <?> as Unknown', () => {
+    const nobody = rowOf('nobody.sid').sidHash;
+    expect(queries.subtunes(nobody).map((row) => row.title)).toEqual(['Eight / Unknown']);
+    const partly = rowOf('partly.sid').sidHash;
+    expect(queries.subtunes(partly).map((row) => row.title)).toEqual(['Unknown']);
+  });
+
+  it('puts Unknown at the end of a subtune row artist too', () => {
+    const mixed = rowOf('mixed.sid').sidHash;
+    expect(queries.subtunes(mixed).map((row) => row.artist)).toEqual([
+      'Zulu / Unknown',
+      'Mike / Unknown',
+      'Alpha / Mike',
+    ]);
+  });
+});
+
 /** What sorting by `column` should see of a row: the start subtune's values, and null where missing. */
 const CHIP_RANK = { any: 0, '6581': 1, '8580': 2 } as const;
 const blank = (text: string): string | null => (text === '' ? null : text);
+const known = (text: string): string | null =>
+  text === 'Unknown' ? null : blank(text.toLowerCase());
 const KEYS: Record<ColumnId, (row: FileRow) => string | number | null> = {
   title: (row) => row.title.toLowerCase(),
-  composer: (row) => blank(row.composer.toLowerCase()),
-  artist: (row) => blank(row.artist.toLowerCase()),
+  composer: (row) => known(row.composer),
+  // The column sorts by the first of the artists it lists.
+  artist: (row) => known(row.artist.split(' / ')[0]!),
   year: (row) => blank(row.year),
   length: (row) => row.lengthMs,
   bpm: (row) => row.bpm,
@@ -519,7 +639,7 @@ describe('rows', () => {
       sidHash: world.hash.bravo,
       fileName: 'bravo.sid',
       composer: 'Alpha Person',
-      artist: 'Artist Two',
+      artist: 'Artist Two / Artist Three / Artist One',
       year: '1991',
       group: 'Yankee Inc',
       folder: 'C64Music/MUSICIANS/A/Alpha',
@@ -699,7 +819,7 @@ describe('rows', () => {
     expect(rows.find((row) => row.fileName === 'broken.sid')).toMatchObject({
       title: 'broken.sid',
       readable: false,
-      composer: '',
+      composer: 'Unknown',
       subtunes: 0,
       lengthMs: null,
     });

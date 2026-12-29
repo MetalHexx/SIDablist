@@ -39,7 +39,7 @@ describe('openStore', () => {
     const path = join(dir, 'a.db');
     openStore(path).close();
     const db = new DatabaseSync(path);
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 9 });
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 10 });
     db.close();
     const store = openStore(path);
     expect(store.load()).toEqual({ settings: null, devices: [], layout: null, window: null });
@@ -134,7 +134,7 @@ describe('openStore', () => {
     expect(tables).toEqual(
       expect.arrayContaining(['sources', 'folders', 'places', 'tunes', 'subtunes']),
     );
-    expect(migrated.prepare('PRAGMA user_version').get()).toEqual({ user_version: 9 });
+    expect(migrated.prepare('PRAGMA user_version').get()).toEqual({ user_version: 10 });
     migrated.close();
   });
 
@@ -266,6 +266,59 @@ describe('openStore', () => {
       { sid_hash: 'broken', sk_title: 'kept.sid' },
       { sid_hash: 'titled', sk_title: 't' },
       { sid_hash: 'unplaced', sk_title: '' },
+    ]);
+    check.close();
+  });
+
+  it('takes <?> out of the sort keys already stored, and leaves the rest', () => {
+    const path = join(dir, 'a.db');
+    openStore(path).close();
+    const db = new DatabaseSync(path);
+    const tune = db.prepare(
+      'INSERT INTO tunes (sid_hash, readable, title, composer, released, start_song, sk_title, sk_composer, sk_artist) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?)',
+    );
+    tune.run('composer', 't', '<?>', '', 1, 't', '<?>', '');
+    tune.run('fallback', 't', 'c', '', 2, 't', 'c', '<?>');
+    tune.run('kept', 't', 'D. Ritter <?>', '', 1, 't <?>', 'd. ritter <?>', 'z <?>');
+    tune.run('nobody', 't', 'c', '', 1, 't', 'c', '<?>');
+    tune.run('start', 't', 'c', '', 2, 't', 'c', '<?>');
+    tune.run('title', '<?>', 'c', '', 1, '<?>', 'c', '');
+    tune.run('unplaced', '<?>', 'c', '', 1, '<?>', 'c', '');
+    const cover = db.prepare(
+      "INSERT INTO subtune_covers (sid_hash, subtune, position, song, artist) VALUES (?, ?, ?, '', ?)",
+    );
+    cover.run('fallback', 1, 0, '<?>');
+    cover.run('fallback', 2, 0, '<?>');
+    cover.run('fallback', 3, 0, 'Third');
+    cover.run('nobody', 1, 0, '<?>');
+    cover.run('nobody', 2, 0, '');
+    cover.run('start', 1, 0, 'First');
+    cover.run('start', 2, 0, '<?>');
+    cover.run('start', 2, 1, 'Ärger');
+    const place = db.prepare(
+      "INSERT INTO places (source, folder, file_name, path, size, modified_ms, sid_hash, read_state) VALUES ('s', 1, ?, ?, 1, 1, 'title', ?)",
+    );
+    place.run('Unread.sid', '0', 'pending');
+    place.run('Über.SID', '1', 'read');
+    place.run('later.sid', '2', 'read');
+    db.exec('PRAGMA user_version = 9');
+    db.close();
+
+    openStore(path).close();
+    const check = new DatabaseSync(path);
+    expect(
+      check
+        .prepare('SELECT sid_hash, sk_title, sk_composer, sk_artist FROM tunes ORDER BY sid_hash')
+        .all()
+        .map((row) => Object.values(row)),
+    ).toEqual([
+      ['composer', 't', '', ''],
+      ['fallback', 't', 'c', 'third'],
+      ['kept', 't <?>', 'd. ritter <?>', 'z <?>'],
+      ['nobody', 't', 'c', ''],
+      ['start', 't', 'c', 'ärger'],
+      ['title', 'über.sid', 'c', ''],
+      ['unplaced', '', 'c', ''],
     ]);
     check.close();
   });

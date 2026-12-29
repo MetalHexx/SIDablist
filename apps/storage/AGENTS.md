@@ -69,17 +69,23 @@ owns no opinion about what a valid settings record is.
   its count is the grouping's tunes, and `rows` pages it like any node. Top-level nodes have parent `0`.
 - **`rows` is ordered by the database, in one fixed order:** a missing key last (NULL, a blank text key, and
   a chip or clock of `unknown`), then the key, then title, then `sid_hash` (then place under Sources),
-  with title and hash ascending in both directions. The title key is the header's title, else (or when
-  the tune is unreadable) the file name of its first read place. There is one key per tune, so a
-  duplicate sorts by that name even where its row shows another copy's. A migration that writes the
-  key uses `sort_text`, not SQLite's `lower`, which changes ASCII only. Each `tunes_by_<column>` and
-  `_desc` index is that
+  with title and hash ascending in both directions. The title key is the header's title, else (when it
+  is blank or `<?>`, or the tune is unreadable) the file name of its first read place. There is one key
+  per tune, so a duplicate sorts by that name even where its row shows another copy's. The composer key
+  is blank for a `<?>` composer; the artist key is the first known artist of the file, the start
+  subtune's first, then by subtune and position. A migration that writes a text key uses `sort_text`,
+  not SQLite's `lower`, which changes ASCII only. Each `tunes_by_<column>` and `_desc` index is that
   order in full, built on the key expressions in `queries.ts`. A page of a big node is read off one, a
   small node is joined to its members and sorted whole. The scan tells a node's tunes by a bit of
   `tunes.sk_members` (a grouping's root, and each bucket of BPM, key, length and chip: `MEMBER_NODES`), by
   `tunes.sk_folder_id` being under the folder (Sources, while no two places share a hash), or else by
   looking each tune up in `index_members`. Both columns are the last of every sort index, so the test never
   leaves the index entry; `reindex` keeps them with the membership, and only writes them when they change.
+- **`<?>` is HVSC's "not known", in a header and in STIL, and only the exact text counts** (`known` in
+  `groupings.ts`): `D. Ritter <?>` stays as written. It is in no composer or cover node. A row reads a
+  blank or `<?>` composer as `Unknown`, shows the file name for a `<?>` title, and lists every artist
+  of the file in the artist key's order, each once, any `<?>` as one `Unknown` at the end; a subtune
+  row does the same with its own artists, and reads a `<?>` song title or subtune name as `Unknown` in its place.
 - A source's own data shapes stop at its edge. Paths that cross `Source` are relative to its root and
   `/`-separated; nothing outside `folder-source.ts` and `within-root.ts` touches a root's real path,
   except `hvsc/detect.ts`, which must look at a folder's ancestors for HVSC's documents and does so
@@ -197,9 +203,11 @@ owns no opinion about what a valid settings record is.
   forks this process and speaks those messages, and holds the shutdown order described above; a
   mismatch leaves the app with no storage. Update `apps/desktop/src/processes.ts` and `main.ts` in
   the same change. Detail: [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md).
-- **Changed a sort key in `sortKeysOf`, a key expression in `index/queries.ts`, or a `tunes_by_*` index?** The
-  three are one thing: the index is only used when its expressions are the query's. Change them together, in a
-  new migration that drops and recreates the indexes, and run the bench.
+- **Changed a key expression in `index/queries.ts`, or a `tunes_by_*` index?** The two are one thing: the
+  index is only used when its expressions are the query's. Change them together, in a new migration that
+  drops and recreates the indexes, and run the bench.
+- **Changed what `sortKeysOf` stores?** The indexes stand, but rows already stored keep their old key until
+  something touches them: add a migration that updates the rows it affects.
 - **Changed a bucket id, or added a bucket or a grouping, in `index/groupings.ts`?** `BUCKET_ORDER` is both the
   order of a grouping's children and (with the roots) the list of `MEMBER_NODES`, whose position is a bit of
   `sk_members`. Adding or reordering one moves the bits of the rest: a migration that sets `sk_members` again, and

@@ -61,8 +61,9 @@ export interface TuneFacts {
 }
 
 /**
- * The values `tunes` keeps for sorting; text is lower-cased so ordering ignores case. A tune with no
- * header title sorts its title by the file name.
+ * The values `tunes` keeps for sorting; text is lower-cased so ordering ignores case. A composer or
+ * artist that is not `known` is ''. A tune with no known header title sorts its title by the file
+ * name.
  */
 export interface SortKeys {
   readonly title: string;
@@ -86,7 +87,8 @@ export interface SortKeys {
 
 const UNKNOWN = '<?>';
 
-const known = (text: string): string | null => {
+/** `text` trimmed, or null when it says nothing: blank, or `<?>`, HVSC's mark for not known. */
+export const known = (text: string): string | null => {
   const trimmed = text.trim();
   return trimmed === '' || trimmed === UNKNOWN ? null : trimmed;
 };
@@ -259,20 +261,29 @@ export function camelotRank(camelot: string | null): number | null {
 /** Text as a sort key holds it. */
 export const sortText = (text: string): string => text.trim().toLowerCase();
 
+/**
+ * `covers`, given in subtune then position order, with the start subtune's moved to the front: the
+ * order a file's artists are listed in, and the first known one of which it sorts by.
+ */
+export const startFirst = <T extends { readonly subtune: number }>(
+  covers: readonly T[],
+  startSong: number,
+): T[] =>
+  [...covers].sort((a, b) => Number(b.subtune === startSong) - Number(a.subtune === startSong));
+
 /** `paths` is `membershipOf(facts)`, when the caller has it already. */
 export function sortKeysOf(
   facts: TuneFacts,
   paths: readonly NodePath[] = membershipOf(facts),
 ): SortKeys {
-  const startCover = facts.covers.find(
-    (cover) => cover.subtune === facts.startSong && cover.artist.trim() !== '',
-  );
-  const anyCover = facts.covers.find((cover) => cover.artist.trim() !== '');
+  const artist = startFirst(facts.covers, facts.startSong).find(
+    (cover) => known(cover.artist) !== null,
+  )?.artist;
   const start = facts.scans.find((scan) => scan.subtune === facts.startSong);
   return {
-    title: sortText(facts.title) || sortText(facts.fileName),
-    composer: sortText(facts.composer),
-    artist: sortText((startCover ?? anyCover)?.artist ?? ''),
+    title: sortText(known(facts.title) ?? facts.fileName),
+    composer: sortText(known(facts.composer) ?? ''),
+    artist: sortText(artist ?? ''),
     year: yearText(facts.released),
     group: sortText(groupOf(facts.released) ?? ''),
     folder: sortText(facts.folder),

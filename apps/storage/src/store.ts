@@ -309,6 +309,19 @@ const MIGRATIONS: readonly string[] = [
      SELECT file_name FROM places WHERE sid_hash = tunes.sid_hash AND read_state = 'read'
      ORDER BY id LIMIT 1), ''))
    WHERE sk_title = '' OR readable = 0;`,
+  // `<?>` is HVSC's mark for not known, so a sort key holding it is brought to what `sortKeysOf` now
+  // gives: a composer is missing, a title is the file name as a blank one is, and the artist is the
+  // first known one, the start subtune's first. Only a key that is exactly `<?>` differs.
+  `UPDATE tunes SET sk_composer = '' WHERE sk_composer = '<?>';
+   UPDATE tunes SET sk_title = sort_text(COALESCE((
+     SELECT file_name FROM places WHERE sid_hash = tunes.sid_hash AND read_state = 'read'
+     ORDER BY id LIMIT 1), ''))
+   WHERE sk_title = '<?>';
+   UPDATE tunes SET sk_artist = sort_text(COALESCE((
+     SELECT artist FROM subtune_covers
+     WHERE sid_hash = tunes.sid_hash AND sort_text(artist) NOT IN ('', '<?>')
+     ORDER BY (subtune = COALESCE(tunes.start_song, 1)) DESC, subtune, position LIMIT 1), ''))
+   WHERE sk_artist = '<?>';`,
 ];
 
 const RECORD_KEYS = ['settings', 'layout', 'window'] as const;
