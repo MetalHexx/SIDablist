@@ -42,7 +42,7 @@ owns no opinion about what a valid settings record is.
   (`createQueries`: `tree`, `rows` and `subtunes`, which `Collection` exposes and `serveCollection`
   answers over the link).
 - `scripts/bench-collection.mjs` — times those queries over a real folder; see Commands.
-- `src/__fixtures__/sids.ts` — the four HVSC files storage's specs use, `withTitle` and `withHeader`.
+- `src/__fixtures__/sids.ts` — the HVSC files storage's specs use, `withTitle` and `withHeader`.
 
 ## Conventions
 

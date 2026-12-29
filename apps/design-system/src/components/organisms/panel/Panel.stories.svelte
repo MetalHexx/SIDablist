@@ -90,6 +90,7 @@
   let draggedRight = $state({ open: true, size: 200 });
   let draggedBottom = $state({ open: true, size: 200 });
   let withActions = $state({ open: true, size: 200 });
+  let nested = $state({ open: true, size: 240 });
 </script>
 
 {#snippet addAction()}
@@ -274,8 +275,46 @@
   {/snippet}
 </Story>
 
+<Story
+  name="Nested in a bottom panel"
+  args={{ edge: 'bottom', title: 'Browser', size: 240 }}
+  play={async ({ canvas }) => {
+    const inner = canvas.getByRole('region', { name: 'Browse' }).getBoundingClientRect();
+    const grip = canvas.getByRole('separator', { name: 'Resize Browse' }).getBoundingClientRect();
+    // The inner grip stays on its own panel's inner side and inside it, whatever holds the panel.
+    await expect(Math.abs(grip.left + grip.width / 2 - inner.right)).toBeLessThan(grip.width);
+    await expect(grip.top).toBeGreaterThanOrEqual(inner.top);
+    await expect(grip.bottom).toBeLessThanOrEqual(inner.bottom);
+  }}
+>
+  {#snippet template(args)}
+    <div class="frame" data-edge="bottom">
+      <Panel {...args} open={nested.open} size={nested.size}>
+        <div class="nest">
+          <Panel
+            edge="left"
+            title="Browse"
+            open
+            size={200}
+            min={120}
+            max={300}
+            ontoggle={args.ontoggle}
+          >
+            <p class="content">Library contents</p>
+          </Panel>
+        </div>
+      </Panel>
+    </div>
+  {/snippet}
+</Story>
+
 <style>
   @layer components {
+    .nest {
+      display: flex;
+      block-size: 100%;
+    }
+
     .frame {
       display: flex;
       inline-size: var(--size-dialog-w);

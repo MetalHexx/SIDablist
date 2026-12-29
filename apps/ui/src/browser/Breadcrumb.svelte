@@ -36,10 +36,12 @@
       justify-content: space-between;
       gap: var(--space-4);
       min-inline-size: 0;
-      block-size: var(--size-panel-head);
-      padding-inline: var(--space-4);
+      block-size: var(--size-list-head);
+      padding-inline: var(--space-5);
       border-block-end: var(--size-line) solid var(--border);
       font-size: var(--text-body);
+
+      --icon-size: var(--size-icon-sm);
     }
 
     nav {
@@ -66,7 +68,6 @@
 
     li[aria-current] {
       color: var(--foreground);
-      font-weight: var(--weight-medium);
     }
 
     .label {

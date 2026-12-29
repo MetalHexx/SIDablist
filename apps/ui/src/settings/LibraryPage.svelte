@@ -9,7 +9,7 @@
     type LibrarySettings,
     type SourceInfo,
   } from '@live-sid/core';
-  import { Button, FormRow, Icon, SegmentedControl, Switch } from '@live-sid/design-system';
+  import { Button, ControlRow, Icon, SegmentedControl, Switch } from '@live-sid/design-system';
   import SourceList from './library/SourceList.svelte';
 
   interface Props {
@@ -43,11 +43,11 @@
 
   <div class="pane" role="group" aria-label="Sources" hidden={section !== 'sources'}>
     <div class="add">
-      <Button variant="outline" onclick={onadd}>
+      <p class="note">Folders are read where they are and watched for changes.</p>
+      <Button size="sm" variant="outline" onclick={onadd}>
         <Icon name="plus" />
         Add folder
       </Button>
-      <p class="note">Folders are read where they are and watched for changes.</p>
     </div>
     <SourceList {sources} {onremove} />
   </div>
@@ -57,19 +57,20 @@
       {#each groupingColumns as ids, index (index)}
         <div class="rows">
           {#each ids as id (id)}
-            <FormRow
+            <ControlRow
               label={GROUPING_LABELS[id]}
               for={`settings-grouping-${id}`}
               description={AFTER_FIRST_PLAY.includes(id) ? 'after first play' : ''}
             >
-              {#snippet control()}
+              {#snippet control(describedby)}
                 <Switch
+                  {...describedby}
                   id={`settings-grouping-${id}`}
                   checked={library.groupings[id]}
                   onchange={(on) => ongrouping(id, on)}
                 />
               {/snippet}
-            </FormRow>
+            </ControlRow>
           {/each}
         </div>
       {/each}
@@ -81,20 +82,21 @@
       {#each columnColumns as ids, index (index)}
         <div class="rows">
           {#each ids as id (id)}
-            <FormRow
+            <ControlRow
               label={COLUMN_LABELS[id]}
               for={`settings-column-${id}`}
               description={id === 'title' ? 'always shown' : ''}
             >
-              {#snippet control()}
+              {#snippet control(describedby)}
                 <Switch
+                  {...describedby}
                   id={`settings-column-${id}`}
                   checked={library.columns[id]}
                   disabled={id === 'title'}
                   onchange={(on) => oncolumn(id, on)}
                 />
               {/snippet}
-            </FormRow>
+            </ControlRow>
           {/each}
         </div>
       {/each}
@@ -108,8 +110,8 @@
       display: flex;
       flex-direction: column;
       align-items: flex-start;
-      gap: var(--space-5);
-      padding-block-start: var(--space-5);
+      gap: var(--space-6);
+      padding-inline: var(--space-3);
     }
 
     .pane {
@@ -119,8 +121,9 @@
     .add {
       display: flex;
       align-items: center;
+      justify-content: space-between;
       gap: var(--space-4);
-      margin-block-end: var(--space-4);
+      margin-block-end: var(--space-3);
     }
 
     .note {
@@ -131,13 +134,8 @@
     .columns {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--space-5);
-    }
-
-    .rows {
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-4);
+      align-items: start;
+      column-gap: var(--space-8);
     }
   }
 </style>

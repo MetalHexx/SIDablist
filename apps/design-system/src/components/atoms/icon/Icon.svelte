@@ -84,9 +84,11 @@
 
 <style>
   @layer components {
+    /* A component that draws a smaller or larger icon sets --icon-size on what holds it. */
     .icon {
-      inline-size: var(--size-icon);
-      block-size: var(--size-icon);
+      flex: none;
+      inline-size: var(--icon-size, var(--size-icon));
+      block-size: var(--icon-size, var(--size-icon));
     }
   }
 </style>

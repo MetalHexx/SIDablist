@@ -32,7 +32,7 @@
 
 <div class="reading">
   <span class="label" aria-hidden="true">{label}</span>
-  <ProgressBar value={read} max={total} {label} size="sm" />
+  <ProgressBar value={read} max={total} {label} />
   <span class="figures" aria-hidden="true">{figures}</span>
   <span class="visually-hidden" role="status">{announced}</span>
 </div>
@@ -55,7 +55,7 @@
     }
 
     .figures {
-      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
   }

@@ -178,7 +178,7 @@ process talk directly.
 - **Changed how the app is packaged or bundled, a process entry's name, or where the UI builds?**
   `bundle.mjs` names the entries, `main.ts` (`entryOf`, `resolveUiRoot`) names the bundled files and
   `installers.yml` names the `release/` folders it smokes. Run `pnpm build`, then
-  `pnpm --filter @live-sid/desktop package` and the unpacked app's `--smoke`: all five flags true.
+  `pnpm --filter @live-sid/desktop package` and the unpacked app's `--smoke`: every flag true.
 - **Moved or renamed `analysis.worker.ts` in `apps/playback`?** `bundle.mjs` reads it from playback's
   compiled folder and emits it where `process.ts`'s URL points; a mismatch fails the smoke's `analysis`.
 - **Moved the release worker, or changed `@julusian/midi`'s range in `libs/node-midi`?**

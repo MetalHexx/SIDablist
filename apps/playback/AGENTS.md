@@ -37,7 +37,7 @@ or code, that a small 6502 driver plays as a register script, one step at a time
 - `src/analysis.worker.ts` and `src/analysis/` — the `worker_threads` worker and its main-thread
   side (`createWorkerAnalysis`: the `TuneIndexer`, the deck's `AnalysisScanner` and `ping`). The worker
   file is at the `src/` root, beside `process.ts`, so `dist/` and the bundle resolve it alike.
-- `src/__fixtures__/sids.ts` — three real HVSC tunes (one SID, seven SIDs, FM) for the specs.
+- `src/__fixtures__/sids.ts` — real HVSC tunes (one SID, many SIDs, FM) for the specs.
 - `src/timing/timing-meter.ts` — jitter, worst gap, late frames and drift from the port's releases.
 - `src/runtime/` — `createNodeTime`, `createNodeWake` (a self-correcting `setTimeout` loop), `stall`
   (a busy spin) and the interval-timer type.
@@ -136,6 +136,8 @@ or code, that a small 6502 driver plays as a register script, one step at a time
 - **Renamed or moved `analysis.worker.ts`, or changed its message protocol (`analysis/protocol.ts`)?**
   `process.ts`'s URL and `apps/desktop/scripts/bundle.mjs`'s `analysis.worker` entry name the file,
   and the specs read `dist/analysis.worker.js`; the bundle's entry name must stay beside `playback.js`.
+  Only the packaged smoke notices a bundle that lost it, so package and run it with `--smoke`. Detail:
+  [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md).
 - **Changed the `./process` entry, its messages (`connect` with `peer`, `smoke`, `shutdown`) or the env names
   `LIVE_SID_MODE` and `LIVE_SID_FAKE_MIDI`?** `apps/desktop` forks this process and reads the smoke
   reply as `midiLoaded = binding && worker` and `analysis`; a changed reply or name is missed with no

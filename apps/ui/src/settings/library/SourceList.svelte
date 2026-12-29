@@ -14,7 +14,9 @@
 
 <ItemList items={sources} label="Folders">
   {#snippet row(source)}
-    <Icon name={source.status === 'offline' ? 'folder-off' : 'folder'} />
+    <span class="glyph">
+      <Icon name={source.status === 'offline' ? 'folder-off' : 'folder'} />
+    </span>
     <span class="text">
       <span class="name">{source.name}</span>
       <span class="path">{source.path}</span>
@@ -22,18 +24,13 @@
     <span class="meta">
       {#if source.status === 'reading'}
         <span>Reading</span>
-        <ProgressBar
-          value={source.read}
-          max={source.total}
-          label={`Reading ${source.name}`}
-          size="sm"
-        />
+        <ProgressBar value={source.read} max={source.total} label={`Reading ${source.name}`} />
         <span class="figures">{count(source.read)} of {count(source.total)}</span>
       {:else}
-        <span>{count(source.tunes)} tunes</span>
         {#if source.status === 'offline'}
           <Badge variant="missing">Offline</Badge>
         {/if}
+        <span class="figures">{count(source.tunes)} tunes</span>
       {/if}
     </span>
     <IconButton label={`Remove ${source.name}`} icon="trash" onclick={() => onremove(source.id)} />
@@ -42,6 +39,11 @@
 
 <style>
   @layer components {
+    .glyph {
+      display: inline-flex;
+      color: var(--muted-foreground);
+    }
+
     .text {
       display: flex;
       flex-direction: column;
@@ -75,7 +77,7 @@
     }
 
     .figures {
-      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
     }
   }
 </style>

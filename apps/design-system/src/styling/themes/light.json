@@ -29,6 +29,18 @@
       "percent": 40
     },
     "selection": "zinc-200",
+    "grid-line": {
+      "mix": "zinc-200",
+      "percent": 55
+    },
+    "row-nested": {
+      "mix": "white",
+      "percent": 35
+    },
+    "dimmed-foreground": {
+      "mix": "zinc-600",
+      "percent": 70
+    },
     "titlebar": "zinc-50",
     "field": "white",
     "tab-active": "white",

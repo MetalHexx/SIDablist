@@ -110,7 +110,9 @@
   --size-dot: 6px;
   --size-lamp: 8px;
   --size-lamp-sm: 6px;
+  --size-icon-sm: var(--p-size-12);
   --size-icon: var(--p-size-14);
+  --size-icon-lg: 22px;
   --size-switch-w: 28px;
   --size-switch-h: 16px;
   --size-seg-min: 44px;

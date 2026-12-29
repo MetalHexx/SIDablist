@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ComponentProps } from 'svelte';
   import type { TimingSnapshot } from '@live-sid/core';
-  import { Button, SectionHeading, StatRow, Switch } from '@live-sid/design-system';
+  import { Button, ControlRow, SectionHeading, StatRow, Switch } from '@live-sid/design-system';
   import PlayerCard from './PlayerCard.svelte';
 
   interface Props {
@@ -20,7 +20,7 @@
   let { player, timing, busy, testing, onbusy, oninject }: Props = $props();
 
   const uid = $props.id();
-  const busyLabel = `${uid}-busy`;
+  const busySwitch = `${uid}-busy`;
 
   /** A millisecond figure as a value and its unit; "—" and no unit before any timing arrives. */
   const ms = (value: number | undefined): { value: string; unit?: string } =>
@@ -47,23 +47,25 @@
   </div>
   <div class="group">
     <SectionHeading>Stress</SectionHeading>
-    <div class="controls">
-      <div class="row">
-        <span id={busyLabel} class="name">Busy UI</span>
-        <Switch labelledby={busyLabel} checked={busy} onchange={onbusy} />
-      </div>
-      <div class="row">
-        <span class="name">Late frame</span>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!testing}
-          aria-label="Inject late frame"
-          onclick={oninject}
-        >
-          Inject
-        </Button>
-      </div>
+    <div>
+      <ControlRow label="Busy UI" for={busySwitch}>
+        {#snippet control()}
+          <Switch id={busySwitch} checked={busy} onchange={onbusy} />
+        {/snippet}
+      </ControlRow>
+      <ControlRow label="Late frame">
+        {#snippet control()}
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!testing}
+            aria-label="Inject late frame"
+            onclick={oninject}
+          >
+            Inject
+          </Button>
+        {/snippet}
+      </ControlRow>
     </div>
   </div>
 </div>
@@ -73,31 +75,14 @@
     .panel {
       display: flex;
       flex-direction: column;
-      gap: var(--space-5);
+      gap: var(--space-7);
+      padding: var(--space-4) var(--space-5);
     }
 
     .group {
       display: flex;
       flex-direction: column;
-      gap: var(--space-3);
-    }
-
-    .controls {
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-4);
-      padding-inline: var(--space-4);
-    }
-
-    .row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--space-4);
-    }
-
-    .name {
-      font-size: var(--text-body);
+      gap: var(--space-2);
     }
   }
 </style>

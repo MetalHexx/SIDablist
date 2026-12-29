@@ -34,6 +34,7 @@ export {
   type SegmentedSize,
 } from './components/molecules/segmented-control/SegmentedControl.svelte';
 export { default as Card } from './components/molecules/card/Card.svelte';
+export { default as ControlRow } from './components/molecules/control-row/ControlRow.svelte';
 export { default as EmptyState } from './components/molecules/empty-state/EmptyState.svelte';
 export { default as FormRow } from './components/molecules/form-row/FormRow.svelte';
 export { default as OutputLight } from './components/molecules/output-light/OutputLight.svelte';

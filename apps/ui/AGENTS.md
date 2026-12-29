@@ -1,7 +1,7 @@
 # ui (Live SID)
 
 Live SID's renderer: a Svelte 5 app over the framework-free app core (`@live-sid/core`) and the
-design system's components. It owns the shell (top bar, three view placeholders, the Browser, Track
+design system's components. It owns the shell (top bar, view placeholders, the Browser, Track
 Strip and Developer panels), the key map's wiring, theming and zoom, and the settings dialog. It
 holds no model of its own: core is the authority, and persistence is a process behind a message link.
 
@@ -15,8 +15,9 @@ holds no model of its own: core is the authority, and persistence is a process b
   `timing` are separate, so the high-rate streams never re-render the app.
 - `src/shell/`, `src/browser/`, `src/settings/` and `src/developer/` are presentational compositions: props and callbacks,
   never core. Each has stories, run by `apps/storybook`.
-- `src/app/dev-hook.ts` puts `globalThis.__liveSidDev` (`snapshot()`, `timing()`) on the page, only when
-  the shell reports `production === false`; `.claude/skills/dev-app/scripts/timing.mjs` reads it.
+- `src/app/dev-hook.ts` puts `globalThis.__liveSidDev` on the page, only when the shell reports
+  `production === false`: it reads the app for an agent and drives what CDP cannot, such as adding a
+  folder without the OS picker.
 
 ## Conventions
 
@@ -61,8 +62,10 @@ holds no model of its own: core is the authority, and persistence is a process b
   [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md).
 - **Changed what `dist/` holds or its base?** Main serves `dist/index.html` over `app://`; the build
   is relative (`base: './'`) and its CSS is extracted to files.
-- **Renamed `__liveSidDev` or its `timing()`?** `.claude/skills/dev-app/scripts/timing.mjs` reads them
-  from the running page and breaks with no compile error.
+- **Renamed `__liveSidDev` or one of its members?** `.claude/skills/dev-app/scripts/timing.mjs`
+  (`timing()`), the end-to-end specs in `apps/desktop/e2e/` and
+  [`docs/live-sid-browser-performance.md`](../../docs/live-sid-browser-performance.md) call them on the
+  running page, and break with no compile error.
 - **Changed the top bar's height, or the theme's `window` colors?** Main reads the same data for the
   first paint; `chrome.ts` must keep sending the same values. Detail:
   [`apps/design-system/AGENTS.md`](../design-system/AGENTS.md).

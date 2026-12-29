@@ -106,15 +106,16 @@
       min-block-size: 0;
     }
 
-    .panel[data-edge='left'] .body {
+    /* Child combinators throughout: a panel may hold another panel docked to a different edge. */
+    .panel[data-edge='left'] > .body {
       border-inline-end: var(--size-line) solid var(--border);
     }
 
-    .panel[data-edge='right'] .body {
+    .panel[data-edge='right'] > .body {
       border-inline-start: var(--size-line) solid var(--border);
     }
 
-    .panel[data-edge='bottom'] .body {
+    .panel[data-edge='bottom'] > .body {
       border-block-start: var(--size-line) solid var(--border);
     }
 
@@ -133,21 +134,21 @@
       flex: none;
     }
 
-    .panel[data-edge='left'] .grip,
-    .panel[data-edge='right'] .grip {
+    .panel[data-edge='left'] > .grip,
+    .panel[data-edge='right'] > .grip {
       margin-inline: calc(var(--size-grip) / -2);
     }
 
-    .panel[data-edge='bottom'] .grip {
+    .panel[data-edge='bottom'] > .grip {
       margin-block: calc(var(--size-grip) / -2);
     }
 
-    .panel[data-edge='left'] .grip {
+    .panel[data-edge='left'] > .grip {
       order: 1;
     }
 
-    .panel[data-edge='right'] .grip,
-    .panel[data-edge='bottom'] .grip {
+    .panel[data-edge='right'] > .grip,
+    .panel[data-edge='bottom'] > .grip {
       order: -1;
     }
   }

@@ -30,21 +30,24 @@
     GROUPING_BLOCKS.flatMap((block, at) => block.map((grouping) => [grouping, at] as const)),
   );
 
-  function iconOf({ info }: TreeItem): IconName {
+  /** Folders, grouping roots and the songs under Covers carry an icon; every other node is text. */
+  function iconOf({ info }: TreeItem): IconName | undefined {
     const { grouping, path } = info.ref;
     if (grouping === 'sources') return info.offline ? 'folder-off' : 'folder';
-    return grouping === 'covers' && path.length === 2 ? 'note' : ICONS[grouping];
+    if (grouping === 'covers' && path.length === 2) return 'note';
+    return path.length === 0 ? ICONS[grouping] : undefined;
   }
 
   function rowOf(item: TreeItem): TreeRow {
     const { info } = item;
+    const icon = iconOf(item);
     return {
       kind: 'item',
       id: item.key,
       parentId: item.parentKey,
       level: item.level,
       label: info.label,
-      icon: iconOf(item),
+      ...(icon ? { icon } : {}),
       count: formatCount(info.count),
       ...(info.offline && item.level === 0 ? { tag: 'Offline' } : {}),
       ...(info.offline ? { muted: true } : {}),

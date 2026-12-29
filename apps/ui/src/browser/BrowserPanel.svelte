@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { PANEL_LIMITS } from '@live-sid/core';
-  import { Button, EmptyState, Panel } from '@live-sid/design-system';
+  import { Button, EmptyState, Icon, Panel } from '@live-sid/design-system';
 
   interface Props {
     /** Whether any source has been added; with none, the Browser shows its empty state. */
@@ -55,7 +55,10 @@
     description="Add the folder your SID files live in."
   >
     {#snippet action()}
-      <Button onclick={onaddfolder}>Add a folder</Button>
+      <Button onclick={onaddfolder}>
+        <Icon name="plus" />
+        Add a folder
+      </Button>
     {/snippet}
   </EmptyState>
 {/if}

@@ -65,7 +65,7 @@
     </Button>
   </div>
   <div class="status">
-    <Lamp state={lamp} label={lampLabel} />
+    <Lamp state={lamp} label={lampLabel} size="sm" />
     <span class="text" role="status">{statusText}</span>
     <Readout value={elapsed} label="Elapsed" />
   </div>
@@ -102,6 +102,8 @@
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
       gap: var(--space-2);
       margin-block: var(--space-3);
+
+      --icon-size: var(--size-icon-sm);
     }
 
     .status {

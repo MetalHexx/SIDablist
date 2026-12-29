@@ -17,7 +17,7 @@
         icon?: IconName;
         /** Preformatted, e.g. '61,722'. Drawn right-aligned; part of the item's accessible name. */
         count?: string;
-        /** Drawn as an outline Badge before the count; part of the item's accessible name. */
+        /** Drawn as a small pill before the count; part of the item's accessible name. */
         tag?: string;
         muted?: boolean;
         expandable: boolean;
@@ -30,7 +30,6 @@
   import { tick } from 'svelte';
   import { TREE_ROW_HEIGHT_PX } from '../../../styling/tokens/sizes.js';
   import { virtualWindow } from '../../../utils/virtual-window.js';
-  import Badge from '../../atoms/badge/Badge.svelte';
   import Icon from '../../atoms/icon/Icon.svelte';
 
   interface Props {
@@ -263,7 +262,7 @@
               <span class="glyph" aria-hidden="true"><Icon name={row.icon} /></span>
             {/if}
             <span class="label">{row.label}</span>
-            {#if row.tag}<Badge variant="outline">{row.tag}</Badge>{/if}
+            {#if row.tag}<span class="tag">{row.tag}</span>{/if}
             {#if row.count}<span class="count">{row.count}</span>{/if}
           </div>
         {/if}
@@ -297,11 +296,15 @@
       align-items: center;
       gap: var(--space-2);
       block-size: var(--size-tree-row);
-      padding-inline: calc(var(--tree-level) * var(--size-indent) + var(--space-2)) var(--space-3);
+      margin-inline: var(--space-1);
+      padding-inline: calc(var(--tree-level) * var(--size-indent) + var(--space-3)) var(--space-5);
+      border-radius: var(--radius-sm);
       color: var(--foreground);
       font-size: var(--text-body);
       cursor: default;
       outline-offset: calc(-1 * var(--size-ring));
+
+      --icon-size: var(--size-icon-sm);
     }
 
     .item[data-pinned] {
@@ -345,6 +348,15 @@
       color: var(--muted-foreground);
     }
 
+    .tag {
+      flex: none;
+      padding-inline: var(--space-2);
+      border: var(--size-line) solid var(--border);
+      border-radius: var(--radius-pill);
+      color: var(--muted-foreground);
+      font-size: var(--text-caption);
+    }
+
     .count {
       flex: none;
       margin-inline-start: auto;
@@ -354,6 +366,7 @@
     }
 
     .item[aria-selected='true'] .label,
+    .item[aria-selected='true'] .tag,
     .item[aria-selected='true'] .count,
     .item[aria-selected='true'] .glyph,
     .item[aria-selected='true'] .chevron {

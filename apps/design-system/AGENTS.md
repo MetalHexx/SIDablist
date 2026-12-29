@@ -48,8 +48,11 @@ components`.
 - **`--size-traffic-inset`** is the strip macOS's traffic lights take at the start of `TopBar`. It is
   `0px` by default and `88px` under `:root[data-platform='mac'][data-frame='custom']` in
   `tokens.css`; the app sets those two attributes on the document (`apps/ui/src/main.ts`).
-- **The top bar height has one data twin.** `--size-titlebar` in `tokens.css` equals
-  `topBarHeightPx` in `sizes.json`; a spec holds them together.
+- **Heights that script computes with have a data twin.** `--size-titlebar`, `--size-tree-row` and
+  `--size-grid-row` in `tokens.css` equal `topBarHeightPx`, `treeRowHeightPx` and `gridRowHeightPx`
+  in `sizes.json`; `css/tokens.spec.ts` holds them together.
+- **An icon takes its size from `--icon-size`.** A component that draws a smaller or larger icon sets
+  that property on what holds it; it never reaches into `Icon`.
 - **No component-library dependency.** Bits UI and shadcn-svelte are read, never installed or
   pasted. A chunk ever copied verbatim keeps its MIT notice.
 - **Svelte 5 runes, and nothing older.** `$props()`, `$state`, `$derived`, `$effect` sparingly,
@@ -98,8 +101,17 @@ SvelteKit documentation. Here's how to use the available tools effectively:
   (`apps/desktop`) reads only `./themes/*.json` and `./tokens/*.json` (`palette.json` and
   `sizes.json`) and does its own tiny lookup. It never imports `.` or `./theming`.
 
+- **A scoped style also matches a nested instance of the same component.** A descendant selector in
+  `Panel` once styled the panel inside it: a stray scrollbar, and the inner grip on the wrong side.
+  Where a component can hold another of itself, select with `>`.
+- **A popover is anchored by its source.** `showPopover({ source })` is what `position-area` measures
+  from; the `anchor` attribute does nothing, and the popover lands in the window's corner.
+
 ## When a change here ripples
 
+- **Changed a tree or grid row height?** `Tree` and `TreeGrid` window their rows from the figure in
+  `sizes.json`, so a CSS-only change leaves gaps or overlaps as the list scrolls. Change the token and
+  its twin together and run the package's tests.
 - **Renamed or removed a token?** Every component and `apps/ui` names tokens as plain strings, so
   nothing fails to compile and the value silently falls back to nothing. Run `pnpm lint` and the
   package's tests.

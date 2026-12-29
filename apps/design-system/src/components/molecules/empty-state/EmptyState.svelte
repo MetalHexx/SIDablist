@@ -46,12 +46,14 @@
       margin-block-end: var(--space-2);
       border-radius: var(--radius-pill);
       background: var(--muted);
-      color: var(--muted-foreground);
+      color: var(--foreground);
+
+      --icon-size: var(--size-icon-lg);
     }
 
     .title {
       font-size: var(--text-title);
-      font-weight: var(--weight-strong);
+      font-weight: var(--weight-medium);
       color: var(--foreground);
     }
 

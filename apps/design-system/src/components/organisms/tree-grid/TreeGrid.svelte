@@ -28,7 +28,7 @@
     dimmed?: boolean;
     /** Why the row is dimmed: its tooltip, and the row's accessible description. */
     description?: string;
-    /** A 'playing' Lamp dot after the first cell's text. */
+    /** A small 'playing' Lamp dot after the first cell's text. */
     marker?: boolean;
   }
 
@@ -282,7 +282,7 @@
           <button class="sort" type="button" onclick={() => onsort?.(column.id)}>
             <span class="caption">{column.label}</span>
             {#if sort?.column === column.id}
-              <Icon name={sort.direction === 'ascending' ? 'arrow-up' : 'arrow-down'} />
+              <Icon name={sort.direction === 'ascending' ? 'chevron-up' : 'chevron-down'} />
             {/if}
           </button>
         {:else}
@@ -319,7 +319,8 @@
               data-end={column.align === 'end' ? '' : undefined}
               data-tabular={column.tabular ? '' : undefined}
             >
-              {#if position === 0}
+              <!-- A child cannot open, so it takes no chevron slot: its ordinal sits there instead. -->
+              {#if position === 0 && row?.level !== 2}
                 <span class="chevron" data-chevron aria-hidden="true">
                   {#if row?.expandable}
                     <Icon name={row.expanded ? 'chevron-down' : 'chevron-right'} />
@@ -333,7 +334,9 @@
               <span class={row ? 'text' : 'skeleton'} aria-hidden={row ? undefined : 'true'}>
                 {row ? (row.cells[column.id] ?? '') : ''}
               </span>
-              {#if position === 0 && row?.marker}<Lamp state="playing" label="Playing" />{/if}
+              {#if position === 0 && row?.marker}
+                <Lamp state="playing" label="Playing" size="sm" />
+              {/if}
             </div>
           {/each}
         </div>
@@ -342,7 +345,7 @@
   </div>
 </div>
 {#each described as { slot, description } (slot)}
-  <Tooltip text={description} for="{uid}-row-{slot}" />
+  <Tooltip text={description} for="{uid}-row-{slot}" align="start" />
 {/each}
 
 <style>
@@ -353,6 +356,8 @@
       block-size: 100%;
       overflow: hidden auto;
       scroll-padding-block-start: var(--size-grid-row);
+
+      --icon-size: var(--size-icon-sm);
     }
 
     .header {
@@ -364,7 +369,7 @@
       align-items: center;
       block-size: var(--size-grid-row);
       border-block-end: var(--size-line) solid var(--border);
-      background: var(--background);
+      background: var(--card);
       color: var(--muted-foreground);
       font-size: var(--text-small);
       font-weight: var(--weight-medium);
@@ -375,6 +380,14 @@
       align-items: center;
       min-inline-size: 0;
       padding-inline: var(--space-3);
+    }
+
+    .heading:first-child {
+      padding-inline-start: var(--space-4);
+    }
+
+    .heading:last-child {
+      padding-inline-end: var(--space-5);
     }
 
     .heading[data-end],
@@ -400,10 +413,11 @@
       color: var(--foreground);
     }
 
+    /* A heading a few pixels wider than its column runs into the padding rather than being cut. */
     .caption {
       min-inline-size: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      overflow: clip;
+      overflow-clip-margin: var(--space-2);
       white-space: nowrap;
     }
 
@@ -423,9 +437,14 @@
       grid-template-columns: var(--grid-columns);
       align-items: center;
       block-size: var(--size-grid-row);
+      border-block-end: var(--size-line) solid var(--grid-line);
       color: var(--foreground);
       font-size: var(--text-body);
       outline-offset: calc(-1 * var(--size-ring));
+    }
+
+    .row[aria-level='2'] {
+      background: var(--row-nested);
     }
 
     .row:hover {
@@ -437,7 +456,7 @@
     }
 
     .row[data-dimmed] {
-      color: var(--muted-foreground);
+      color: var(--dimmed-foreground);
     }
 
     .cell {
@@ -449,7 +468,13 @@
     }
 
     .cell:first-child {
-      padding-inline-start: calc(var(--grid-level) * var(--size-indent) + var(--space-3));
+      padding-inline-start: calc(
+        var(--grid-level) * (var(--size-indent) + var(--space-2)) + var(--space-4)
+      );
+    }
+
+    .cell:last-child {
+      padding-inline-end: var(--space-5);
     }
 
     .text {
@@ -478,6 +503,8 @@
 
     .ordinal {
       flex: none;
+      inline-size: var(--size-indent);
+      text-align: end;
       color: var(--muted-foreground);
       font-family: var(--font-mono);
       font-size: var(--text-small);

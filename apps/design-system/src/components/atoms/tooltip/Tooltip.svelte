@@ -7,19 +7,25 @@
     text: string;
     /** The id of the trigger element, when it is rendered elsewhere. */
     for?: string;
+    /** Where the tip sits under its trigger: centred, or lined up with its start for a wide one. */
+    align?: 'center' | 'start';
     /** The trigger, when rendered here: spread `describedby` onto the element that should be described. */
     children?: Snippet<[{ 'aria-describedby': string }]>;
   }
 
-  let { text, for: triggerId, children }: Props = $props();
+  let { text, for: triggerId, align = 'center', children }: Props = $props();
 
   const uid = $props.id();
   const tipId = `${uid}-tip`;
   const wrapperId = `${uid}-trigger`;
 
+  // Derived so the wiring is redone only when the id changes: a parent that hands over the same id
+  // again, as a list does when its data is refreshed, must not hide the tip or drop its delay.
+  const target = $derived(triggerId);
+
   const wire: Attachment<HTMLElement> = (tip) => {
-    const trigger = triggerId ? document.getElementById(triggerId) : tip.previousElementSibling;
-    if (trigger instanceof HTMLElement) return wireTooltip(tip, trigger, { describe: !!triggerId });
+    const trigger = target ? document.getElementById(target) : tip.previousElementSibling;
+    if (trigger instanceof HTMLElement) return wireTooltip(tip, trigger, { describe: !!target });
   };
 </script>
 
@@ -28,7 +34,9 @@
     {@render children({ 'aria-describedby': tipId })}
   </span>
 {/if}
-<div id={tipId} class="tooltip" role="tooltip" popover="hint" {@attach wire}>{text}</div>
+<div id={tipId} class="tooltip" role="tooltip" popover="hint" data-align={align} {@attach wire}>
+  {text}
+</div>
 
 <style>
   @layer components {
@@ -51,6 +59,11 @@
       box-shadow: var(--shadow-md);
       font-size: var(--text-small);
       pointer-events: none;
+    }
+
+    .tooltip[data-align='start'] {
+      position-area: block-end span-inline-end;
+      margin-inline-start: var(--space-8);
     }
   }
 </style>

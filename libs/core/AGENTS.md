@@ -18,8 +18,8 @@ The public surface is `src/index.ts`; nothing outside it is meant to be imported
   library runs, and decodes its Windows-1252 text (`decodeWindows1252`, which also serves host files
   such as `STIL.txt`). `SidFile.chips` is every SID the tune writes to, header order, the first always
   `$D400`; `fm`, `panning`, `songLengthsMs` and `musPlayer` are the v2-v5 flags.
-  `__fixtures__/` holds the two bundled tunes cleared for redistribution and, in
-  `hvsc-header-cases.ts`, 14 whole HVSC files kept only so the parser spec reads real headers.
+  `__fixtures__/` holds the bundled tunes cleared for redistribution and, in
+  `hvsc-header-cases.ts`, whole HVSC files kept only so the parser spec reads real headers.
 - `cpu/` — `C64Machine`, the faked 64 KB address space (68 KB with the RAM under I/O) a tune's
   `init`/`play` routines run against, driven through a `Cpu6502` port (`cpu-port.ts`) the vendored core in `vendor/mos6502/` implements.
   `io-chips.ts` is its VIC raster flag and both CIAs' timers, with the cycle count that places each
