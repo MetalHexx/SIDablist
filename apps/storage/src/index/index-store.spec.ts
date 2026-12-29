@@ -311,6 +311,20 @@ describe('membership and counts on a collection', () => {
 });
 
 describe('the Sources grouping', () => {
+  it('sorts an unreadable tune by the name of a file it still has', async () => {
+    const broken = sidBytes(MASTER_AND_SERVANT).slice(0, 30);
+    put(join(root, 'aaa.sid'), broken);
+    put(join(root, 'mmm.sid'), broken);
+    const { db, collection } = open();
+    await collection.addFolder(root);
+    await settled(collection);
+    const key = () => db.prepare('SELECT sk_title FROM tunes').get();
+    await waitFor(() => expect(key()).toEqual({ sk_title: 'aaa.sid' }));
+
+    unlinkSync(join(root, 'aaa.sid'));
+    await waitFor(() => expect(key()).toEqual({ sk_title: 'mmm.sid' }));
+  });
+
   it('counts places, so a source node matches SourceInfo.tunes and a duplicate counts per place', async () => {
     put(join(root, 'x', 'one.sid'), sidBytes(MASTER_AND_SERVANT));
     put(join(root, 'y', 'copy.sid'), sidBytes(MASTER_AND_SERVANT));

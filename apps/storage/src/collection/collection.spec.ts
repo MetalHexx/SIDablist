@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, unlinkSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
+import type { TuneIndexRecord } from '@sidablist/analysis';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DECLINE_FM,
@@ -386,6 +387,92 @@ describe('removing a source', () => {
     expect(count(db, 'folders')).toBe(0);
   });
 
+  it('can remove a source that is still being listed, without walking the rest of it', async () => {
+    for (let i = 0; i < 260; i++) put(`a/t${i}.sid`, 'x');
+    put('b/c/d/last.sid', 'x');
+    const db = openDatabase(':memory:');
+    // Unthrottled, so the listener runs as the first files are counted.
+    const collection = createCollection(db, { ...fast, progressIntervalMs: 0 });
+    cleanups.push(() => {
+      collection.close();
+      db.close();
+    });
+    let foldersWhenCounted: number | undefined;
+    collection.onSourcesChanged(([source]) => {
+      if (foldersWhenCounted !== undefined || !source || source.total === 0) return;
+      foldersWhenCounted = count(db, 'folders');
+      void collection.removeSource(source.id);
+    });
+
+    await collection.addFolder(root);
+    await waitFor(() => expect(count(db, 'sources')).toBe(0));
+
+    // The root, `a` and `b`: the files were counted before `b/c` and `b/c/d` were walked.
+    expect(foldersWhenCounted).toBe(3);
+    expect(count(db, 'places')).toBe(0);
+    expect(count(db, 'folders')).toBe(0);
+  });
+
+  it('takes every tune of the only source with files at once, and keeps its scan records', async () => {
+    for (let i = 0; i < 200; i++) put(`d/t${i}.sid`, withTitle(sidBytes(RSID_12345), `tune ${i}`));
+    put('MUSICIANS/cover.sid', sidBytes(MASTER_AND_SERVANT));
+    put('DOCUMENTS/HVSC.txt', 'High Voltage SID Collection\nRelease 86\n');
+    put('DOCUMENTS/STIL.txt', '/MUSICIANS/cover.sid\n(#1)\n  TITLE: A Song\n ARTIST: An Artist\n');
+    put('DOCUMENTS/Songlengths.md5', '[Database]\n');
+    const empty = join(dir, 'empty');
+    mkdirSync(empty);
+    const { db, collection } = open();
+    const added = await collection.addFolder(root);
+    await collection.addFolder(empty);
+    await settled(collection, 0);
+    await settled(collection, 1);
+    const hash = md5(sidBytes(MASTER_AND_SERVANT));
+    const record = { sidHash: hash, subtune: 1, beatGrid: null, keyConfidence: 'none' };
+    collection.putScanRecord(record as unknown as TuneIndexRecord);
+    const derived = [
+      'places',
+      'tunes',
+      'subtunes',
+      'subtune_covers',
+      'tune_hvsc',
+      'index_nodes',
+      'index_members',
+    ];
+    for (const table of derived) expect(count(db, table), table).toBeGreaterThan(0);
+
+    await collection.removeSource(added.id);
+    // One turn of the event loop: a removal done a few rows at a time is nowhere near through.
+    await new Promise((resolve) => setImmediate(resolve));
+
+    for (const table of derived) expect(count(db, table), table).toBe(0);
+    expect(rows(db, 'SELECT DISTINCT source FROM folders')).toEqual([
+      { source: collection.sources()[0]!.id },
+    ]);
+    expect(count(db, 'sources')).toBe(1);
+    expect(count(db, 'scan_records')).toBe(1);
+  });
+
+  it('leaves a source added just before, and still being listed, whole', async () => {
+    put('a.sid', sidBytes(MASTER_AND_SERVANT));
+    const other = join(dir, 'other');
+    put('b.sid', sidBytes(RSID_12345), other);
+    put('c.sid', sidBytes(DECLINE_FM), other);
+    const { db, collection } = open();
+    const first = await collection.addFolder(root);
+    await settled(collection);
+
+    await collection.addFolder(other);
+    await collection.removeSource(first.id);
+    await waitFor(() => expect(count(db, 'sources')).toBe(1));
+    await settled(collection);
+
+    expect(paths(db)).toEqual(['b.sid', 'c.sid']);
+    expect(count(db, 'tunes')).toBe(2);
+    expect(
+      rows(db, "SELECT count FROM index_nodes WHERE grouping = 'sources' AND parent = 0"),
+    ).toEqual([{ count: 2 }]);
+  });
+
   it('answers once the source is hidden and finishes deleting in the background', async () => {
     for (let i = 0; i < 40; i++) put(`t${i}.sid`, withTitle(sidBytes(RSID_12345), `tune ${i}`));
     const { db, collection } = open();
@@ -463,26 +550,37 @@ describe('onTunesChanged', () => {
     unlinkSync(join(root, 'a.sid'));
     await waitFor(() => expect(seen.has(md5(sidBytes(MASTER_AND_SERVANT)))).toBe(true));
 
+    // Beside a source with places of its own, a removal goes tune by tune.
+    put('other.sid', sidBytes(FOERKLAEDD_GUD_7SID), join(dir, 'other'));
+    await collection.addFolder(join(dir, 'other'));
+    await settled(collection, 1);
+
     seen.clear();
     await collection.removeSource(added.id);
-    await waitFor(() => expect(count(db, 'sources')).toBe(0));
+    await waitFor(() => expect(count(db, 'sources')).toBe(1));
     expect(seen).toEqual(
       new Set([md5(withTitle(sidBytes(RSID_12345), 'after!')), md5(sidBytes(DECLINE_FM))]),
     );
     expect(unseenByTunes).toEqual([]);
-    expect(count(db, 'tunes')).toBe(0);
+    expect(count(db, 'tunes')).toBe(1);
   });
 
   it('rolls the change back when the hook throws', async () => {
     put('a.sid', sidBytes(MASTER_AND_SERVANT));
     const { db, collection } = open();
-    const remove = collection.onTunesChanged(() => {
+    let membersInside = 0;
+    const remove = collection.onTunesChanged((_, tx) => {
+      // The index's own hook has run by now, in this transaction.
+      membersInside = count(tx, 'index_members');
       throw new Error('hook failed');
     });
     await collection.addFolder(root);
     await waitFor(() => expect(collection.sources()[0]?.status).toBe('watching'));
     expect(count(db, 'tunes')).toBe(0);
     expect(rows(db, 'SELECT read_state FROM places')).toEqual([{ read_state: 'pending' }]);
+    expect(membersInside).toBeGreaterThan(0);
+    expect(count(db, 'index_nodes')).toBe(0);
+    expect(count(db, 'index_members')).toBe(0);
     remove();
   });
 });

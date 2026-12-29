@@ -22,7 +22,7 @@ import { isSidPath, type Source, type SourceChange, type SourceFile } from '../s
 import type { StoreLog } from '../store.js';
 import { catchUp } from './catch-up.js';
 import { md5Of, readPending } from './reader.js';
-import { createYielder, ROW_CHUNK } from './slices.js';
+import { createYielder, ROW_CHUNK, yieldToLoop } from './slices.js';
 import { createTables, type SourceRow, type Tables, type TunesChangedHook } from './tables.js';
 
 export interface CollectionOptions {
@@ -46,8 +46,9 @@ export interface Collection {
   addFolder(path: string): Promise<SourceInfo>;
   /**
    * Resolves once the source is no longer one: gone from `sources()` and no longer read or watched.
-   * Its places, folders and any tune left with no place are deleted afterwards in the background, in
-   * short slices, with `collection-changed` as they go; a start that finds one half deleted finishes it.
+   * Its places, folders and any tune left with no place are deleted afterwards in the background:
+   * in one transaction when no other source has places, else in short slices, with
+   * `collection-changed` as they go. A start that finds one half deleted finishes it.
    */
   removeSource(id: SourceId): Promise<void>;
   /** Starts every persisted source: a catch-up for each, or offline when its root is missing. */
@@ -57,8 +58,8 @@ export interface Collection {
   /** Something in the places, tunes or folders changed (coalesced). Returns the unsubscribe. */
   onCollectionChanged(listener: (revision: number) => void): () => void;
   /**
-   * Runs inside the transaction of every change to places, tunes or subtunes, so what P02-T03 and
-   * P03-T01 keep in step with them commits or rolls back together. See `TunesChangedHook`.
+   * Runs inside the transaction of every change to places, tunes or subtunes that names its tunes,
+   * so what is kept in step with them commits or rolls back together. See `TunesChangedHook`.
    */
   onTunesChanged(hook: TunesChangedHook): () => void;
   /** Stores a scan record, moves its tune into its BPM and Key nodes and announces the change. */
@@ -290,16 +291,27 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
     }
   }
 
+  /** Drops what is derived from the tunes, when every one of them goes at once. */
+  function dropDerived(): void {
+    index.clear();
+    documents.unjoinAll();
+  }
+
   /**
-   * Deletes a hidden source's places in time-sliced chunks, then its folders and row. Waits for the
-   * source's last job first. Stops quietly when the collection closes: the row is still marked
-   * removing, so the next start finishes it.
+   * Deletes a hidden source's places, folders and row: everything at once when no other source has
+   * places, else the places in time-sliced chunks first. Waits for the source's last job. Stops
+   * quietly when the collection closes: the row is still marked removing, so the next start
+   * finishes it.
    */
   async function finishRemoval(id: SourceId, jobsDone: Promise<void>): Promise<void> {
     try {
       await jobsDone;
+      // The removal is answered before anything is deleted.
+      await yieldToLoop();
       const pause = createYielder();
-      while (!closed && tables.removeSourcePlaces(id, ROW_CHUNK) > 0) {
+      while (!closed) {
+        if (tables.removeAllIfAlone(id, dropDerived)) break;
+        if (tables.removeSourcePlaces(id, ROW_CHUNK) === 0) break;
         dataChanged();
         await pause();
       }

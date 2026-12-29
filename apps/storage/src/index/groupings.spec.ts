@@ -16,6 +16,7 @@ import {
 
 const facts = (overrides: Partial<TuneFacts> = {}): TuneFacts => ({
   title: 'Title',
+  fileName: 'file.sid',
   composer: '',
   released: '',
   clock: 'pal',
@@ -145,6 +146,11 @@ describe('sort keys', () => {
   it('orders Camelot keys by number then letter', () => {
     expect(['10A', '2B', '2A', '1B'].map(camelotRank)).toEqual([20, 5, 4, 3]);
     expect(camelotRank('x')).toBeNull();
+  });
+
+  it('sorts by the header title, and by the file name when the header has none', () => {
+    expect(sortKeysOf(facts({ title: ' Zoids ', fileName: 'A.sid' })).title).toBe('zoids');
+    expect(sortKeysOf(facts({ title: '  ', fileName: 'Ärger.SID' })).title).toBe('ärger.sid');
   });
 
   it('takes the start subtune artist, falling back to the whole file', () => {

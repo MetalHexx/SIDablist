@@ -65,7 +65,8 @@ export interface SourceCounts {
  * Called inside the open transaction of every change to `places`, `tunes` or `subtunes` that
  * involves a hash, with the distinct hashes the change touched: those read, re-read, moved away
  * from, and removed. `tx` is the connection itself, so SQL run on it commits or rolls back with the
- * change. Do not begin or commit; a throw rolls the change back.
+ * change. Do not begin or commit; a throw rolls the change back. The one exception is
+ * `removeAllIfAlone`, which drops every tune without naming them.
  */
 export type TunesChangedHook = (hashes: readonly string[], tx: DatabaseSync) => void;
 
@@ -109,6 +110,13 @@ export interface Tables {
   removePlaces(ids: readonly number[]): void;
   /** Removes up to `limit` of the source's places; returns how many went. */
   removeSourcePlaces(source: SourceId, limit: number): number;
+  /**
+   * When no other source has a place, drops the source's places and folders and every tune and
+   * subtune, in one transaction. `alongside` runs inside it, to drop what is derived from the
+   * tunes: the `onTunesChanged` hooks are not called, as going tune by tune is what makes a removal
+   * slow. False, with nothing done, when another source has places.
+   */
+  removeAllIfAlone(source: SourceId, alongside: () => void): boolean;
 
   /** Hashes of tunes above `afterHash`, in hash order. */
   tuneHashesAfter(afterHash: string, limit: number): readonly string[];
@@ -211,6 +219,13 @@ export function createTables(db: DatabaseSync): Tables {
   );
   const deleteSubtunes = db.prepare('DELETE FROM subtunes WHERE sid_hash = ?');
   const deleteTune = db.prepare('DELETE FROM tunes WHERE sid_hash = ?');
+  const otherSourceWithPlaces = db.prepare(
+    'SELECT 1 AS found FROM place_counts WHERE source <> ? AND n > 0 LIMIT 1',
+  );
+  const deleteSourcePlaces = db.prepare('DELETE FROM places WHERE source = ?');
+  // With no WHERE and no trigger, SQLite empties a table and its indexes without visiting each row.
+  const deleteAllSubtunes = db.prepare('DELETE FROM subtunes');
+  const deleteAllTunes = db.prepare('DELETE FROM tunes');
 
   const toPlace = (row: Record<string, unknown>): PlaceRow => ({
     id: Number(row['id']),
@@ -439,6 +454,18 @@ export function createTables(db: DatabaseSync): Tables {
       const ids = selectSourcePlaceIds.all(source, limit).map((row) => Number(row['id']));
       if (ids.length > 0) write((touch) => removeWithin(ids, touch));
       return ids.length;
+    },
+
+    removeAllIfAlone(source, alongside) {
+      if (otherSourceWithPlaces.get(source) !== undefined) return false;
+      write(() => {
+        alongside();
+        deleteAllSubtunes.run();
+        deleteAllTunes.run();
+        deleteSourcePlaces.run(source);
+        deleteSourceFolders.run(source);
+      });
+      return true;
     },
 
     tuneHashesAfter(afterHash, limit) {

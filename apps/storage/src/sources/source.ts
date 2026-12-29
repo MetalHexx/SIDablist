@@ -29,12 +29,16 @@ export interface Source {
   /** Whether the root can be reached right now. Never rejects. */
   available(): Promise<boolean>;
   /**
-   * Walks the tree: every folder below the root (the root itself is not visited), then every
-   * `*.sid` (case-insensitive), in batches. Rejects when the root itself cannot be walked.
+   * Walks the tree, reporting every folder below the root (the root itself is not visited) and
+   * every `*.sid` (case-insensitive), the files in batches while the walk goes on: a batch may come
+   * before folders still to be walked. `stopped` is asked between folders and batches; once it
+   * answers true the call resolves early, and what was reported is only part of the tree. Rejects
+   * when the root itself cannot be walked.
    */
   list(visit: {
     folder(path: string): void;
     files(batch: readonly SourceFile[]): void;
+    stopped?(): boolean;
   }): Promise<void>;
   /** `null` when the path is not a `.sid` file under the root any more, or leads outside it. */
   stat(path: string): Promise<SourceFile | null>;

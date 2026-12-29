@@ -71,6 +71,37 @@ describe('list', () => {
     expect(files.flat()).toHaveLength(600);
   });
 
+  /** A full batch of files in `a`, and one more file at the bottom of a chain of folders beside it. */
+  function putBatchAndChain(): void {
+    for (let i = 0; i < 260; i++) put(`a/t${i}.sid`);
+    put('b/c/d/last.sid');
+  }
+
+  it('reports files while it is still walking folders, so a count can climb from the start', async () => {
+    putBatchAndChain();
+    const seen: string[] = [];
+    await make().list({
+      folder: (path) => seen.push(path),
+      files: (batch) => seen.push(`${batch.length} files`),
+    });
+    expect(seen).toEqual(['a', 'b', '250 files', 'b/c', 'b/c/d', '11 files']);
+  });
+
+  it('walks and reports nothing more once told to stop', async () => {
+    putBatchAndChain();
+    const seen: string[] = [];
+    let enough = false;
+    await make().list({
+      folder: (path) => seen.push(path),
+      files: (batch) => {
+        seen.push(`${batch.length} files`);
+        enough = true;
+      },
+      stopped: () => enough,
+    });
+    expect(seen).toEqual(['a', 'b', '250 files']);
+  });
+
   it('does not follow a link out of the root', async () => {
     const outside = join(dir, 'outside');
     put('leak.sid', 'x', outside);

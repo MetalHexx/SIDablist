@@ -56,9 +56,14 @@ export interface TuneFacts {
   readonly folder: string;
   /** The `folders` row of the tune's first place, or null without a place. */
   readonly folderId: number | null;
+  /** The file name of the tune's first place, or '' without a place. */
+  readonly fileName: string;
 }
 
-/** The values `tunes` keeps for sorting; text is lower-cased so ordering ignores case. */
+/**
+ * The values `tunes` keeps for sorting; text is lower-cased so ordering ignores case. A tune with no
+ * header title sorts its title by the file name.
+ */
 export interface SortKeys {
   readonly title: string;
   readonly composer: string;
@@ -251,7 +256,8 @@ export function camelotRank(camelot: string | null): number | null {
   return Number(match[1]) * 2 + (match[2]!.toUpperCase() === 'B' ? 1 : 0);
 }
 
-const lower = (text: string): string => text.trim().toLowerCase();
+/** Text as a sort key holds it. */
+export const sortText = (text: string): string => text.trim().toLowerCase();
 
 /** `paths` is `membershipOf(facts)`, when the caller has it already. */
 export function sortKeysOf(
@@ -264,12 +270,12 @@ export function sortKeysOf(
   const anyCover = facts.covers.find((cover) => cover.artist.trim() !== '');
   const start = facts.scans.find((scan) => scan.subtune === facts.startSong);
   return {
-    title: lower(facts.title),
-    composer: lower(facts.composer),
-    artist: lower((startCover ?? anyCover)?.artist ?? ''),
+    title: sortText(facts.title) || sortText(facts.fileName),
+    composer: sortText(facts.composer),
+    artist: sortText((startCover ?? anyCover)?.artist ?? ''),
     year: yearText(facts.released),
-    group: lower(groupOf(facts.released) ?? ''),
-    folder: lower(facts.folder),
+    group: sortText(groupOf(facts.released) ?? ''),
+    folder: sortText(facts.folder),
     length: facts.lengthsMs.get(facts.startSong) ?? null,
     bpm: start?.bpm ?? null,
     key: camelotRank(start?.camelot ?? null),

@@ -47,23 +47,29 @@ export async function catchUp(job: CatchUpJob): Promise<CatchUpOutcome> {
     onBatch();
   };
 
+  // Kept once true: a source can come back online while it is still being listed, and a listing
+  // that was ever told to stop is only part of the tree, so it must not be swept against.
+  let interrupted = false;
+  const halted = (): boolean => (interrupted ||= stopped());
+
   await source.list({
     folder(path) {
-      if (stopped()) return;
+      if (halted()) return;
       seenFolders.add(path);
       job.onFolder?.(path);
       folderBuffer.push(path);
       if (folderBuffer.length >= FOLDER_BATCH) flushFolders();
     },
     files(batch) {
-      if (stopped()) return;
+      if (halted()) return;
       flushFolders();
       for (const file of batch) seenFiles.add(file.path);
       const { added, changed } = tables.upsertFiles(source.id, batch);
       if (added > 0 || changed > 0) onBatch();
     },
+    stopped: halted,
   });
-  if (stopped()) return 'stopped';
+  if (halted()) return 'stopped';
   if (!(await source.available())) return 'unavailable';
   flushFolders();
 

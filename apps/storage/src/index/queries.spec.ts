@@ -15,7 +15,7 @@ import {
   type StorageOutbound,
 } from '@live-sid/core';
 import { createLinkPair } from '@live-sid/core/testing';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   DECLINE_FM,
   FOERKLAEDD_GUD_7SID,
@@ -367,6 +367,94 @@ describe('tree', () => {
       expect(() => q.tree(node as NodeRef)).toThrow(/no such node/);
       expect(() => page(q, node as NodeRef, 'title', 'ascending')).toThrow(/no such node/);
     }
+  });
+});
+
+/** A collection for one test over folders of `files`, one source each, read and watching. */
+async function collectionOf(
+  ...folders: Readonly<Record<string, Uint8Array>>[]
+): Promise<{ db: DatabaseSync; queries: Queries; sources: string[] }> {
+  const dir = mkdtempSync(join(tmpdir(), 'storage-queries-small-'));
+  const db = openDatabase(':memory:');
+  const collection = createCollection(db, fast);
+  onTestFinished(() => {
+    collection.close();
+    db.close();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  });
+  const sources: string[] = [];
+  for (const [index, files] of folders.entries()) {
+    const root = join(dir, `source-${index}`);
+    mkdirSync(root);
+    for (const [name, bytes] of Object.entries(files)) writeFileSync(join(root, name), bytes);
+    sources.push((await collection.addFolder(root)).id);
+  }
+  await waitFor(() => {
+    for (const source of collection.sources()) {
+      expect(source.status).toBe('watching');
+      expect(source.read).toBe(source.total);
+    }
+  });
+  return { db, queries: createQueries(db), sources };
+}
+
+describe('a source with nothing indexed under it', () => {
+  it('is an empty node, listed with no tunes, and it has no children and no rows', async () => {
+    const { db, queries, sources } = await collectionOf({ 'a.sid': sidBytes(RSID_12345) }, {});
+    const ref: NodeRef = { grouping: 'sources', path: [sources[1]!] };
+    expect(queries.tree(null).at(-1)).toMatchObject({ ref, count: 0, hasChildren: false });
+
+    expect(queries.tree(ref)).toEqual([]);
+    expect(page(queries, ref, 'title', 'ascending')).toEqual({ total: 0, rows: [] });
+    const beneath: NodeRef = { grouping: 'sources', path: [sources[1]!, 'nothing'] };
+    expect(() => queries.tree(beneath)).toThrow(/no such node/);
+
+    db.prepare("UPDATE sources SET status = 'removing' WHERE id = ?").run(sources[1]!);
+    expect(() => queries.tree(ref)).toThrow(/no such node/);
+    expect(() => page(queries, ref, 'title', 'ascending')).toThrow(/no such node/);
+  });
+});
+
+describe('a tune whose header has no title', () => {
+  it('sorts by its file name among the titled ones, both ways', async () => {
+    const titled = (title: string): Uint8Array => withHeader(sidBytes(RSID_12345), { title });
+    const { queries, sources } = await collectionOf({
+      'zz.sid': titled('Alpha'),
+      'Mike.sid': titled(''),
+      'aa.sid': titled('Zulu'),
+    });
+    const ref: NodeRef = { grouping: 'sources', path: [sources[0]!] };
+    expect(titles(page(queries, ref, 'title', 'ascending').rows)).toEqual([
+      'Alpha',
+      'Mike.sid',
+      'Zulu',
+    ]);
+    expect(titles(page(queries, ref, 'title', 'descending').rows)).toEqual([
+      'Zulu',
+      'Mike.sid',
+      'Alpha',
+    ]);
+  });
+});
+
+describe('files with the same content and no title to show', () => {
+  it('each show their own file name, whether the content parses or not', async () => {
+    const unreadable = sidBytes(MASTER_AND_SERVANT).slice(0, 30);
+    const untitled = withHeader(sidBytes(RSID_12345), { title: '' });
+    const { queries, sources } = await collectionOf({
+      'broken one.sid': unreadable,
+      'broken two.sid': unreadable,
+      'untitled one.sid': untitled,
+      'untitled two.sid': untitled,
+    });
+    const ref: NodeRef = { grouping: 'sources', path: [sources[0]!] };
+    const rows = page(queries, ref, 'title', 'ascending').rows;
+    expect(rows.map((row) => [row.fileName, row.title]).sort()).toEqual(
+      ['broken one.sid', 'broken two.sid', 'untitled one.sid', 'untitled two.sid'].map((name) => [
+        name,
+        name,
+      ]),
+    );
   });
 });
 

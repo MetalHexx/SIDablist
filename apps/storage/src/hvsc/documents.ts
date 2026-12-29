@@ -39,6 +39,8 @@ export interface Documents {
   ): Promise<void>;
   /** Drops what detection recorded for a source that is gone. */
   forget(source: SourceId): void;
+  /** Drops what `join` recorded for every tune, inside the caller's transaction. */
+  unjoinAll(): void;
 }
 
 type DocumentName = 'stil' | 'songlengths';
@@ -486,6 +488,10 @@ export function createDocuments(options: DocumentsOptions): Documents {
 
     forget(source) {
       deleteRoots.run(source);
+    },
+
+    unjoinAll() {
+      db.exec('DELETE FROM tune_hvsc; DELETE FROM subtune_covers');
     },
   };
 }

@@ -56,6 +56,10 @@ owns no opinion about what a valid settings record is.
 - Every change to `places`, `tunes` or `subtunes` goes through a `Tables` method, each of which is
   one transaction that calls the `onTunesChanged` hooks. Do not write those tables from anywhere
   else: whatever hooks in (the browse counts, the STIL join) would drift.
+- **`removeAllIfAlone` empties those tables without calling the hooks.** Whatever is derived from tunes
+  is dropped by its own method from `dropDerived` in `collection.ts`, inside the same transaction
+  (`index.clear`, `documents.unjoinAll`). A new derived table goes there too, or its rows outlive
+  their tunes. `scan_records` stays.
 - **The index's invariant: a node's count changes only with its membership, in one transaction.**
   `index_nodes.count` is the number of `index_members` rows under the node, kept by `reindex` inside the
   transaction of the change that moved the tune (or of `putScanRecord`). Nothing else writes
@@ -65,7 +69,11 @@ owns no opinion about what a valid settings record is.
   its count is the grouping's tunes, and `rows` pages it like any node. Top-level nodes have parent `0`.
 - **`rows` is ordered by the database, in one fixed order:** a missing key last (NULL, a blank text key, and
   a chip or clock of `unknown`), then the key, then title, then `sid_hash` (then place under Sources),
-  with title and hash ascending in both directions. Each `tunes_by_<column>` and `_desc` index is that
+  with title and hash ascending in both directions. The title key is the header's title, else (or when
+  the tune is unreadable) the file name of its first read place. There is one key per tune, so a
+  duplicate sorts by that name even where its row shows another copy's. A migration that writes the
+  key uses `sort_text`, not SQLite's `lower`, which changes ASCII only. Each `tunes_by_<column>` and
+  `_desc` index is that
   order in full, built on the key expressions in `queries.ts`. A page of a big node is read off one, a
   small node is joined to its members and sorted whole. The scan tells a node's tunes by a bit of
   `tunes.sk_members` (a grouping's root, and each bucket of BPM, key, length and chip: `MEMBER_NODES`), by
@@ -101,7 +109,8 @@ owns no opinion about what a valid settings record is.
   database file a tune row costs about 2.5 ms (26 sort indexes) and a commit about 10 ms of sync, so
   the reader, the removal and the watcher's changes write `ROW_CHUNK` rows per transaction and yield
   through `createYielder` (`collection/slices.ts`) once about 8 ms have run, rather than counting
-  rows. Size a new loop against a file, not `:memory:`. A checkpoint (the log moved into the file, with
+  rows. Size a new loop against a file, not `:memory:`. The one deliberate exception is
+  `removeAllIfAlone`, about 0.7 s in one go for 60k places: rows at a time it takes minutes. A checkpoint (the log moved into the file, with
   its syncs) stops this thread for 40 to 50 ms about once a second during a read; the Browser's
   queries are not behind it, because they run in the query worker (next item). A checkpoint in a
   worker was tried and fails: the log never restarts under continuous writes and grew to 8 GB in
@@ -134,6 +143,8 @@ owns no opinion about what a valid settings record is.
 - **A root that is gone is not a root that is empty.** A walk that ends with the root unreachable
   sweeps nothing (`catchUp` returns `unavailable`), and the source goes `offline` with its places and
   tunes kept. Reading the half walk as "everything was deleted" would wipe the collection.
+- **A listing told to stop is only part of the tree.** `catchUp` sweeps nothing after one, and keeps
+  the first `true` it got from `stopped`: an offline source can come back while its walk still runs.
 - **Windows does not tell a watcher its root moved.** A renamed root keeps its watcher on the moved
   folder, which goes on reporting events whose files then stat as missing. The folder source
   compares the root's identity on an interval and before it reports any batch; keep both.
@@ -146,10 +157,11 @@ owns no opinion about what a valid settings record is.
 - **A place that could not be read has no hash.** It is `failed`, counts as read, is not a tune in
   `SourceInfo.tunes`, and goes back to `pending` at the next catch-up.
 - **Removing a source answers once it is hidden, and deletes in the background.** `removeSource`
-  marks the row `removing`, drops the runtime and replies; places go first and the row last, in time
-  slices, with `collection-changed` as they go (a core request times out after 5 s and an HVSC-sized
-  delete takes about 12 s). A start that finds a `removing` row finishes the delete in `resume()`
-  instead of reading the source again.
+  marks the row `removing`, drops the runtime and replies (a core request times out after 5 s). With
+  no other source's places, everything then goes in one transaction; otherwise places go first and
+  the row last, in time slices with `collection-changed` as they go, which takes minutes for an
+  HVSC-sized source. A start that finds a `removing` row finishes the delete in `resume()` instead
+  of reading the source again.
 - **A file past 4 MB is not read.** The reader marks its place `failed` (retried at each catch-up, which
   costs no read) rather than loading it whole; it is not a tune.
 - **The hook runs inside the transaction.** A throw rolls the change back and fails the job that made

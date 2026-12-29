@@ -39,7 +39,7 @@ describe('openStore', () => {
     const path = join(dir, 'a.db');
     openStore(path).close();
     const db = new DatabaseSync(path);
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 8 });
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 9 });
     db.close();
     const store = openStore(path);
     expect(store.load()).toEqual({ settings: null, devices: [], layout: null, window: null });
@@ -134,7 +134,7 @@ describe('openStore', () => {
     expect(tables).toEqual(
       expect.arrayContaining(['sources', 'folders', 'places', 'tunes', 'subtunes']),
     );
-    expect(migrated.prepare('PRAGMA user_version').get()).toEqual({ user_version: 8 });
+    expect(migrated.prepare('PRAGMA user_version').get()).toEqual({ user_version: 9 });
     migrated.close();
   });
 
@@ -238,6 +238,35 @@ describe('openStore', () => {
       sk_folder_id: null,
     });
     expect(keys('h3')).toEqual({ sk_members: 0, sk_folder_id: null });
+    check.close();
+  });
+
+  it('gives a blank title sort key the name of the first file read, as the index would', () => {
+    const path = join(dir, 'a.db');
+    openStore(path).close();
+    const db = new DatabaseSync(path);
+    db.exec(`INSERT INTO tunes (sid_hash, readable, title, composer, released, sk_title) VALUES
+      ('blank', 1, '', '', '', ''), ('titled', 1, 't', '', '', 't'), ('unplaced', 1, '', '', '', ''),
+      ('broken', 0, 'Gone.sid', '', '', 'gone.sid')`);
+    const place = db.prepare(
+      "INSERT INTO places (source, folder, file_name, path, size, modified_ms, sid_hash, read_state) VALUES ('s', 1, ?, ?, 1, 1, ?, ?)",
+    );
+    place.run('Unread.sid', '0', 'blank', 'pending');
+    place.run('Ärger.SID', '1', 'blank', 'read');
+    place.run('later.sid', '2', 'blank', 'read');
+    place.run('other.sid', '3', 'titled', 'read');
+    place.run('Kept.sid', '4', 'broken', 'read');
+    db.exec('PRAGMA user_version = 8');
+    db.close();
+
+    openStore(path).close();
+    const check = new DatabaseSync(path);
+    expect(check.prepare('SELECT sid_hash, sk_title FROM tunes ORDER BY sid_hash').all()).toEqual([
+      { sid_hash: 'blank', sk_title: 'ärger.sid' },
+      { sid_hash: 'broken', sk_title: 'kept.sid' },
+      { sid_hash: 'titled', sk_title: 't' },
+      { sid_hash: 'unplaced', sk_title: '' },
+    ]);
     check.close();
   });
 

@@ -86,7 +86,8 @@ describe('serveCollection', () => {
     coreEnd.send({ kind: 'add-folder', id: 1, path: join(root, 'a.sid') });
     coreEnd.send({ kind: 'add-folder', id: 2, path: join(root, 'missing') });
     await waitFor(() => expect(of('failed')).toHaveLength(2));
-    expect(of('failed')).toEqual([
+    // The two paths are looked at concurrently, so either reply may come first.
+    expect(of('failed').sort((a, b) => a.id - b.id)).toEqual([
       { kind: 'failed', id: 1, reason: expect.stringContaining('not an existing folder') },
       { kind: 'failed', id: 2, reason: expect.stringContaining('not an existing folder') },
     ]);

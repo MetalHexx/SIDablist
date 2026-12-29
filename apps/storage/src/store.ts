@@ -1,7 +1,7 @@
 import { existsSync, renameSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import type { StoredPatch } from '@live-sid/core';
-import { MEMBER_NODES } from './index/groupings.js';
+import { MEMBER_NODES, sortText } from './index/groupings.js';
 
 /** What the database held, parsed but not validated: `null` where a record is missing or unreadable. */
 export interface RawSnapshot {
@@ -303,6 +303,12 @@ const MIGRATIONS: readonly string[] = [
      INSERT INTO place_counts (source, read_state, n) VALUES (NEW.source, NEW.read_state, 1)
        ON CONFLICT (source, read_state) DO UPDATE SET n = n + 1;
    END;`,
+  // A tune whose header names no title, or that could not be read, sorts by the file name of its
+  // first place read. `sort_text` is `sortText`: SQLite's own `lower` changes ASCII letters only.
+  `UPDATE tunes SET sk_title = sort_text(COALESCE((
+     SELECT file_name FROM places WHERE sid_hash = tunes.sid_hash AND read_state = 'read'
+     ORDER BY id LIMIT 1), ''))
+   WHERE sk_title = '' OR readable = 0;`,
 ];
 
 const RECORD_KEYS = ['settings', 'layout', 'window'] as const;
@@ -318,6 +324,7 @@ function openAndMigrate(path: string): DatabaseSync {
     // default 2 MB cache and no map each probe is a file read and the page takes five times as long.
     db.exec('PRAGMA cache_size = -65536');
     db.exec('PRAGMA mmap_size = 1073741824');
+    db.function('sort_text', { deterministic: true }, (value) => sortText(String(value)));
     const row = db.prepare('PRAGMA user_version').get();
     const applied = Number(row?.['user_version'] ?? 0);
     for (let version = applied; version < MIGRATIONS.length; version++) {

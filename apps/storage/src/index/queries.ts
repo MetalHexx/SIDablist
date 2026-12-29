@@ -96,6 +96,9 @@ interface Position {
   readonly count: number;
 }
 
+/** The position of an empty node that has no row. No node has id 0: as a parent it is the top level. */
+const NO_ROW: Position = { id: 0, count: 0 };
+
 /**
  * One row of a page, as the row statement takes it: the tune's hash, the place (0 when not known),
  * and, for a place not known, the node to take the tune's first place in (0 for its first place read).
@@ -207,7 +210,16 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     throw new Error(`no such node: ${JSON.stringify(ref)}`);
   }
 
-  /** The node a ref names: a grouping's root when its path is empty, else the end of the path. */
+  /** A source the tree lists: one that is there and not being removed. */
+  const isListedSource = (id: string): boolean => {
+    const status = selectSourceStatus.get(id)?.['status'];
+    return status !== undefined && status !== 'removing';
+  };
+
+  /**
+   * The node a ref names: a grouping's root when its path is empty, else the end of the path. An
+   * empty grouping's root, and a listed source with nothing indexed under it, have no row.
+   */
   function resolve(ref: NodeRef): Position {
     if (
       typeof ref !== 'object' ||
@@ -227,10 +239,14 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
       };
     }
     let parent = TOP_LEVEL;
-    let found: Position = { id: 0, count: 0 };
+    let found = NO_ROW;
     for (const value of ref.path) {
       const row = selectNode.get(ref.grouping, parent, value);
-      if (row === undefined) return notANode(ref);
+      if (row === undefined) {
+        const emptySource =
+          ref.grouping === 'sources' && ref.path.length === 1 && isListedSource(value);
+        return emptySource ? NO_ROW : notANode(ref);
+      }
       found = { id: Number(row['id']), count: Number(row['count']) };
       parent = found.id;
     }
@@ -245,6 +261,7 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
   function tree(node: NodeRef | null): readonly TreeNodeInfo[] {
     if (node === null) return roots();
     const position = resolve(node);
+    if (node.path.length > 0 && position.id === NO_ROW.id) return [];
     const parent = node.path.length === 0 ? TOP_LEVEL : position.id;
     const grouping = node.grouping as Grouping;
     const offline = grouping === 'sources' && sourceIsOffline(node.path[0]!);
@@ -456,12 +473,14 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     const released = text(row['released']);
     const title = text(row['title']);
     const camelot = row['camelot'];
+    const readable = Number(row['readable']) === 1;
     return {
       rowKey: sources ? String(placeId) : hash,
       sidHash: hash,
       place: placeId,
       fileName,
-      title: title.trim() === '' ? fileName : title,
+      // An unreadable tune's stored title is the name of whichever of its files was read first.
+      title: readable && title.trim() !== '' ? title : fileName,
       composer: text(row['composer']),
       artist: text(row['artist']),
       year: yearText(released),
@@ -477,7 +496,7 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
       startSubtune: Number(row['start_song'] ?? 1),
       sids: Number(row['sid_count'] ?? 0),
       fm: Number(row['fm']) === 1,
-      readable: Number(row['readable']) === 1,
+      readable,
     };
   }
 

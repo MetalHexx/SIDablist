@@ -74,10 +74,18 @@ export function createFolderSource(options: FolderSourceOptions): Source {
     },
 
     async list(visit) {
+      const stopped = (): boolean => visit.stopped?.() === true;
+      const report = async (paths: readonly string[]): Promise<void> => {
+        const stats = await Promise.all(paths.map((path) => statFile(root, path)));
+        const batch = stats.filter((file): file is SourceFile => file !== null);
+        if (batch.length > 0) visit.files(batch);
+      };
+      /** Found and not yet statted. */
       const sidPaths: string[] = [];
       const queue = [''];
       // Folders are appended as they are found; an array iterator visits what is added mid-loop.
       for (const dir of queue) {
+        if (stopped()) return;
         let entries;
         try {
           entries = await readdir(join(root, dir), { withFileTypes: true });
@@ -95,14 +103,11 @@ export function createFolderSource(options: FolderSourceOptions): Source {
             sidPaths.push(path);
           }
         }
+        while (sidPaths.length >= STAT_BATCH && !stopped()) {
+          await report(sidPaths.splice(0, STAT_BATCH));
+        }
       }
-      for (let from = 0; from < sidPaths.length; from += STAT_BATCH) {
-        const stats = await Promise.all(
-          sidPaths.slice(from, from + STAT_BATCH).map((path) => statFile(root, path)),
-        );
-        const batch = stats.filter((file): file is SourceFile => file !== null);
-        if (batch.length > 0) visit.files(batch);
-      }
+      if (sidPaths.length > 0 && !stopped()) await report(sidPaths);
     },
 
     async stat(path) {

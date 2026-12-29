@@ -17,6 +17,8 @@ export interface IndexStore {
    * with no tune row loses all its membership.
    */
   reindex(hashes: readonly string[]): void;
+  /** Drops every node and member, for when every tune goes at once. Also in the caller's transaction. */
+  clear(): void;
 }
 
 /** The parent of a grouping's top-level nodes. */
@@ -64,7 +66,7 @@ export function createIndexStore(db: DatabaseSync): IndexStore {
   );
   const selectPlaces = db.prepare(
     `SELECT places.id AS id, places.path AS path, places.source AS source, sources.name AS name,
-       places.folder AS folder_id
+       places.folder AS folder_id, places.file_name AS file_name
      FROM places JOIN sources ON sources.id = places.source
      WHERE places.sid_hash = ? AND places.read_state = 'read' ORDER BY places.id`,
   );
@@ -101,7 +103,8 @@ export function createIndexStore(db: DatabaseSync): IndexStore {
     const folderPath =
       first === undefined ? '' : text(first['path']).split('/').slice(0, -1).join('/');
     return {
-      title: text(tune['title']),
+      // An unreadable tune's stored title is the name of a file that may be gone by now.
+      title: Number(tune['readable']) === 1 ? text(tune['title']) : '',
       composer: text(tune['composer']),
       released: text(tune['released']),
       clock: tune['clock'] === null ? null : text(tune['clock']),
@@ -131,6 +134,7 @@ export function createIndexStore(db: DatabaseSync): IndexStore {
           ? ''
           : `${text(first['name'])}${folderPath === '' ? '' : `/${folderPath}`}`,
       folderId: first === undefined ? null : Number(first['folder_id']),
+      fileName: first === undefined ? '' : text(first['file_name']),
     };
   }
 
@@ -229,6 +233,10 @@ export function createIndexStore(db: DatabaseSync): IndexStore {
   return {
     reindex(hashes) {
       for (const hash of hashes) reindexOne(hash);
+    },
+
+    clear() {
+      db.exec('DELETE FROM index_members; DELETE FROM index_nodes');
     },
   };
 }
