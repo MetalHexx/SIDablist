@@ -66,7 +66,7 @@
     {@render dock('strip', 'left', 'Track Strip', stripOpen)}
   {/snippet}
   {#snippet bottom()}
-    {@render dock('browser', 'bottom', 'Browser', browserOpen, browser, browserActions)}
+    {@render dock('browser', 'bottom', 'Library', browserOpen, browser, browserActions)}
   {/snippet}
   {#snippet right()}
     {#if developerMode}

@@ -50,9 +50,9 @@ describe('formatChip and formatClock', () => {
     expect(formatClock('any')).toBe('Any');
   });
 
-  it('are a dash when not known', () => {
-    expect(formatChip(null)).toBe('—');
-    expect(formatClock(null)).toBe('—');
+  it('are blank when not known', () => {
+    expect(formatChip(null)).toBe('');
+    expect(formatClock(null)).toBe('');
   });
 });
 

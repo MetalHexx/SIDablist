@@ -24,15 +24,14 @@ const CLOCKS: Readonly<Record<NonNullable<FileRow['clock']>, string>> = {
   any: 'Any',
 };
 
-/** A dash where the file does not say: the cell is about this tune and has no answer. */
-const UNKNOWN = '—';
-
+/** A chip model; blank when the file does not say. */
 export function formatChip(chip: FileRow['chipModel']): string {
-  return chip === null ? UNKNOWN : CHIPS[chip];
+  return chip === null ? '' : CHIPS[chip];
 }
 
+/** A clock standard; blank when the file does not say. */
 export function formatClock(clock: FileRow['clock']): string {
-  return clock === null ? UNKNOWN : CLOCKS[clock];
+  return clock === null ? '' : CLOCKS[clock];
 }
 
 /** A count with thousands separators: `61,722`. */

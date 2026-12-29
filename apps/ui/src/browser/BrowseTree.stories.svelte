@@ -81,7 +81,33 @@
     await expect(canvas.getAllByRole('treeitem')).toHaveLength(10);
     await expect(canvas.getByRole('treeitem', { name: 'Composers, 61,722' })).toBeInTheDocument();
     await expect(canvas.getByRole('treeitem', { name: 'HVSC, 61,722' })).toBeInTheDocument();
-    await expect(tree.querySelectorAll('[role="none"][aria-hidden="true"]')).toHaveLength(2);
+    const rules = tree.querySelectorAll('[role="none"][aria-hidden="true"]');
+    await expect(rules).toHaveLength(2);
+    await expect(rules[0]).toHaveTextContent('');
+    await expect(rules[1]).toHaveTextContent('Sources');
+  }}
+/>
+
+<Story
+  name="Sources alone"
+  args={{ items: [item(HVSC), item(ARCHIVE)] }}
+  template={stage}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByText('Sources', { ignore: '[hidden]' })).toBeVisible();
+    const folders = canvas.getAllByRole('treeitem');
+    await expect(folders).toHaveLength(2);
+    for (const folder of folders) await expect(folder).toHaveAccessibleDescription('Sources');
+  }}
+/>
+
+<Story
+  name="No sources"
+  args={{ items: [item(COMPOSERS), item(BPM)] }}
+  template={stage}
+  play={async ({ canvas }) => {
+    const tree = canvas.getByRole('tree', { name: 'Collection' });
+    await expect(canvas.queryByText('Sources')).toBeNull();
+    await expect(tree.querySelectorAll('[role="none"][aria-hidden="true"]')).toHaveLength(1);
   }}
 />
 

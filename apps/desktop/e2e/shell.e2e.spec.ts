@@ -146,7 +146,7 @@ describe('shell', () => {
 
   it('folds and opens the Browser and the Track Strip, and a folded bar opens its panel', async () => {
     const { page } = launched;
-    const browser = panel(page, 'Browser');
+    const browser = panel(page, 'Library');
     const strip = panel(page, 'Track Strip');
     expect(await isOpen(browser)).toBe(true);
     expect(await isOpen(strip)).toBe(false);
@@ -185,14 +185,14 @@ describe('shell', () => {
 
   it('resizes a panel by dragging its grip, within the limits', async () => {
     const { page } = launched;
-    const browser = panel(page, 'Browser');
+    const browser = panel(page, 'Library');
     const start = await sizeOf(browser, 'height');
     expect(start).toBe(320);
-    await dragGrip(page, 'Browser', 0, -60);
+    await dragGrip(page, 'Library', 0, -60);
     await expect.poll(() => sizeOf(browser, 'height')).toBe(start + 60);
-    await dragGrip(page, 'Browser', 0, -2000);
+    await dragGrip(page, 'Library', 0, -2000);
     await expect.poll(() => sizeOf(browser, 'height')).toBe(720);
-    await dragGrip(page, 'Browser', 0, 2000);
+    await dragGrip(page, 'Library', 0, 2000);
     await expect.poll(() => sizeOf(browser, 'height')).toBe(160);
   });
 
@@ -210,11 +210,11 @@ describe('shell', () => {
     await expect.poll(() => isOpen(panel(page, 'Developer'))).toBe(true);
 
     await page.getByRole('radio', { name: 'Session' }).click();
-    await dragGrip(page, 'Browser', 0, -40);
+    await dragGrip(page, 'Library', 0, -40);
     await dragGrip(page, 'Developer', -30, 0);
     await dragGrip(page, 'Browse', 40, 0);
     const browserHeight = 320 + 40;
-    await expect.poll(() => sizeOf(panel(page, 'Browser'), 'height')).toBe(browserHeight);
+    await expect.poll(() => sizeOf(panel(page, 'Library'), 'height')).toBe(browserHeight);
     await expect.poll(() => sizeOf(panel(page, 'Browse'), 'width')).toBe(268 + 40);
     await page.getByRole('button', { name: 'Fold Browse', exact: true }).click();
     await expect.poll(() => isOpen(panel(page, 'Browse'))).toBe(false);
@@ -222,7 +222,7 @@ describe('shell', () => {
     expect(developer).toBeGreaterThan(264);
 
     await page.getByRole('radio', { name: 'Arrangement' }).click();
-    await expect.poll(() => isOpen(panel(page, 'Browser'))).toBe(false);
+    await expect.poll(() => isOpen(panel(page, 'Library'))).toBe(false);
     await page.getByRole('radio', { name: 'DJ' }).click();
     await page.getByRole('radio', { name: 'Arrangement' }).click();
 
@@ -231,11 +231,11 @@ describe('shell', () => {
     await ready(after);
     expect(await currentView(after)).toBe('Arrangement');
     expect(await isOpen(panel(after, 'Track Strip'))).toBe(true);
-    expect(await isOpen(panel(after, 'Browser'))).toBe(false);
+    expect(await isOpen(panel(after, 'Library'))).toBe(false);
     expect(await isOpen(panel(after, 'Developer'))).toBe(true);
     expect(await sizeOf(panel(after, 'Developer'), 'width')).toBe(developer);
     await after.getByRole('radio', { name: 'Session' }).click();
-    expect(await sizeOf(panel(after, 'Browser'), 'height')).toBe(browserHeight);
+    expect(await sizeOf(panel(after, 'Library'), 'height')).toBe(browserHeight);
     const browse = panel(after, 'Browse');
     await browse.waitFor();
     expect(await isOpen(browse)).toBe(false);
@@ -303,7 +303,7 @@ describe('shell', () => {
     }, target);
     await expect.poll(async () => near((await contentBounds(app))?.width, target.width)).toBe(true);
     await page.keyboard.press(`${MOD}+Alt+KeyB`);
-    await expect.poll(() => isOpen(panel(page, 'Browser'))).toBe(false);
+    await expect.poll(() => isOpen(panel(page, 'Library'))).toBe(false);
     await page.getByRole('radio', { name: 'DJ' }).click();
 
     const closed = app.waitForEvent('close');
@@ -317,7 +317,7 @@ describe('shell', () => {
     await ready(after);
     expect(await currentView(after)).toBe('DJ');
     await after.getByRole('radio', { name: 'Session' }).click();
-    expect(await isOpen(panel(after, 'Browser'))).toBe(false);
+    expect(await isOpen(panel(after, 'Library'))).toBe(false);
     const bounds = await contentBounds(launched.app);
     expect(near(bounds?.width, target.width)).toBe(true);
     expect(near(bounds?.height, target.height)).toBe(true);
@@ -415,12 +415,12 @@ describe('shell', () => {
     expect(await page.evaluate(() => performance.timeOrigin)).toBe(origin);
 
     await page.keyboard.press(`${MOD}+Alt+KeyB`);
-    await expect.poll(() => isOpen(panel(page, 'Browser'))).toBe(false);
+    await expect.poll(() => isOpen(panel(page, 'Library'))).toBe(false);
     await page.getByRole('radio', { name: 'DJ' }).click();
     await launched.restart();
     await ready(launched.page);
     expect(await currentView(launched.page)).toBe('DJ');
     await launched.page.getByRole('radio', { name: 'Session' }).click();
-    expect(await isOpen(panel(launched.page, 'Browser'))).toBe(false);
+    expect(await isOpen(panel(launched.page, 'Library'))).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { GROUPING_BLOCKS, type GroupingId } from '@live-sid/core';
+  import { GROUPING_BLOCKS, GROUPING_LABELS, type GroupingId } from '@live-sid/core';
   import { Tree, type IconName, type TreeRow } from '@live-sid/design-system';
   import type { TreeItem } from './collection-view.svelte.js';
   import { formatCount } from './format.js';
@@ -56,15 +56,20 @@
     };
   }
 
-  /** The items as rows, with a rule between one block of groupings and the next. */
+  /**
+   * The items as rows, with a rule between one block of groupings and the next. The source folders'
+   * block is headed, even when nothing is above it.
+   */
   const rows = $derived.by(() => {
     const list: TreeRow[] = [];
     let block: number | undefined;
     for (const item of items) {
       if (item.level === 0) {
-        const next = BLOCK_OF.get(item.info.ref.grouping);
-        if (block !== undefined && next !== block)
-          list.push({ kind: 'separator', id: `rule-${next}` });
+        const { grouping } = item.info.ref;
+        const next = BLOCK_OF.get(grouping);
+        const heading = grouping === 'sources' ? { label: GROUPING_LABELS.sources } : undefined;
+        if (next !== block && (block !== undefined || heading))
+          list.push({ kind: 'separator', id: `rule-${next}`, ...heading });
         block = next;
       }
       list.push(rowOf(item));

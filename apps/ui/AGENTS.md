@@ -24,6 +24,8 @@ holds no model of its own: core is the authority, and persistence is a process b
 - **Compositions never import the core object**, only its types, constants and pure rules. `App.svelte`
   maps snapshot to props and callbacks to core calls; the player card's mapping is the pure
   `src/developer/player-card.ts`.
+- **The Browser is titled "Library" on screen.** The code keeps `browser` (`browserOpen`, the
+  `browser/` folder); the panel nested inside it is "Browse".
 - **The Browser's collection state is one controller**, `src/browser/collection-view.svelte.ts`
   (tree, table pages, sort, open files). `App.svelte` hands it `AppCore`'s queries as callbacks, so
   neither it nor the compositions import core's state.
