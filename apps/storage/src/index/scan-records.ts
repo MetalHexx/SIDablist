@@ -52,7 +52,7 @@ export function createScanRecords(
 
   return {
     putScanRecord(record) {
-      db.exec('BEGIN');
+      db.exec('BEGIN IMMEDIATE');
       try {
         const clock = selectClock.get(record.sidHash)?.['clock'];
         const { bpm, camelot } = deriveScan(record, clock === 'ntsc');

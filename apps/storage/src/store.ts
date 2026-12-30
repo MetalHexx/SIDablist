@@ -329,14 +329,24 @@ const RECORD_KEYS = ['settings', 'layout', 'window'] as const;
 // SQLITE_CORRUPT and SQLITE_NOTADB: the file is there but is not a usable database.
 const UNUSABLE_FILE_CODES: readonly unknown[] = [11, 26];
 
+/** How long a write waits inside SQLite for another connection's lock before it fails. */
+export const BUSY_TIMEOUT_MS = 15_000;
+
+/**
+ * The cache and map of a connection that writes. A deep page of the rows query probes the member
+ * index tens of thousands of times: with SQLite's default 2 MB cache and no map each probe is a file
+ * read and the page takes five times as long.
+ */
+export function useLargeCache(db: DatabaseSync): void {
+  db.exec('PRAGMA cache_size = -65536');
+  db.exec('PRAGMA mmap_size = 1073741824');
+}
+
 function openAndMigrate(path: string): DatabaseSync {
-  const db = new DatabaseSync(path);
+  const db = new DatabaseSync(path, { timeout: BUSY_TIMEOUT_MS });
   try {
     db.exec('PRAGMA journal_mode = WAL');
-    // A deep page of the rows query probes the member index tens of thousands of times. With SQLite's
-    // default 2 MB cache and no map each probe is a file read and the page takes five times as long.
-    db.exec('PRAGMA cache_size = -65536');
-    db.exec('PRAGMA mmap_size = 1073741824');
+    useLargeCache(db);
     db.function('sort_text', { deterministic: true }, (value) => sortText(String(value)));
     const row = db.prepare('PRAGMA user_version').get();
     const applied = Number(row?.['user_version'] ?? 0);
@@ -428,7 +438,7 @@ export function createStore(db: DatabaseSync, options: OpenStoreOptions = {}): S
     },
 
     save(patch) {
-      db.exec('BEGIN');
+      db.exec('BEGIN IMMEDIATE');
       try {
         for (const key of RECORD_KEYS) {
           const value = patch[key];

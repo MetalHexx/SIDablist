@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { parseSidFile, type SidFile } from '@sidablist/core';
 import type { Source } from '../sources/source.js';
-import { createYielder, ROW_CHUNK, yieldToLoop } from './slices.js';
+import { createYielder, ROW_CHUNK, yieldToLoop, type WriteTurns } from './slices.js';
 import type { PlaceRow, ReadResult, Tables, TuneRecord } from './tables.js';
 
 /** Files read at once. Each is async I/O; hashing and parsing one file is microseconds. */
@@ -14,6 +14,8 @@ const MAX_SID_BYTES = 4 * 1024 * 1024;
 export interface ReadJob {
   readonly source: Source;
   readonly tables: Tables;
+  /** Awaited before each chunk is written. */
+  readonly turns: WriteTurns;
   /** Checked between chunks; the job stops at the next one once this is true. */
   readonly stopped: () => boolean;
   /** Called after each committed chunk. */
@@ -100,7 +102,7 @@ async function readAll(source: Source, places: readonly PlaceRow[]): Promise<Rea
  * large to be a SID, is marked failed and left for the next catch-up. Returns how many failed.
  */
 export async function readPending(job: ReadJob): Promise<number> {
-  const { source, tables, stopped, onBatch } = job;
+  const { source, tables, turns, stopped, onBatch } = job;
   let failures = 0;
   while (!stopped()) {
     const places = tables.pendingPlaces(source.id, BATCH_SIZE);
@@ -109,6 +111,8 @@ export async function readPending(job: ReadJob): Promise<number> {
     const pause = createYielder();
     for (let from = 0; from < results.length && !stopped(); from += ROW_CHUNK) {
       const chunk = results.slice(from, from + ROW_CHUNK);
+      await turns.turn();
+      if (stopped()) break;
       tables.commitReads(chunk);
       failures += chunk.filter((result) => result.failed).length;
       onBatch();

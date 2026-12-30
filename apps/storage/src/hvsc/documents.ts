@@ -2,6 +2,7 @@ import { readFile, stat } from 'node:fs/promises';
 import type { DatabaseSync } from 'node:sqlite';
 import type { SourceId } from '@live-sid/core';
 import { decodeWindows1252 } from '@sidablist/core';
+import { createWriteTurns, type WriteTurns } from '../collection/slices.js';
 import type { Tables, TunesChangedHook } from '../collection/tables.js';
 import type { StoreLog } from '../store.js';
 import { findRootAbove, findRootsBeneath, type HvscRoot } from './detect.js';
@@ -15,6 +16,8 @@ export interface DocumentsOptions {
   readonly log: StoreLog;
   /** Called after each batch of tunes is re-joined, so the collection can announce the change. */
   readonly onBatch: () => void;
+  /** Awaited before each of `update`'s writes. Default: its own, which never waits. */
+  readonly turns?: WriteTurns;
 }
 
 /** The part of a source that detection needs. */
@@ -39,8 +42,6 @@ export interface Documents {
   ): Promise<void>;
   /** Drops what detection recorded for a source that is gone. */
   forget(source: SourceId): void;
-  /** Drops what `join` recorded for every tune, inside the caller's transaction. */
-  unjoinAll(): void;
 }
 
 type DocumentName = 'stil' | 'songlengths';
@@ -75,12 +76,13 @@ async function decodeInSlices(bytes: Uint8Array, stopped: () => boolean): Promis
 }
 
 /**
- * Pulls `items` through `write` in batches, one batch per slice of time. Returns how many there
- * were, or `null` when told to stop.
+ * Pulls `items` through `write` in batches, one batch per slice of time, each after a turn. Returns
+ * how many there were, or `null` when told to stop.
  */
 async function drain<T>(
   items: Iterable<T>,
   write: (batch: readonly T[]) => void,
+  turns: WriteTurns,
   stopped: () => boolean,
 ): Promise<number | null> {
   let batch: T[] = [];
@@ -90,6 +92,8 @@ async function drain<T>(
     batch.push(item);
     count++;
     if (performance.now() - started >= SLICE_MS) {
+      await turns.turn();
+      if (stopped()) return null;
       write(batch);
       batch = [];
       await yieldToLoop();
@@ -97,7 +101,11 @@ async function drain<T>(
       started = performance.now();
     }
   }
-  if (batch.length > 0) write(batch);
+  if (batch.length > 0) {
+    await turns.turn();
+    if (stopped()) return null;
+    write(batch);
+  }
   return count;
 }
 
@@ -107,10 +115,11 @@ const maybeText = (value: unknown): string | null => (value === null ? null : St
 /** The stored documents, and the join of tunes to them. See the module specs for the rules. */
 export function createDocuments(options: DocumentsOptions): Documents {
   const { db, tables, log, onBatch } = options;
+  const turns = options.turns ?? createWriteTurns();
   let chain: Promise<void> = Promise.resolve();
 
   function inTransaction(change: () => void): void {
-    db.exec('BEGIN');
+    db.exec('BEGIN IMMEDIATE');
     try {
       change();
       db.exec('COMMIT');
@@ -275,6 +284,7 @@ export function createDocuments(options: DocumentsOptions): Documents {
     for (const table of sweptWith[name]) {
       const top = Number(maxRowids[table].get()?.['top'] ?? 0);
       for (let from = 0; from < top; from += SWEEP_STEP) {
+        await turns.turn();
         if (stopped()) return;
         sweepStatements[table].run(from, from + SWEEP_STEP, gen);
         await yieldToLoop();
@@ -297,6 +307,7 @@ export function createDocuments(options: DocumentsOptions): Documents {
               putSonglength.run(entry.md5, entry.path, entry.lengthsMs.join(' '), gen);
             }
           }),
+        turns,
         stopped,
       );
     }
@@ -330,6 +341,7 @@ export function createDocuments(options: DocumentsOptions): Documents {
             }
           }
         }),
+      turns,
       stopped,
     );
   }
@@ -358,6 +370,8 @@ export function createDocuments(options: DocumentsOptions): Documents {
     } catch (error) {
       log.warn(`HVSC ${name} at ${file} could not be read: ${reasonOf(error)}`);
     }
+    await turns.turn();
+    if (stopped()) return 'stopped';
     putDocument.run(name, state, release, file, signature);
     return state;
   }
@@ -403,6 +417,8 @@ export function createDocuments(options: DocumentsOptions): Documents {
       const hashes = tables.tuneHashesAfter(after, JOIN_BATCH);
       if (hashes.length === 0) return;
       after = hashes[hashes.length - 1]!;
+      await turns.turn();
+      if (stopped()) return;
       tables.touchTunes(hashes);
       onBatch();
       await yieldToLoop();
@@ -418,6 +434,8 @@ export function createDocuments(options: DocumentsOptions): Documents {
         ...new Set(places.flatMap((place) => (place.sidHash ? [place.sidHash] : []))),
       ];
       if (hashes.length > 0) {
+        await turns.turn();
+        if (stopped()) return;
         tables.touchTunes(hashes);
         onBatch();
       }
@@ -433,6 +451,8 @@ export function createDocuments(options: DocumentsOptions): Documents {
     const roots = await findRootsBeneath(source.path, folders);
     const above = await findRootAbove(source.path);
     if (above) roots.push(above);
+    await turns.turn();
+    if (stopped()) return;
     const rootsChanged = replaceRoots(source.id, roots);
 
     let loaded = false;
@@ -454,6 +474,8 @@ export function createDocuments(options: DocumentsOptions): Documents {
     if (root !== undefined && read !== undefined) {
       const release = releaseOf(read);
       if (root.releaseFile !== null) {
+        await turns.turn();
+        if (stopped()) return;
         putDocument.run('release', read.state, release, root.releaseFile, '');
       }
       const files: readonly (readonly [DocumentName, string])[] = [
@@ -488,10 +510,6 @@ export function createDocuments(options: DocumentsOptions): Documents {
 
     forget(source) {
       deleteRoots.run(source);
-    },
-
-    unjoinAll() {
-      db.exec('DELETE FROM tune_hvsc; DELETE FROM subtune_covers');
     },
   };
 }

@@ -7,6 +7,7 @@ import { createFolderSource } from '../sources/folder-source.js';
 import type { Source } from '../sources/source.js';
 import { openDatabase } from '../store.js';
 import { catchUp } from './catch-up.js';
+import { createWriteTurns } from './slices.js';
 import { createTables, type Tables } from './tables.js';
 
 let dir: string;
@@ -39,7 +40,13 @@ function put(relative: string): void {
 
 const places = (): string[] => tables.placesAfter('s1', 0, 100).map((place) => place.path);
 const run = (from: Source, stopped: () => boolean) =>
-  catchUp({ source: from, tables, stopped, onBatch: () => undefined });
+  catchUp({
+    source: from,
+    tables,
+    turns: createWriteTurns(),
+    stopped,
+    onBatch: () => undefined,
+  });
 
 describe('a catch-up told to stop', () => {
   it('has the source stop walking', async () => {

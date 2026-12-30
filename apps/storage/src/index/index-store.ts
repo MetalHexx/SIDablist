@@ -17,8 +17,6 @@ export interface IndexStore {
    * with no tune row loses all its membership.
    */
   reindex(hashes: readonly string[]): void;
-  /** Drops every node and member, for when every tune goes at once. Also in the caller's transaction. */
-  clear(): void;
 }
 
 /** The parent of a grouping's top-level nodes. */
@@ -233,10 +231,6 @@ export function createIndexStore(db: DatabaseSync): IndexStore {
   return {
     reindex(hashes) {
       for (const hash of hashes) reindexOne(hash);
-    },
-
-    clear() {
-      db.exec('DELETE FROM index_members; DELETE FROM index_nodes');
     },
   };
 }

@@ -1,4 +1,5 @@
 import type { Link, StorageInbound, StorageOutbound } from '@live-sid/core';
+import { createWriteTurns, type WriteTurns } from './collection/slices.js';
 import type { Store } from './store.js';
 
 function reasonOf(error: unknown): string {
@@ -6,13 +7,16 @@ function reasonOf(error: unknown): string {
 }
 
 /**
- * Answers `load` and `save` from the app core over `link`. Messages are handled as they arrive and
- * in order on that link, so nothing is queued. Unknown kinds are ignored. May be called once per
- * link; returns the function that stops serving this one.
+ * Answers `load` and `save` from the app core over `link`. A `load` is answered as it arrives. A
+ * `save` is answered `saved` once it is written: as it arrives, or, while a removal has the
+ * database, when that ends, saves kept in their order. `turns` is the process's, so that it knows.
+ * Unknown kinds are ignored. May be called once per link; returns the function that stops serving
+ * this one.
  */
 export function serveStorage(
   store: Store,
   link: Link<StorageInbound, StorageOutbound>,
+  turns: WriteTurns = createWriteTurns(),
 ): () => void {
   return link.onMessage((message) => {
     if (typeof message !== 'object' || message === null) return;
@@ -25,12 +29,14 @@ export function serveStorage(
         }
         return;
       case 'save':
-        try {
-          store.save(message.patch);
-          link.send({ kind: 'saved', id: message.id });
-        } catch (error) {
-          link.send({ kind: 'failed', id: message.id, reason: reasonOf(error) });
-        }
+        void turns.write(() => {
+          try {
+            store.save(message.patch);
+            link.send({ kind: 'saved', id: message.id });
+          } catch (error) {
+            link.send({ kind: 'failed', id: message.id, reason: reasonOf(error) });
+          }
+        });
         return;
       default:
         return;

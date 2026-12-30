@@ -47,6 +47,11 @@ import { APP_NAME, createMainWindow, trackWindowState } from './window.js';
 
 const LOAD_TIMEOUT_MS = 2000;
 const STEP_TIMEOUT_MS = 1000;
+/**
+ * Longer for storage: told to stop during a removal, one statement of it can hold the database for a
+ * second or two, and storage then writes what was waiting on it. A quit ends as soon as it exits.
+ */
+const STORAGE_STOP_TIMEOUT_MS = 5000;
 
 const mode = resolveMode({
   isPackaged: app.isPackaged,
@@ -211,9 +216,10 @@ async function run(): Promise<void> {
       window: windowLoaded,
       deadlineMs: SMOKE_DEADLINE_MS,
       exit: (code) => {
-        void Promise.all([playback.stop(STEP_TIMEOUT_MS), storage.stop(STEP_TIMEOUT_MS)]).finally(
-          () => app.exit(code),
-        );
+        void Promise.all([
+          playback.stop(STEP_TIMEOUT_MS),
+          storage.stop(STORAGE_STOP_TIMEOUT_MS),
+        ]).finally(() => app.exit(code));
       },
     });
   }
@@ -282,7 +288,7 @@ async function run(): Promise<void> {
     const state = open === null ? null : tracker.read();
     if (open !== null) await flushRenderer(open);
     if (state !== null) await storageClient.save({ window: state }, STEP_TIMEOUT_MS);
-    await Promise.all([playback.stop(STEP_TIMEOUT_MS), storage.stop(STEP_TIMEOUT_MS)]);
+    await Promise.all([playback.stop(STEP_TIMEOUT_MS), storage.stop(STORAGE_STOP_TIMEOUT_MS)]);
   }
 
   /** Asks the page to flush its pending saves and waits for its answer. */
