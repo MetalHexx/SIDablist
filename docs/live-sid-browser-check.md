@@ -98,8 +98,12 @@ Nothing was changed for them. Left as they are:
 - **The shortcut reads `Ctrl+F`,** as the app writes every key, where the wireframe has `Ctrl F`.
 - **The focused box has the design system's focus ring,** as every field does, outside the one border
   the wireframe draws.
+- **The Key and Length icons differ:** the wireframe draws Key as a clock and Length as a slanted
+  ruler; the app draws a key and a flat ruler.
+- **The rule under `SOURCES` sits beside the heading,** where the wireframe puts it on the row below.
 - **An unknown chip or clock is blank,** not the wireframe's dash: decided after the first comparison
   above.
 - **Chip's children are in the app's order,** with `2 SIDs` last.
-- **Data, not design:** lengths differ by a second, two matches that tie on title and year swap places,
-  and the fixture's folder is listed, at 0 while searching.
+- **Data, not design:** lengths differ by a second, matches with the same title can swap places (the
+  two "Bionic Commando" tunes by Tim Follin, 1988, and Kent Patfield, 2020, are in opposite order), and
+  the fixture's folder is listed, at 0 while searching.

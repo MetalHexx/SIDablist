@@ -48,7 +48,7 @@ on one machine; the last section lists what they do not show.
 8. **Time the storage queries**, with no app running: `pnpm build`, then
    `node apps/storage/scripts/bench-collection.mjs <scratch>/C64Music`.
 9. **Clean up.** Every run needs a user-data folder of its own, and the read leaves a database of
-   about 300 MB in it: delete it. Remove the scratch sources (`__liveSidDev.removeSource(id)`; alone,
+   about 300 MB in it: delete it. Remove the scratch sources (`__liveSidDev.removeSource(id)`;
    61,722 places go in one to two seconds, alone or beside a small folder), stop the app if you started it,
    delete the scratch folder.
 
