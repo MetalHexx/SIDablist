@@ -14,6 +14,7 @@
         count?: string;
         tag?: string;
         muted?: boolean;
+        stuck?: boolean;
         children?: Node[];
       };
 
@@ -78,6 +79,8 @@
     },
   ];
 
+  const ALL: Node = { id: 'all', label: 'All', icon: 'list', count: '61,722', stuck: true };
+
   function flatten(
     nodes: readonly Node[],
     open: readonly string[],
@@ -121,6 +124,8 @@
     'headings',
     'large',
     'scrolled',
+    'stuck',
+    'stuckKeys',
   ] as const;
   type Key = (typeof KEYS)[number];
 
@@ -139,6 +144,8 @@
     headings: [],
     large: ['big'],
     scrolled: ['big'],
+    stuck: ['big'],
+    stuckKeys: ['big'],
   });
   let chosen = $state<Record<Key, string | null>>({
     closed: null,
@@ -155,6 +162,8 @@
     headings: null,
     large: null,
     scrolled: null,
+    stuck: 'all',
+    stuckKeys: null,
   });
 
   function toggle(key: Key, id: string, expanded: boolean) {
@@ -499,6 +508,68 @@
 >
   {#snippet template(args)}
     {@render harness('scrolled', args, BIG)}
+  {/snippet}
+</Story>
+
+<Story
+  name="Stuck row, scrolled"
+  play={async ({ canvas }) => {
+    const tree = canvas.getByRole('tree', { name: 'Library' });
+    const all = canvas.getByRole('treeitem', { name: 'All, 61,722' });
+    await expect(all).toHaveAttribute('aria-posinset', '1');
+    await expect(all).toHaveAttribute('aria-setsize', '2');
+    const top = all.getBoundingClientRect().top;
+    tree.scrollTop = 40_000;
+    await waitFor(() => expect(canvas.queryByRole('treeitem', { name: 'Tune 0001' })).toBeNull());
+    await expect(all).toBeVisible();
+    await expect(all.getBoundingClientRect().top).toBe(top);
+    await userEvent.click(all);
+    await expect(all).toHaveFocus();
+  }}
+>
+  {#snippet template(args)}
+    {@render harness('stuck', args, [ALL, ...BIG])}
+  {/snippet}
+</Story>
+
+<Story
+  name="Stuck row, walked by keyboard"
+  play={async ({ canvas, args }) => {
+    const tree = canvas.getByRole('tree', { name: 'Library' });
+    const item = (name: string) => canvas.getByRole('treeitem', { name });
+    const tune = (number: number) => item(`Tune ${String(number).padStart(4, '0')}`);
+    const clearOfAll = (row: HTMLElement) => {
+      const { top, bottom } = row.getBoundingClientRect();
+      expect(top).toBeGreaterThanOrEqual(item('All, 61,722').getBoundingClientRect().bottom);
+      expect(bottom).toBeLessThanOrEqual(tree.getBoundingClientRect().bottom);
+    };
+
+    await userEvent.tab();
+    await expect(item('All, 61,722')).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => expect(item('Big, 5,000')).toHaveFocus());
+    await userEvent.keyboard('{ArrowUp}');
+    await waitFor(() => expect(item('All, 61,722')).toHaveFocus());
+    await expect(args.onselect).toHaveBeenLastCalledWith('all');
+
+    // Down past the foot of the viewport, then back up under the stuck row.
+    for (let step = 0; step < 20; step++) await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => expect(tune(19)).toHaveFocus());
+    clearOfAll(tune(19));
+    for (let step = 0; step < 15; step++) await userEvent.keyboard('{ArrowUp}');
+    await waitFor(() => expect(tune(4)).toHaveFocus());
+    clearOfAll(tune(4));
+
+    await userEvent.keyboard('{End}');
+    await waitFor(() => expect(tune(5000)).toHaveFocus());
+    clearOfAll(tune(5000));
+    await userEvent.keyboard('{Home}');
+    await waitFor(() => expect(item('All, 61,722')).toHaveFocus());
+    await expect(item('All, 61,722')).toHaveAttribute('aria-selected', 'true');
+  }}
+>
+  {#snippet template(args)}
+    {@render harness('stuckKeys', args, [ALL, ...BIG])}
   {/snippet}
 </Story>
 

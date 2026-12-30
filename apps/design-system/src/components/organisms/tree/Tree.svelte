@@ -20,6 +20,8 @@
         /** Drawn as a small pill before the count; part of the item's accessible name. */
         tag?: string;
         muted?: boolean;
+        /** Held at the top while the rest scrolls under it. Counts only on the leading rows. */
+        stuck?: boolean;
         expandable: boolean;
         expanded: boolean;
       }
@@ -54,6 +56,7 @@
   const OVERSCAN = 6;
 
   let viewport = $state<HTMLElement>();
+  let stuckBlock: HTMLElement | undefined;
   let scrollTop = $state(0);
   let viewportHeight = $state(0);
   let activeId = $state<string | null>(null);
@@ -109,12 +112,18 @@
     return rows.findIndex((row) => row.kind === 'item');
   });
 
+  /** How many leading rows are stuck. Only the rows after them scroll, and only they are windowed. */
+  const stuckCount = $derived.by(() => {
+    const first = rows.findIndex((row) => row.kind !== 'item' || !row.stuck);
+    return first < 0 ? rows.length : first;
+  });
+
   const win = $derived(
     virtualWindow({
       scrollTop,
-      viewportHeight,
+      viewportHeight: Math.max(0, viewportHeight - stuckCount * TREE_ROW_HEIGHT_PX),
       rowHeight: TREE_ROW_HEIGHT_PX,
-      count: rows.length,
+      count: rows.length - stuckCount,
       overscan: OVERSCAN,
     }),
   );
@@ -123,11 +132,15 @@
   const visible = $derived.by(() => {
     const entries: { row: TreeRow; index: number; pinned: boolean }[] = [];
     const pin = tabStopIndex;
-    if (pin >= 0 && pin < win.start) entries.push({ row: rows[pin], index: pin, pinned: true });
-    for (let index = win.start; index < win.end; index++) {
+    const start = stuckCount + win.start;
+    const end = stuckCount + win.end;
+    if (pin >= stuckCount && pin < start) {
+      entries.push({ row: rows[pin], index: pin, pinned: true });
+    }
+    for (let index = start; index < end; index++) {
       entries.push({ row: rows[index], index, pinned: false });
     }
-    if (pin >= win.end) entries.push({ row: rows[pin], index: pin, pinned: true });
+    if (pin >= end) entries.push({ row: rows[pin], index: pin, pinned: true });
     return entries;
   });
 
@@ -142,19 +155,25 @@
     };
   }
 
+  function mountStuck(node: HTMLElement) {
+    stuckBlock = node;
+    return () => (stuckBlock = undefined);
+  }
+
   function select(id: string) {
     selected = id;
     onselect?.(id);
   }
 
+  /** Scrolls a row into the part of the viewport the stuck rows leave free. */
   function reveal(index: number) {
-    if (!viewport) return;
-    const top = index * TREE_ROW_HEIGHT_PX;
+    // A stuck row is always in view.
+    if (!viewport || index < stuckCount) return;
+    const height = viewport.clientHeight - (stuckBlock?.offsetHeight ?? 0);
+    const top = (index - stuckCount) * TREE_ROW_HEIGHT_PX;
     const bottom = top + TREE_ROW_HEIGHT_PX;
     if (top < viewport.scrollTop) viewport.scrollTop = top;
-    else if (bottom > viewport.scrollTop + viewport.clientHeight) {
-      viewport.scrollTop = bottom - viewport.clientHeight;
-    }
+    else if (bottom > viewport.scrollTop + height) viewport.scrollTop = bottom - height;
     scrollTop = viewport.scrollTop;
   }
 
@@ -244,13 +263,57 @@
   }
 </script>
 
+{#snippet treeItem(row: TreeRow & { kind: 'item' }, index: number, pinned: boolean)}
+  <div
+    class="item"
+    role="treeitem"
+    tabindex={index === tabStopIndex ? 0 : -1}
+    aria-level={row.level + 1}
+    aria-setsize={setSize(row)}
+    aria-posinset={siblings.positions[row.id]}
+    aria-expanded={row.expandable ? row.expanded : undefined}
+    aria-selected={selected === row.id}
+    aria-label={accessibleName(row)}
+    aria-describedby={headings.over[row.id]}
+    data-id={row.id}
+    data-muted={row.muted ? '' : undefined}
+    data-pinned={pinned ? '' : undefined}
+    style:--tree-level={row.level}
+    style:--tree-index={pinned ? index - stuckCount : undefined}
+    onclick={(event) => onclick(event, index)}
+    onkeydown={(event) => onkeydown(event, index)}
+    onfocusin={() => (activeId = row.id)}
+  >
+    <span class="chevron" data-chevron aria-hidden="true">
+      {#if row.expandable}
+        <Icon name={row.expanded ? 'chevron-down' : 'chevron-right'} />
+      {/if}
+    </span>
+    {#if row.icon}
+      <span class="glyph" aria-hidden="true"><Icon name={row.icon} /></span>
+    {/if}
+    <span class="label">{row.label}</span>
+    {#if row.tag}<span class="tag">{row.tag}</span>{/if}
+    {#if row.count}<span class="count">{row.count}</span>{/if}
+  </div>
+{/snippet}
+
 <div
   class="tree"
   role="tree"
   aria-label={label}
+  data-stuck={stuckCount > 0 ? '' : undefined}
+  style:--tree-stuck={stuckCount}
   {@attach mount}
   onscroll={(event) => (scrollTop = event.currentTarget.scrollTop)}
 >
+  {#if stuckCount > 0}
+    <div class="stuck" {@attach mountStuck}>
+      {#each rows.slice(0, stuckCount) as row, index (row.id)}
+        {#if row.kind === 'item'}{@render treeItem(row, index, false)}{/if}
+      {/each}
+    </div>
+  {/if}
   <div class="canvas" style:--tree-total="{win.totalHeight}px">
     <div class="window" style:--tree-offset="{win.offsetTop}px">
       {#each visible as { row, index, pinned } (row.id)}
@@ -261,38 +324,7 @@
             {#if row.label}<SectionHeading>{row.label}</SectionHeading>{/if}
           </div>
         {:else}
-          <div
-            class="item"
-            role="treeitem"
-            tabindex={index === tabStopIndex ? 0 : -1}
-            aria-level={row.level + 1}
-            aria-setsize={setSize(row)}
-            aria-posinset={siblings.positions[row.id]}
-            aria-expanded={row.expandable ? row.expanded : undefined}
-            aria-selected={selected === row.id}
-            aria-label={accessibleName(row)}
-            aria-describedby={headings.over[row.id]}
-            data-id={row.id}
-            data-muted={row.muted ? '' : undefined}
-            data-pinned={pinned ? '' : undefined}
-            style:--tree-level={row.level}
-            style:--tree-index={pinned ? index : undefined}
-            onclick={(event) => onclick(event, index)}
-            onkeydown={(event) => onkeydown(event, index)}
-            onfocusin={() => (activeId = row.id)}
-          >
-            <span class="chevron" data-chevron aria-hidden="true">
-              {#if row.expandable}
-                <Icon name={row.expanded ? 'chevron-down' : 'chevron-right'} />
-              {/if}
-            </span>
-            {#if row.icon}
-              <span class="glyph" aria-hidden="true"><Icon name={row.icon} /></span>
-            {/if}
-            <span class="label">{row.label}</span>
-            {#if row.tag}<span class="tag">{row.tag}</span>{/if}
-            {#if row.count}<span class="count">{row.count}</span>{/if}
-          </div>
+          {@render treeItem(row, index, pinned)}
         {/if}
       {/each}
     </div>
@@ -309,6 +341,18 @@
       min-block-size: 0;
       block-size: 100%;
       overflow: hidden auto;
+    }
+
+    .tree[data-stuck] {
+      scroll-padding-block-start: calc(var(--tree-stuck) * var(--size-tree-row) + var(--space-1));
+    }
+
+    .stuck {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 1;
+      padding-block-end: var(--space-1);
+      background: var(--card);
     }
 
     .canvas {

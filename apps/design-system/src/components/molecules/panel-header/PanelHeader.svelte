@@ -13,11 +13,13 @@
     edge: PanelEdge;
     open: boolean;
     ontoggle: () => void;
+    /** Controls beside the title. They give up width before anything else in the header does. */
+    tools?: Snippet | undefined;
     /** Controls placed before the fold button. */
     actions?: Snippet | undefined;
   }
 
-  let { title, edge, open, ontoggle, actions }: Props = $props();
+  let { title, edge, open, ontoggle, tools, actions }: Props = $props();
 
   const TOWARD_EDGE: Record<PanelEdge, IconName> = {
     left: 'chevron-left',
@@ -33,6 +35,9 @@
 
 <div class="header">
   <h2 class="title">{title}</h2>
+  {#if tools}
+    <div class="tools">{@render tools()}</div>
+  {/if}
   <div class="controls">
     {@render actions?.()}
     <IconButton
@@ -65,6 +70,16 @@
       text-transform: uppercase;
       white-space: nowrap;
       color: var(--muted-foreground);
+    }
+
+    /* The far larger shrink factor keeps the title whole while the tools still have width to give. */
+    .tools {
+      display: flex;
+      flex: 0 1000 auto;
+      align-items: center;
+      gap: var(--space-3);
+      min-inline-size: 0;
+      margin-inline-start: var(--space-3);
     }
 
     .controls {

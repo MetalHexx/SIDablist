@@ -9,6 +9,7 @@ export {
 export { default as Icon, type IconName } from './components/atoms/icon/Icon.svelte';
 export { default as IconButton } from './components/atoms/icon-button/IconButton.svelte';
 export { default as Label } from './components/atoms/label/Label.svelte';
+export { default as Notice } from './components/atoms/notice/Notice.svelte';
 export { default as Lamp, type LampState } from './components/atoms/lamp/Lamp.svelte';
 export { default as ProgressBar } from './components/atoms/progress-bar/ProgressBar.svelte';
 export { default as Readout } from './components/atoms/readout/Readout.svelte';
@@ -28,6 +29,7 @@ export { default as Breadcrumb } from './components/molecules/breadcrumb/Breadcr
 export { default as Card } from './components/molecules/card/Card.svelte';
 export { default as EmptyState } from './components/molecules/empty-state/EmptyState.svelte';
 export { default as FormRow } from './components/molecules/form-row/FormRow.svelte';
+export { default as SearchField } from './components/molecules/search-field/SearchField.svelte';
 export { default as OutputLight } from './components/molecules/output-light/OutputLight.svelte';
 export {
   default as PanelHeader,

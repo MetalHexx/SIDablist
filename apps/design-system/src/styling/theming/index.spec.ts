@@ -29,6 +29,7 @@ const TEXT_PAIRS: readonly (readonly [text: string, surface: string])[] = [
     (surface) => ['muted-foreground', surface] as const,
   ),
   ['view-muted-foreground', 'view'],
+  ['foreground', 'muted'],
 ];
 
 /**

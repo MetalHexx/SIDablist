@@ -5,7 +5,7 @@
   interface Props {
     icon: IconName;
     title: string;
-    description: string;
+    description?: string | undefined;
     /** The call to action, usually a Button. */
     action?: Snippet;
   }
@@ -16,7 +16,9 @@
 <div class="empty">
   <span class="glyph"><Icon name={icon} /></span>
   <p class="title">{title}</p>
-  <p class="description">{description}</p>
+  {#if description}
+    <p class="description">{description}</p>
+  {/if}
   {#if action}
     <div class="action">{@render action()}</div>
   {/if}

@@ -51,6 +51,8 @@
     'reset',
     'owed',
     'empty',
+    'entered',
+    'enteredEmpty',
   ] as const;
   type Key = (typeof KEYS)[number];
 
@@ -201,6 +203,8 @@
   const PAGE = 20;
   const ARRIVAL_MS = 300;
 
+  /** The grid a story enters from outside. */
+  let entering = $state<ReturnType<typeof TreeGrid>>();
   let resetKey = $state('first');
   let added = $state(0);
   let replaced = $state(false);
@@ -736,6 +740,58 @@
       args.onrange,
       replaced ? 'second' : 'first',
     )}
+  {/snippet}
+</Story>
+
+{#snippet enterable(key: Key, args: HarnessArgs, source: Source)}
+  <Button onclick={() => entering?.enter()}>Enter the grid</Button>
+  <div class="stage">
+    <TreeGrid
+      bind:this={entering}
+      label={args.label}
+      columns={COLUMNS}
+      rowCount={source.rowCount}
+      rowAt={source.rowAt}
+      bind:selected={chosen[key]}
+      onselect={args.onselect}
+    />
+  </div>
+{/snippet}
+
+<Story
+  name="Entered from outside"
+  play={async ({ canvas, args }) => {
+    const grid = canvas.getByRole('treegrid', { name: 'Tunes' });
+    grid.scrollTop = 2_000;
+    await waitFor(() => expect(canvas.queryByRole('row', { name: /^File 1\b/ })).toBeNull());
+    await userEvent.click(canvas.getByRole('button', { name: 'Enter the grid' }));
+    await waitFor(() => expect(canvas.getByRole('row', { name: /^File 1\b/ })).toHaveFocus());
+    await expect(grid.scrollTop).toBe(0);
+    await expect(canvas.getByRole('row', { name: /^File 1\b/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(args.onselect).toHaveBeenLastCalledWith('file-1');
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => expect(canvas.getByRole('row', { name: /^File 2\b/ })).toHaveFocus());
+  }}
+>
+  {#snippet template(args)}
+    {@render enterable('entered', args, filesOf(200))}
+  {/snippet}
+</Story>
+
+<Story
+  name="Entered when empty"
+  play={async ({ canvas, args }) => {
+    const button = canvas.getByRole('button', { name: 'Enter the grid' });
+    await userEvent.click(button);
+    await expect(button).toHaveFocus();
+    await expect(args.onselect).not.toHaveBeenCalled();
+  }}
+>
+  {#snippet template(args)}
+    {@render enterable('enteredEmpty', args, filesOf(0))}
   {/snippet}
 </Story>
 

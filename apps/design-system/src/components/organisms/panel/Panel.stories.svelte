@@ -3,6 +3,7 @@
   import { expect, fn, userEvent, within } from 'storybook/test';
   import type { ComponentProps } from 'svelte';
   import IconButton from '../../atoms/icon-button/IconButton.svelte';
+  import SearchField from '../../molecules/search-field/SearchField.svelte';
   import Panel from './Panel.svelte';
 
   const { Story } = defineMeta({
@@ -272,6 +273,25 @@
 >
   {#snippet template(args)}
     {@render harness(args, withActions, addAction)}
+  {/snippet}
+</Story>
+
+<Story
+  name="With tools"
+  args={{ edge: 'bottom', title: 'Library' }}
+  play={async ({ canvas }) => {
+    const region = canvas.getByRole('region', { name: 'Library' });
+    await expect(within(region).getByRole('searchbox', { name: 'Search tunes' })).toBeVisible();
+  }}
+>
+  {#snippet template(args)}
+    <div class="stage">
+      <Panel {...args}>
+        {#snippet tools()}
+          <SearchField label="Search tunes" placeholder="Search" />
+        {/snippet}
+      </Panel>
+    </div>
   {/snippet}
 </Story>
 

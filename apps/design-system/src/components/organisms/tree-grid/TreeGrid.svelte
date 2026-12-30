@@ -282,6 +282,14 @@
     return -1;
   }
 
+  /**
+   * The way in from outside: focuses and selects the first row, scrolled to the top. An empty grid
+   * has nowhere to go, so focus stays where it is.
+   */
+  export function enter(): void {
+    if (rowCount > 0) void moveTo(0);
+  }
+
   function onkeydown(event: KeyboardEvent, index: number) {
     if (event.target !== event.currentTarget) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;

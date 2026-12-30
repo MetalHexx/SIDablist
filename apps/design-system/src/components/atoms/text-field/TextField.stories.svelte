@@ -22,6 +22,17 @@
 />
 
 <Story
+  name="Search"
+  args={{ type: 'search', maxlength: 4, onkeydown: fn() }}
+  play={async ({ canvas, args }) => {
+    const field = canvas.getByRole('searchbox', { name: 'Display name' });
+    await userEvent.type(field, 'Studio');
+    await expect(field).toHaveValue('Stud');
+    await expect(args.onkeydown).toHaveBeenCalled();
+  }}
+/>
+
+<Story
   name="Filled"
   args={{ value: 'Living room' }}
   play={async ({ canvas }) => {
