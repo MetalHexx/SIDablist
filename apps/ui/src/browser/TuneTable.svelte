@@ -22,7 +22,8 @@
     rowCount: number;
     /** The row at a visible index, or null while its page loads. Read reactively. */
     rowAt: (index: number) => TableEntry | null;
-    sort: RowSort;
+    /** Null is best match: no column is marked. */
+    sort: RowSort | null;
     /** The id of the selected row, or null. */
     selected: string | null;
     /** What decides which tunes are dimmed, and which row carries the playing marker. */

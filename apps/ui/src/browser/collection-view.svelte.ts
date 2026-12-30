@@ -2,8 +2,10 @@ import { untrack } from 'svelte';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import {
   ALL_LABEL,
+  ALL_NODE,
   GROUPING_LABELS,
   nodeKey,
+  parseSearch,
   type ColumnId,
   type FileRow,
   type LibrarySettings,
@@ -15,6 +17,9 @@ import {
   type TreeNodeInfo,
   type TuneSelection,
 } from '@live-sid/core';
+import { createCollectionTree, type TreeItem } from './collection-tree.svelte.js';
+
+export type { TreeItem };
 
 /** Rows per request. */
 export const PAGE_SIZE = 200;
@@ -23,10 +28,14 @@ const MAX_PAGES = 8;
 /** Rows asked for beyond the edge of the screen the scroll is heading to, so it finds that page already there. */
 const LOOKAHEAD_ROWS = PAGE_SIZE;
 export const DEFAULT_SORT: RowSort = { column: 'title', direction: 'ascending' };
+/** How long typing must pause before a search is asked for. */
+export const SEARCH_PAUSE_MS = 100; // tuned by feel
+/** What `parseSearch` makes of a text with no word in it, as the terms are compared. */
+const NO_TERMS = JSON.stringify(null);
 
 /** The collection queries as `AppCore` answers them, handed over as plain callbacks. */
 export interface CollectionQueries {
-  tree(node: NodeRef | null): Promise<readonly TreeNodeInfo[]>;
+  tree(node: NodeRef | null, search: string | null): Promise<readonly TreeNodeInfo[]>;
   rows(query: RowsQuery): Promise<RowsPage>;
   subtunes(sidHash: string): Promise<readonly SubtuneRow[]>;
 }
@@ -41,15 +50,6 @@ export interface CollectionViewOptions extends CollectionQueries {
   library: () => LibrarySettings;
   /** A query failed; the view keeps what it had. */
   onerror?: (error: unknown) => void;
-}
-
-/** One visible row of the Browse tree. `key` is `nodeKey` of the node's ref. */
-export interface TreeItem {
-  readonly key: string;
-  readonly info: TreeNodeInfo;
-  readonly level: number;
-  readonly parentKey: string | null;
-  readonly expanded: boolean;
 }
 
 /**
@@ -73,14 +73,24 @@ export type TableEntry =
 export interface CollectionView {
   /** The tree as displayed, in order, with the opened nodes' children in place. */
   readonly treeItems: readonly TreeItem[];
+  /** All when nothing else is chosen. */
   readonly selectedKey: string | null;
   /** The grouping's label, then each node's label from the grouping down to the selection. */
   readonly trail: readonly string[];
-  /** The selected node's count. */
+  /** The number of files in the table: matches in the chosen node, or the node's own count. */
   readonly count: number | null;
+  /** What is in the box, at once. */
+  readonly searchText: string;
+  /** What the table shows is a search: its text, matches in all, and whether they have only some of the words. Null when browsing. */
+  readonly found: {
+    readonly text: string;
+    readonly total: number;
+    readonly partial: boolean;
+  } | null;
   /** Rows to show: the node's total plus every open file's subtunes. */
   readonly rowCount: number;
-  readonly sort: RowSort;
+  /** Null is best match, which only a search has. */
+  readonly sort: RowSort | null;
   /** Changes when the table starts over, so the view scrolls back to the top. */
   readonly resetKey: string;
   readonly selectedRowId: string | null;
@@ -91,15 +101,36 @@ export interface CollectionView {
   /** The visible index range on screen: fetches the pages it needs. */
   range(start: number, end: number): void;
   sortBy(column: ColumnId): void;
+  /** Takes each edit of the box. */
+  search(text: string): void;
+  clearSearch(): void;
+  /** Resolves when the table shows what is typed, or could not be asked for it; a waiting pause is cut short. */
+  settled(): Promise<void>;
   toggleRow(id: string, open: boolean): void;
   selectRow(id: string): void;
 }
 
-interface TreeEntry {
+/** A node the table can stand on, with its ref as storage returned it. */
+interface Chosen {
   readonly key: string;
-  readonly info: TreeNodeInfo;
-  readonly parentKey: string | null;
+  readonly ref: NodeRef;
 }
+
+/** A table asked for and not yet on screen. It is asked with the current search. */
+interface Target extends Chosen {
+  readonly sort: RowSort | null;
+}
+
+/** Where browsing was when a search started, to go back to. */
+interface Remembered {
+  node: Chosen;
+  sort: RowSort;
+  readonly open: Set<string>;
+  /** The nodes whose children lead to the open ones and the chosen one. */
+  readonly wanted: readonly string[];
+}
+
+const ALL: Chosen = { key: nodeKey(ALL_NODE), ref: ALL_NODE };
 
 interface Expansion {
   readonly rowKey: string;
@@ -117,10 +148,6 @@ interface Block {
   readonly after: number;
 }
 
-function toEntries(infos: readonly TreeNodeInfo[], parentKey: string | null): readonly TreeEntry[] {
-  return infos.map((info) => ({ key: nodeKey(info.ref), info, parentKey }));
-}
-
 function selectionOf(file: FileRow, subtune: SubtuneRow | null): TuneSelection {
   return {
     sidHash: file.sidHash,
@@ -136,8 +163,12 @@ function selectionOf(file: FileRow, subtune: SubtuneRow | null): TuneSelection {
 }
 
 /**
- * The Browser's state over the collection: the Browse tree, the selected node and the table's
- * pages, sort and open files. It asks storage through the callbacks it is given and holds no core.
+ * The Browser's state over the collection: the Browse tree, the selected node, the search and the
+ * table's pages, sort and open files. It asks storage through the callbacks it is given and holds no
+ * core.
+ *
+ * Every tree and table question on its way carries the same search, since storage gives a search up
+ * when another text arrives.
  *
  * Node refs go to storage exactly as storage returned them, and a reply is dropped when what it
  * answered is no longer on screen. Call it while a component initializes (or inside `$effect.root`).
@@ -151,162 +182,115 @@ export function createCollectionView(options: CollectionViewOptions): Collection
   const groupings = $derived(options.library().groupings);
   const columns = $derived(options.library().columns);
 
+  function report(error: unknown) {
+    options.onerror?.(error);
+  }
+
+  // ---- search
+
+  let searchText = $state('');
+  /** `parseSearch` of the last edit, to tell an edit that leaves the same terms. */
+  let terms = NO_TERMS;
+  /** The search every question carries; null while browsing. */
+  let query: string | null = null;
+  /** The search the table shows. */
+  let shown = $state.raw<{ readonly text: string; readonly partial: boolean } | null>(null);
+  /** The table being asked for, while the one on screen is of another search. */
+  let pending: Target | null = null;
+  /** Whether `pending` is on its way: not once it failed, or an edit dropped it. */
+  let asking = false;
+  /** Whether the collection changed while `pending` was on its way. */
+  let stale = false;
+  /** Bumps when the replies for `pending` are to be ignored. */
+  let turn = 0;
+  let pause: ReturnType<typeof setTimeout> | undefined;
+  let before: Remembered | null = null;
+  const waiting: (() => void)[] = [];
+
   // ---- tree
 
-  let roots = $state.raw<readonly TreeEntry[] | null>(null);
-  /** The children of each node that has been opened, kept after it is closed. */
-  const kids = new SvelteMap<string, readonly TreeEntry[]>();
-  const expanded = new SvelteSet<string>();
-  let selectedKey = $state<string | null>(null);
+  const tree = createCollectionTree({
+    tree: (node, search) => options.tree(node, search),
+    search: () => query,
+    shows: (grouping) => groupings[grouping],
+    onerror: report,
+  });
+  let selectedKey = $state(ALL.key);
   /** The selected node's ref as storage returned it. */
-  let selectedRef: NodeRef | null = null;
-  /** Bumps when the tree is dropped, so a reply to a question about the old one is ignored. */
-  let treeGen = 0;
-  const loadingKids = new SvelteSet<string>();
+  let selectedRef: NodeRef = ALL.ref;
 
-  /** Every node held, by its key. */
-  const index = $derived.by(() => {
-    const entries: Record<string, TreeEntry | undefined> = Object.create(null);
-    for (const entry of roots ?? []) entries[entry.key] = entry;
-    for (const list of kids.values()) {
-      for (const entry of list) entries[entry.key] = entry;
-    }
-    return entries;
-  });
-
-  const treeItems = $derived.by(() => {
-    const items: TreeItem[] = [];
-    if (roots === null) return items;
-    const walk = (list: readonly TreeEntry[], level: number, parentKey: string | null) => {
-      for (const entry of list) {
-        const open = entry.info.hasChildren && expanded.has(entry.key);
-        items.push({ key: entry.key, info: entry.info, level, parentKey, expanded: open });
-        const children = open ? kids.get(entry.key) : undefined;
-        if (children !== undefined) walk(children, level + 1, entry.key);
-      }
-    };
-    // All is not shown yet.
-    walk(
-      roots.filter(({ info }) => info.ref.grouping !== 'all' && groupings[info.ref.grouping]),
-      0,
-      null,
-    );
-    return items;
-  });
-
-  const selectedEntry = $derived(selectedKey === null ? null : (index[selectedKey] ?? null));
+  const selectedEntry = $derived(tree.node(selectedKey) ?? null);
 
   const trail = $derived.by(() => {
-    if (selectedRef === null || selectedKey === null) return [];
     const labels: string[] = [];
-    for (let entry = index[selectedKey]; entry !== undefined;) {
+    for (let entry = tree.node(selectedKey); entry !== undefined;) {
       // A grouping's root stands for the grouping, whose label leads the trail.
       if (entry.info.ref.path.length > 0) labels.unshift(entry.info.label);
-      entry = entry.parentKey === null ? undefined : index[entry.parentKey];
+      entry = entry.parentKey === null ? undefined : tree.node(entry.parentKey);
     }
     const { grouping } = selectedRef;
     return [grouping === 'all' ? ALL_LABEL : GROUPING_LABELS[grouping], ...labels];
   });
 
-  function report(error: unknown) {
-    options.onerror?.(error);
-  }
-
-  async function loadKids(key: string) {
-    const entry = index[key];
-    if (entry === undefined || loadingKids.has(key)) return;
-    const gen = treeGen;
-    loadingKids.add(key);
-    try {
-      const infos = await options.tree(entry.info.ref);
-      if (gen !== treeGen || index[key] === undefined) return;
-      kids.set(key, toEntries(infos, key));
-    } catch (error) {
-      if (gen !== treeGen) return;
-      expanded.delete(key);
-      report(error);
-    } finally {
-      loadingKids.delete(key);
-    }
-  }
+  const found = $derived(
+    shown === null
+      ? null
+      : {
+          text: shown.text,
+          total: tree.node(ALL.key)?.info.count ?? 0,
+          partial: shown.partial,
+        },
+  );
 
   function toggleNode(key: string, open: boolean) {
-    if (!open) {
-      expanded.delete(key);
-      return;
-    }
-    const entry = index[key];
-    if (entry === undefined || !entry.info.hasChildren) return;
-    expanded.add(key);
-    if (!kids.has(key)) void loadKids(key);
+    tree.toggle(key, open);
+    // What is being put back follows what is opened and closed meanwhile.
+    if (query !== null || before === null) return;
+    if (tree.open.has(key)) before.open.add(key);
+    else before.open.delete(key);
+  }
+
+  function choose(node: Chosen) {
+    selectedKey = node.key;
+    selectedRef = node.ref;
   }
 
   function selectNode(key: string) {
-    const entry = index[key];
-    if (entry === undefined || key === selectedKey) return;
-    selectedKey = key;
-    selectedRef = entry.info.ref;
-    resetTable();
-  }
-
-  function clearNode() {
-    selectedKey = null;
-    selectedRef = null;
+    const entry = tree.node(key);
+    if (entry === undefined) return;
+    if (pending !== null) {
+      if (key !== pending.key) askAgain({ ...pending, key, ref: entry.info.ref });
+      return;
+    }
+    if (key === selectedKey) return;
+    choose({ key, ref: entry.info.ref });
     resetTable();
   }
 
   /**
-   * Asks for the roots and for the children of every node whose children are held, then swaps
-   * them in at once. A node that could not be asked about keeps its children; one that is gone
-   * from its parent takes its subtree with it, and the selection too.
+   * Asks for the tree and for the chosen node's children as they are now, and swaps them in. A
+   * selected node that is gone from its parent gives All.
    */
   async function refreshTree() {
-    const gen = treeGen;
-    const held = [...kids.keys()];
+    const gen = turn;
     try {
-      const [fresh, children] = await Promise.all([
-        options.tree(null),
-        Promise.all(
-          held.map((key) => {
-            const entry = index[key];
-            return entry === undefined
-              ? Promise.resolve(null)
-              : options.tree(entry.info.ref).catch(() => null);
-          }),
-        ),
-      ]);
-      if (gen !== treeGen) return;
-      roots = toEntries(fresh, null);
-      held.forEach((key, at) => {
-        const infos = children[at];
-        if (infos !== null) kids.set(key, toEntries(infos, key));
-      });
-      dropUnreachable();
-      for (const key of [...expanded]) if (index[key] === undefined) expanded.delete(key);
-      if (selectedKey !== null && index[selectedKey] === undefined) clearNode();
-    } catch (error) {
-      if (gen === treeGen) report(error);
-    }
-  }
-
-  /** Forgets the children of a node that is no longer in the tree. */
-  function dropUnreachable() {
-    const reached: string[] = [];
-    const visit = (list: readonly TreeEntry[]) => {
-      for (const entry of list) {
-        const children = kids.get(entry.key);
-        if (children === undefined) continue;
-        reached.push(entry.key);
-        visit(children);
+      const fetched = await tree.fetch(tree.wayDown(tree.open, selectedKey));
+      if (gen !== turn) return;
+      tree.put(fetched);
+      if (selectedKey !== ALL.key && tree.node(selectedKey) === undefined) {
+        choose(ALL);
+        resetTable();
       }
-    };
-    visit(roots ?? []);
-    for (const key of [...kids.keys()]) if (!reached.includes(key)) kids.delete(key);
+    } catch (error) {
+      if (gen === turn) report(error);
+    }
   }
 
   // ---- table
 
-  let sort = $state.raw<RowSort>(DEFAULT_SORT);
+  let sort = $state.raw<RowSort | null>(DEFAULT_SORT);
+  /** How many times the table has started over. */
+  let starts = $state(0);
   let total = $state(0);
   /** The pages held, by page number: rows `[page * PAGE_SIZE, ...)` of the node in the current sort. */
   const pages = new SvelteMap<number, readonly FileRow[]>();
@@ -337,7 +321,6 @@ export function createCollectionView(options: CollectionViewOptions): Collection
   });
 
   const rowCount = $derived(total + (blocks.at(-1)?.after ?? 0));
-  const resetKey = $derived(`${selectedKey ?? ''}|${sort.column}|${sort.direction}`);
 
   /** Where a visible index falls: a file by its index among the node's files, and which subtune of it, 0 for the file itself. */
   function locate(visible: number): { file: number; subtune: number; block: Block | null } {
@@ -379,10 +362,11 @@ export function createCollectionView(options: CollectionViewOptions): Collection
     return { kind: 'subtune', id: `${file.rowKey}#${subtune.subtune}`, file, subtune };
   }
 
-  /** Starts the table over for the current node and sort: nothing held, the first page asked for. */
-  function resetTable() {
+  /** Drops the rows held and what is on its way for them, and sends the view back to the top. */
+  function startOver() {
     dataGen++;
     viewGen++;
+    starts++;
     inflight.clear();
     opening.clear();
     used.clear();
@@ -390,8 +374,13 @@ export function createCollectionView(options: CollectionViewOptions): Collection
     heading = 1;
     pages.clear();
     expansions = [];
+  }
+
+  /** Starts the table over for the current node and sort: nothing held, the first page asked for. */
+  function resetTable() {
+    startOver();
     total = selectedEntry?.info.count ?? 0;
-    if (selectedRef !== null) void fetchPage(0);
+    void fetchPage(0);
   }
 
   function evict() {
@@ -440,13 +429,14 @@ export function createCollectionView(options: CollectionViewOptions): Collection
   }
 
   async function fetchPage(page: number) {
-    if (selectedRef === null || pages.has(page) || inflight.has(page)) return;
+    // While another search is on its way, the rows on screen cannot be added to.
+    if (!enabled || pending !== null || pages.has(page) || inflight.has(page)) return;
     const gen = dataGen;
     inflight.add(page);
     try {
       const reply = await options.rows({
         node: selectedRef,
-        search: null,
+        search: query,
         sort,
         offset: page * PAGE_SIZE,
         limit: PAGE_SIZE,
@@ -460,7 +450,7 @@ export function createCollectionView(options: CollectionViewOptions): Collection
   }
 
   function range(start: number, end: number) {
-    if (selectedRef === null || end <= start) return;
+    if (end <= start) return;
     const first = locate(start).file;
     const last = Math.min(locate(end - 1).file, Math.max(first, total - 1));
     if (lastRange !== null && first !== lastRange[0]) heading = first > lastRange[0] ? 1 : -1;
@@ -505,8 +495,8 @@ export function createCollectionView(options: CollectionViewOptions): Collection
    * the rows stay as they were until the new ones are there. Scroll and selection are not touched.
    */
   async function refreshTable() {
-    if (selectedRef === null) return;
     const node = selectedRef;
+    const search = query;
     const order = sort;
     const gen = ++dataGen;
     inflight.clear();
@@ -519,7 +509,7 @@ export function createCollectionView(options: CollectionViewOptions): Collection
             options
               .rows({
                 node,
-                search: null,
+                search,
                 sort: order,
                 offset: page * PAGE_SIZE,
                 limit: PAGE_SIZE,
@@ -538,6 +528,7 @@ export function createCollectionView(options: CollectionViewOptions): Collection
       );
       if (answered.length > 0) {
         total = answered[0][1].total;
+        if (shown !== null) shown = { text: shown.text, partial: answered[0][1].partial };
         pages.clear();
         used.clear();
         for (const [page, reply] of answered) {
@@ -561,10 +552,16 @@ export function createCollectionView(options: CollectionViewOptions): Collection
   }
 
   function sortBy(column: ColumnId) {
-    sort =
-      sort.column === column
-        ? { column, direction: sort.direction === 'ascending' ? 'descending' : 'ascending' }
+    const from = pending === null ? sort : pending.sort;
+    const next: RowSort =
+      from?.column === column && from.direction === 'ascending'
+        ? { column, direction: 'descending' }
         : { column, direction: 'ascending' };
+    if (pending !== null) {
+      askAgain({ ...pending, sort: next });
+      return;
+    }
+    sort = next;
     resetTable();
   }
 
@@ -610,6 +607,146 @@ export function createCollectionView(options: CollectionViewOptions): Collection
     options.select(selectionOf(found.file, subtune));
   }
 
+  // ---- asking for another search
+
+  /** Ignores every tree and table reply still on its way. */
+  function dropReplies() {
+    turn++;
+    dataGen++;
+    asking = false;
+    inflight.clear();
+    tree.forget();
+  }
+
+  /**
+   * Asks for the tree and the first page of `target` with the current search, and only when both are
+   * here puts them on screen. A chosen node that is gone, or has no match, gives All.
+   */
+  async function turnOver(target: Target) {
+    dropReplies();
+    pending = target;
+    asking = true;
+    stale = false;
+    const gen = turn;
+    const search = query;
+    const restore = search === null ? before : null;
+    const wanted = [
+      ...(restore?.wanted ?? []),
+      ...tree.wayDown(restore?.open ?? tree.open, target.key),
+    ];
+    const firstPage = (node: NodeRef) =>
+      options.rows({ node, search, sort: target.sort, offset: 0, limit: PAGE_SIZE });
+    try {
+      const [fetched, first] = await Promise.all([tree.fetch(wanted), firstPage(target.ref)]);
+      if (gen !== turn) return;
+      let reply = first;
+      let node: Chosen = target;
+      const lost = !fetched.has(target.key) || (search !== null && reply.total === 0);
+      if (target.key !== ALL.key && lost) {
+        node = ALL;
+        reply = await firstPage(ALL.ref);
+        if (gen !== turn) return;
+      }
+      pending = null;
+      asking = false;
+      if (restore !== null) {
+        tree.reopen(restore.open);
+        before = null;
+      }
+      tree.put(fetched);
+      choose(node);
+      sort = target.sort;
+      startOver();
+      shown = search === null ? null : { text: search, partial: reply.partial };
+      putPage(0, reply);
+      if (stale) void refresh();
+    } catch (error) {
+      if (gen !== turn) return;
+      asking = false;
+      report(error);
+    }
+    release();
+  }
+
+  /** Changes what is being asked for. An edit still waiting out its pause takes the change with it. */
+  function askAgain(target: Target) {
+    if (!asking && pause !== undefined) pending = target;
+    else void turnOver(target);
+  }
+
+  function stopPause() {
+    clearTimeout(pause);
+    pause = undefined;
+  }
+
+  /** Asks for what is typed, now that typing has paused. */
+  function askTyped() {
+    stopPause();
+    const starting = query === null;
+    if (starting) {
+      if (before === null) {
+        before = {
+          node: { key: selectedKey, ref: selectedRef },
+          sort: sort ?? DEFAULT_SORT,
+          open: new SvelteSet(tree.open),
+          wanted: tree.wayDown(tree.open, selectedKey),
+        };
+      } else if (pending !== null) {
+        // Still on the way back: what was to be put back, with what was chosen meanwhile.
+        before.node = { key: pending.key, ref: pending.ref };
+        before.sort = pending.sort ?? DEFAULT_SORT;
+      }
+    }
+    const node = starting ? ALL : (pending ?? { key: selectedKey, ref: selectedRef });
+    query = searchText;
+    void turnOver({ key: node.key, ref: node.ref, sort: null });
+  }
+
+  /** Goes back to browsing as it was left, with no pause. */
+  function browse() {
+    stopPause();
+    if (query !== null && before !== null) {
+      query = null;
+      void turnOver({ ...before.node, sort: before.sort });
+    }
+    release();
+  }
+
+  function search(text: string) {
+    if (!enabled) return;
+    searchText = text;
+    const parsed = parseSearch(text);
+    const next = JSON.stringify(parsed);
+    if (next === terms) return;
+    terms = next;
+    if (parsed === null) {
+      browse();
+      return;
+    }
+    if (query !== null) dropReplies();
+    stopPause();
+    pause = setTimeout(askTyped, SEARCH_PAUSE_MS);
+  }
+
+  function clearSearch() {
+    searchText = '';
+    terms = NO_TERMS;
+    browse();
+  }
+
+  function release() {
+    if (pause !== undefined || asking) return;
+    for (const done of waiting.splice(0)) done();
+  }
+
+  function settled(): Promise<void> {
+    if (pause !== undefined) askTyped();
+    return new Promise((resolve) => {
+      waiting.push(resolve);
+      release();
+    });
+  }
+
   // ---- life
 
   let started = false;
@@ -626,6 +763,8 @@ export function createCollectionView(options: CollectionViewOptions): Collection
     try {
       do {
         again = false;
+        // A search on its way sees to the screen itself.
+        if (pending !== null) break;
         await Promise.all([refreshTree(), refreshTable()]);
       } while (again);
     } finally {
@@ -633,15 +772,32 @@ export function createCollectionView(options: CollectionViewOptions): Collection
     }
   }
 
+  function collectionChanged() {
+    if (pending === null) void refresh();
+    // Left to land first: asking afresh on every change of a long read would never show it.
+    else if (asking) stale = true;
+    else if (pause === undefined) void turnOver(pending);
+  }
+
   function drop() {
     started = false;
-    treeGen++;
-    loadingKids.clear();
-    roots = null;
-    kids.clear();
-    expanded.clear();
-    clearNode();
+    stopPause();
+    dropReplies();
+    sort = before?.sort ?? sort ?? DEFAULT_SORT;
+    searchText = '';
+    terms = NO_TERMS;
+    query = null;
+    shown = null;
+    pending = null;
+    before = null;
+    tree.clear();
+    choose(ALL);
+    startOver();
+    total = 0;
+    release();
   }
+
+  $effect(() => () => stopPause());
 
   $effect(() => {
     const on = enabled;
@@ -652,26 +808,42 @@ export function createCollectionView(options: CollectionViewOptions): Collection
         return;
       }
       started = true;
-      void refresh();
+      collectionChanged();
     });
   });
 
   // A grouping or column that is switched off takes the node or the sort that stood on it.
   $effect(() => {
-    const [on, shown] = [groupings, columns];
+    const [on, columnsOn] = [groupings, columns];
     untrack(() => {
-      const grouping = selectedRef?.grouping;
-      if (grouping !== undefined && grouping !== 'all' && !on[grouping]) clearNode();
-      if (!shown[sort.column]) {
-        sort = DEFAULT_SORT;
-        resetTable();
+      const off = ({ grouping }: NodeRef) => grouping !== 'all' && !on[grouping];
+      const hidden = (order: RowSort | null) => order !== null && !columnsOn[order.column];
+      const fallback = query === null ? DEFAULT_SORT : null;
+      if (before !== null) {
+        if (off(before.node.ref)) before.node = ALL;
+        if (hidden(before.sort)) before.sort = DEFAULT_SORT;
       }
+      if (pending !== null) {
+        const lost = off(pending.ref);
+        const unsorted = hidden(pending.sort);
+        if (!lost && !unsorted) return;
+        askAgain({
+          ...(lost ? ALL : pending),
+          sort: unsorted ? fallback : pending.sort,
+        });
+        return;
+      }
+      const lost = off(selectedRef);
+      const unsorted = hidden(sort);
+      if (lost) choose(ALL);
+      if (unsorted) sort = fallback;
+      if (lost || unsorted) resetTable();
     });
   });
 
   return {
     get treeItems() {
-      return treeItems;
+      return tree.items;
     },
     get selectedKey() {
       return selectedKey;
@@ -680,7 +852,13 @@ export function createCollectionView(options: CollectionViewOptions): Collection
       return trail;
     },
     get count() {
-      return selectedEntry?.info.count ?? null;
+      return shown === null ? (selectedEntry?.info.count ?? null) : total;
+    },
+    get searchText() {
+      return searchText;
+    },
+    get found() {
+      return found;
     },
     get rowCount() {
       return rowCount;
@@ -689,7 +867,7 @@ export function createCollectionView(options: CollectionViewOptions): Collection
       return sort;
     },
     get resetKey() {
-      return resetKey;
+      return String(starts);
     },
     get selectedRowId() {
       return selectedRowId;
@@ -699,6 +877,9 @@ export function createCollectionView(options: CollectionViewOptions): Collection
     rowAt,
     range,
     sortBy,
+    search,
+    clearSearch,
+    settled,
     toggleRow: (id, open) => void toggleRow(id, open),
     selectRow,
   };

@@ -1,5 +1,5 @@
 import { flushSync } from 'svelte';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ALL_NODE,
   COLUMNS,
@@ -16,21 +16,25 @@ import {
 } from '@live-sid/core';
 import {
   PAGE_SIZE,
+  SEARCH_PAUSE_MS,
   createCollectionView,
   type CollectionView,
+  type CollectionViewOptions,
   type TableEntry,
 } from './collection-view.svelte.js';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((done, fail) => {
     resolve = done;
+    reject = fail;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 async function settle(): Promise<void> {
-  for (let i = 0; i < 12; i++) await Promise.resolve();
+  for (let i = 0; i < 50; i++) await Promise.resolve();
   flushSync();
 }
 
@@ -113,14 +117,18 @@ const COUNTS = new Map(
   [...ROOTS, HUBBARD, DEPECHE, SONGS].map((node) => [nodeKey(node.ref), node.count]),
 );
 
-function setup() {
-  const tree = vi.fn(async (ref: NodeRef | null): Promise<readonly TreeNodeInfo[]> => {
-    if (ref === null) return ROOTS;
-    if (ref.grouping === 'composers') return [HUBBARD];
-    if (ref.grouping === 'covers' && ref.path.length === 0) return [DEPECHE];
-    if (ref.grouping === 'covers') return [SONGS];
-    return [];
-  });
+function childrenOf(ref: NodeRef | null): readonly TreeNodeInfo[] {
+  if (ref === null) return ROOTS;
+  if (ref.grouping === 'composers') return [HUBBARD];
+  if (ref.grouping === 'covers' && ref.path.length === 0) return [DEPECHE];
+  if (ref.grouping === 'covers') return [SONGS];
+  return [];
+}
+
+/** `roots`, when given, answers the first question about the tree. */
+function setup(roots?: Promise<readonly TreeNodeInfo[]>) {
+  const tree = vi.fn<CollectionViewOptions['tree']>(async (ref) => childrenOf(ref));
+  if (roots !== undefined) tree.mockImplementationOnce(() => roots);
   const rows = vi.fn(async (query: RowsQuery): Promise<RowsPage> =>
     pageOf(query, COUNTS.get(nodeKey(query.node)) ?? 0),
   );
@@ -179,6 +187,7 @@ describe('the tree', () => {
     const t = setup();
     await settle();
     expect(t.view.treeItems.map((item) => item.info.label)).toEqual([
+      'All',
       'Composers',
       'Covers',
       'Years',
@@ -186,7 +195,7 @@ describe('the tree', () => {
     ]);
     t.configure(library({ groupings: ['years', 'sources'] }));
     flushSync();
-    expect(t.view.treeItems.map((item) => item.info.label)).toEqual(['Composers', 'Covers']);
+    expect(t.view.treeItems.map((item) => item.info.label)).toEqual(['All', 'Composers', 'Covers']);
     t.done();
   });
 
@@ -202,8 +211,8 @@ describe('the tree', () => {
     expect(t.view.treeItems).toEqual([]);
     t.enable(true);
     await settle();
-    expect(t.tree).toHaveBeenCalledWith(null);
-    expect(t.view.treeItems).toHaveLength(4);
+    expect(t.tree).toHaveBeenCalledWith(null, null);
+    expect(t.view.treeItems).toHaveLength(5);
     t.done();
   });
 
@@ -214,6 +223,7 @@ describe('the tree', () => {
     await settle();
     expect(t.tree.mock.lastCall?.[0]).toBe(COVERS.ref);
     expect(t.view.treeItems.map((item) => [item.info.label, item.level, item.parentKey])).toEqual([
+      ['All', 0, null],
       ['Composers', 0, null],
       ['Covers', 0, null],
       ['Depeche Mode', 1, key(COVERS)],
@@ -221,7 +231,7 @@ describe('the tree', () => {
       ['HVSC', 0, null],
     ]);
     t.view.toggleNode(key(COVERS), false);
-    expect(t.view.treeItems).toHaveLength(4);
+    expect(t.view.treeItems).toHaveLength(5);
     t.done();
   });
 
@@ -245,6 +255,7 @@ describe('the table', () => {
   it('asks for the first page at once, and is as long as the node meanwhile', async () => {
     const t = setup();
     await settle();
+    t.rows.mockClear();
     const first = deferred<RowsPage>();
     t.rows.mockImplementationOnce(() => first.promise);
     t.view.selectNode(key(COMPOSERS));
@@ -269,6 +280,7 @@ describe('the table', () => {
   it('fetches the pages the screen reaches once each, and keeps the last few', async () => {
     const t = setup();
     await settle();
+    t.rows.mockClear();
     t.view.selectNode(key(COMPOSERS));
     await settle();
     t.view.range(190, 230);
@@ -353,7 +365,7 @@ describe('the table', () => {
     t.view.sortBy('title');
     expect(t.view.sort).toEqual({ column: 'title', direction: 'descending' });
     t.view.sortBy('title');
-    expect(t.view.sort.direction).toBe('ascending');
+    expect(t.view.sort?.direction).toBe('ascending');
     t.view.sortBy('bpm');
     t.view.sortBy('bpm');
     expect(t.view.sort).toEqual({ column: 'bpm', direction: 'descending' });
@@ -374,15 +386,16 @@ describe('the table', () => {
     t.done();
   });
 
-  it('forgets a node whose grouping is switched off', async () => {
+  it('gives All when the chosen node loses its grouping', async () => {
     const t = setup();
     await settle();
     t.view.selectNode(key(COVERS));
     await settle();
     t.configure(library({ groupings: ['covers'] }));
     flushSync();
-    expect(t.view.selectedKey).toBeNull();
-    expect(t.view.rowCount).toBe(0);
+    expect(t.view.selectedKey).toBe(nodeKey(ALL_NODE));
+    await settle();
+    expect(t.view.rowCount).toBe(6000);
     t.done();
   });
 });
@@ -634,7 +647,7 @@ describe('a change to the collection', () => {
     t.done();
   });
 
-  it('forgets a selected node that is gone', async () => {
+  it('gives All when the selected node is gone', async () => {
     const t = setup();
     await settle();
     t.view.selectNode(key(SOURCE));
@@ -642,8 +655,8 @@ describe('a change to the collection', () => {
     t.tree.mockImplementation(async (ref) => (ref === null ? [COMPOSERS, COVERS, YEARS] : []));
     t.bump();
     await settle();
-    expect(t.view.selectedKey).toBeNull();
-    expect(t.view.rowCount).toBe(0);
+    expect(t.view.selectedKey).toBe(nodeKey(ALL_NODE));
+    expect(t.view.rowCount).toBe(6000);
     t.done();
   });
 
@@ -673,8 +686,558 @@ describe('a change to the collection', () => {
     t.bump();
     await settle();
     expect(t.onerror).toHaveBeenCalledWith(new Error('storage went away'));
-    expect(t.view.treeItems).toHaveLength(4);
+    expect(t.view.treeItems).toHaveLength(5);
     expect(fileEntry(t.view.rowAt(0)).file.rowKey).toBe('h0');
+    t.done();
+  });
+});
+
+/** The matches of each search, node by node; a node that is not listed has none. */
+const HITS: Readonly<Record<string, ReadonlyMap<string, number>>> = {
+  ro: hits([
+    [ALL, 40],
+    [COMPOSERS, 30],
+    [HUBBARD, 30],
+    [COVERS, 10],
+    [DEPECHE, 10],
+    [SONGS, 2],
+  ]),
+  rob: hits([
+    [ALL, 25],
+    [COMPOSERS, 25],
+    [HUBBARD, 25],
+  ]),
+  songs: hits([
+    [ALL, 2],
+    [COVERS, 2],
+    [DEPECHE, 2],
+    [SONGS, 2],
+  ]),
+};
+
+function hits(list: readonly (readonly [TreeNodeInfo, number])[]): ReadonlyMap<string, number> {
+  return new Map(list.map(([node, count]) => [key(node), count]));
+}
+
+/** A tree as storage answers it: under a search, counts are matches and empty children are left out. */
+function treeOf(ref: NodeRef | null, search: string | null): readonly TreeNodeInfo[] {
+  const nodes = childrenOf(ref);
+  if (search === null) return nodes;
+  return nodes
+    .map((node) => ({ ...node, count: HITS[search]?.get(key(node)) ?? 0 }))
+    .filter((node) => ref === null || node.count > 0);
+}
+
+/** A page as storage answers it. A search's rows are named after its text. */
+function rowsOf(query: RowsQuery): RowsPage {
+  const { search } = query;
+  if (search === null) return pageOf(query, COUNTS.get(nodeKey(query.node)) ?? 0);
+  const total = HITS[search]?.get(nodeKey(query.node)) ?? 0;
+  const length = Math.max(0, Math.min(query.limit, total - query.offset));
+  return {
+    total,
+    partial: search === 'rob',
+    rows: Array.from({ length }, (_, at) => file(query.offset + at, search)),
+  };
+}
+
+const ALL_KEY = nodeKey(ALL_NODE);
+
+describe('search', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  /** A view over a searchable collection that has loaded. */
+  async function loaded() {
+    const t = setup();
+    t.tree.mockImplementation(async (ref, search) => treeOf(ref, search));
+    t.rows.mockImplementation(async (query) => rowsOf(query));
+    await settle();
+    t.tree.mockClear();
+    t.rows.mockClear();
+    return t;
+  }
+
+  type Harness = Awaited<ReturnType<typeof loaded>>;
+
+  async function pause(): Promise<void> {
+    vi.advanceTimersByTime(SEARCH_PAUSE_MS);
+    await settle();
+  }
+
+  async function type(t: Harness, text: string): Promise<void> {
+    t.view.search(text);
+    await pause();
+  }
+
+  async function open(t: Harness, node: TreeNodeInfo): Promise<void> {
+    t.view.toggleNode(key(node), true);
+    await settle();
+  }
+
+  async function select(t: Harness, node: TreeNodeInfo): Promise<void> {
+    t.view.selectNode(key(node));
+    await settle();
+  }
+
+  const top = (t: Harness) => fileEntry(t.view.rowAt(0)).file.rowKey;
+  const labels = (t: Harness) => t.view.treeItems.map((item) => item.info.label);
+  const opened = (t: Harness) =>
+    t.view.treeItems.filter((item) => item.expanded).map((item) => item.info.label);
+  const asked = (t: Harness) => t.rows.mock.calls.map(([query]) => query);
+  const searches = (t: Harness) => [
+    ...new Set([
+      ...asked(t).map((query) => query.search),
+      ...t.tree.mock.calls.map(([, search]) => search),
+    ]),
+  ];
+
+  it('starts on All, whose rows are asked for before the tree has answered', async () => {
+    const roots = deferred<readonly TreeNodeInfo[]>();
+    const t = setup(roots.promise);
+    await settle();
+    expect(t.view.selectedKey).toBe(ALL_KEY);
+    expect(t.view.trail).toEqual(['All']);
+    expect(t.view.count).toBeNull();
+    expect(fileEntry(t.view.rowAt(0)).file.rowKey).toBe('h0');
+    roots.resolve(ROOTS);
+    await settle();
+    // No setting hides All, and it comes before every grouping.
+    t.configure(library({ groupings: [...GROUPINGS] }));
+    flushSync();
+    expect(t.view.treeItems.map((item) => item.info.label)).toEqual(['All']);
+    expect(t.view.count).toBe(6000);
+    t.done();
+  });
+
+  it('asks once, after typing pauses, however many edits there were', async () => {
+    const t = await loaded();
+    for (const text of ['r', 'ro', 'rob']) {
+      t.view.search(text);
+      expect(t.view.searchText).toBe(text);
+      vi.advanceTimersByTime(SEARCH_PAUSE_MS - 1);
+    }
+    expect(t.rows).not.toHaveBeenCalled();
+    expect(t.tree).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    await settle();
+    expect(searches(t)).toEqual(['rob']);
+    expect(asked(t)).toHaveLength(1);
+    expect(t.tree.mock.calls.filter(([ref]) => ref === null)).toHaveLength(1);
+    t.done();
+  });
+
+  it('keeps the old rows until the matches land, then shows them by best match under All', async () => {
+    const t = await loaded();
+    await open(t, COMPOSERS);
+    await select(t, HUBBARD);
+    const before = t.view.resetKey;
+    const reply = deferred<RowsPage>();
+    t.rows.mockImplementationOnce(() => reply.promise);
+    await type(t, 'rob');
+    expect(top(t)).toBe('h0');
+    expect(t.view.selectedKey).toBe(key(HUBBARD));
+    expect(t.view.found).toBeNull();
+    expect(t.view.resetKey).toBe(before);
+    expect(t.view.treeItems.find((item) => item.info.label === 'Covers')?.info.count).toBe(1000);
+
+    reply.resolve(rowsOf({ node: ALL_NODE, search: 'rob', sort: null, offset: 0, limit: 200 }));
+    await settle();
+    expect(top(t)).toBe('rob0');
+    expect(t.view.selectedKey).toBe(ALL_KEY);
+    expect(t.view.sort).toBeNull();
+    expect(t.view.found).toEqual({ text: 'rob', total: 25, partial: true });
+    expect(t.view.count).toBe(25);
+    expect(t.view.rowCount).toBe(25);
+    expect(t.view.resetKey).not.toBe(before);
+    expect(t.view.treeItems.find((item) => item.info.label === 'Covers')?.info.count).toBe(0);
+    expect(asked(t).at(-1)).toMatchObject({ node: ALL_NODE, search: 'rob', sort: null });
+    t.done();
+  });
+
+  it.each(['answers', 'fails'])(
+    'ignores an older text that %s after newer text was typed',
+    async (outcome) => {
+      const t = await loaded();
+      const older = deferred<RowsPage>();
+      t.rows.mockImplementationOnce(() => older.promise);
+      await type(t, 'ro');
+      t.view.search('rob');
+      const settleOlder = () => {
+        if (outcome === 'fails') older.reject(new Error('a newer search replaced this one'));
+        else older.resolve({ total: 9, rows: [file(0, 'ro')], partial: false });
+      };
+      settleOlder();
+      await settle();
+      // Still within the pause: dropped by the edit, not by the question that follows it.
+      expect(top(t)).toBe('h0');
+      expect(t.view.found).toBeNull();
+      await pause();
+      expect(top(t)).toBe('rob0');
+      expect(t.view.found?.text).toBe('rob');
+      expect(t.onerror).not.toHaveBeenCalled();
+      t.done();
+    },
+  );
+
+  it('asks nothing for an edit that leaves the same terms, or a text with no word while browsing', async () => {
+    const t = await loaded();
+    await type(t, '-');
+    expect(t.view.searchText).toBe('-');
+    expect(t.rows).not.toHaveBeenCalled();
+    await type(t, 'rob');
+    const before = t.view.resetKey;
+    t.rows.mockClear();
+    t.tree.mockClear();
+    await type(t, ' ROB ');
+    expect(t.view.searchText).toBe(' ROB ');
+    expect(t.rows).not.toHaveBeenCalled();
+    expect(t.tree).not.toHaveBeenCalled();
+    expect(t.view.resetKey).toBe(before);
+    expect(t.view.found?.text).toBe('rob');
+    t.done();
+  });
+
+  it('keeps a chosen node while it has matches, and gives All before anything changes when not', async () => {
+    const t = await loaded();
+    await type(t, 'ro');
+    await open(t, COVERS);
+    await select(t, DEPECHE);
+    await type(t, 'songs');
+    expect(t.view.selectedKey).toBe(key(DEPECHE));
+    expect(top(t)).toBe('songs0');
+    expect(t.view.count).toBe(2);
+    expect(t.view.found?.total).toBe(2);
+
+    const all = deferred<RowsPage>();
+    t.rows.mockClear();
+    t.rows.mockImplementation(async (query) =>
+      query.node.grouping === 'all' ? all.promise : rowsOf(query),
+    );
+    await type(t, 'rob');
+    expect(asked(t).map((query) => query.node.grouping)).toEqual(['covers', 'all']);
+    expect(t.view.selectedKey).toBe(key(DEPECHE));
+    expect(top(t)).toBe('songs0');
+    expect(labels(t)).toContain('Depeche Mode');
+    all.resolve(rowsOf({ node: ALL_NODE, search: 'rob', sort: null, offset: 0, limit: 200 }));
+    await settle();
+    expect(t.view.selectedKey).toBe(ALL_KEY);
+    expect(top(t)).toBe('rob0');
+    expect(labels(t)).not.toContain('Depeche Mode');
+    t.done();
+  });
+
+  it('gives All when a chosen grouping has no match', async () => {
+    const t = await loaded();
+    await type(t, 'ro');
+    await select(t, COVERS);
+    await type(t, 'rob');
+    expect(t.view.selectedKey).toBe(ALL_KEY);
+    expect(t.view.rowCount).toBe(25);
+    t.done();
+  });
+
+  it('sorts matches ascending then descending, and goes back to best match for new text', async () => {
+    const t = await loaded();
+    await type(t, 'ro');
+    t.view.sortBy('title');
+    await settle();
+    expect(t.view.sort).toEqual({ column: 'title', direction: 'ascending' });
+    t.view.sortBy('title');
+    await settle();
+    expect(asked(t).at(-1)).toMatchObject({
+      search: 'ro',
+      sort: { column: 'title', direction: 'descending' },
+    });
+    await type(t, 'rob');
+    expect(t.view.sort).toBeNull();
+    expect(asked(t).at(-1)).toMatchObject({ search: 'rob', sort: null });
+    t.done();
+  });
+
+  it.each([
+    ['clearSearch', (view: CollectionView) => view.clearSearch()],
+    ['emptying the box', (view: CollectionView) => view.search('')],
+  ])('puts back the node, open nodes and sort at once on %s', async (_, clear) => {
+    const t = await loaded();
+    await open(t, COVERS);
+    await select(t, DEPECHE);
+    t.view.sortBy('year');
+    await settle();
+    await type(t, 'ro');
+    t.view.toggleNode(key(COVERS), false);
+    await open(t, COMPOSERS);
+    await select(t, HUBBARD);
+    t.view.sortBy('bpm');
+    await settle();
+    await type(t, 'rob');
+
+    t.rows.mockClear();
+    t.tree.mockClear();
+    clear(t.view);
+    expect(t.view.searchText).toBe('');
+    // No pause, and the matches stay until what was left is here.
+    expect(searches(t)).toEqual([null]);
+    expect(top(t)).toBe('rob0');
+    await settle();
+    expect(t.view.found).toBeNull();
+    expect(t.view.selectedKey).toBe(key(DEPECHE));
+    expect(t.view.trail).toEqual(['Covers', 'Depeche Mode']);
+    expect(t.view.sort).toEqual({ column: 'year', direction: 'ascending' });
+    expect(opened(t)).toEqual(['Covers']);
+    expect(t.view.rowCount).toBe(450);
+    expect(t.view.count).toBe(450);
+    t.done();
+  });
+
+  it('goes back through a remembered node that sits under a closed one', async () => {
+    const t = await loaded();
+    await open(t, COVERS);
+    await open(t, DEPECHE);
+    await select(t, SONGS);
+    t.view.toggleNode(key(COVERS), false);
+    await type(t, 'rob');
+    t.view.clearSearch();
+    await settle();
+    expect(t.view.selectedKey).toBe(key(SONGS));
+    expect(t.view.trail).toEqual(['Covers', 'Depeche Mode', 'Songs']);
+    await open(t, COVERS);
+    expect(opened(t)).toEqual(['Covers', 'Depeche Mode']);
+    t.done();
+  });
+
+  it('gives All when the remembered node has gone', async () => {
+    const t = await loaded();
+    await select(t, SOURCE);
+    await type(t, 'rob');
+    t.tree.mockImplementation(async (ref, search) =>
+      treeOf(ref, search).filter((node) => node.ref.grouping !== 'sources'),
+    );
+    t.view.clearSearch();
+    await settle();
+    expect(t.view.selectedKey).toBe(ALL_KEY);
+    expect(t.view.rowCount).toBe(6000);
+    t.done();
+  });
+
+  it('restores just the same when a search is left before its first answer', async () => {
+    const t = await loaded();
+    await open(t, COMPOSERS);
+    await select(t, HUBBARD);
+    t.view.sortBy('year');
+    await settle();
+    const reply = deferred<RowsPage>();
+    t.rows.mockImplementationOnce(() => reply.promise);
+    await type(t, 'ro');
+    t.view.clearSearch();
+    reply.resolve({ total: 9, rows: [file(0, 'ro')], partial: false });
+    await settle();
+    expect(t.view.found).toBeNull();
+    expect(t.view.selectedKey).toBe(key(HUBBARD));
+    expect(t.view.sort).toEqual({ column: 'year', direction: 'ascending' });
+    expect(opened(t)).toEqual(['Composers']);
+    expect(top(t)).toBe('h0');
+    t.done();
+  });
+
+  it('touches nothing when a search is left before the pause ends', async () => {
+    const t = await loaded();
+    const before = t.view.resetKey;
+    t.view.search('ro');
+    t.view.search('');
+    await pause();
+    expect(t.rows).not.toHaveBeenCalled();
+    expect(t.tree).not.toHaveBeenCalled();
+    expect(t.view.resetKey).toBe(before);
+    t.done();
+  });
+
+  it('asks again in place, search and all, when the collection changes', async () => {
+    const t = await loaded();
+    await type(t, 'ro');
+    await open(t, COMPOSERS);
+    await select(t, HUBBARD);
+    t.view.sortBy('year');
+    await settle();
+    const before = t.view.resetKey;
+    t.rows.mockClear();
+    t.tree.mockClear();
+    t.bump();
+    await settle();
+    expect(searches(t)).toEqual(['ro']);
+    expect(asked(t)[0]).toMatchObject({ node: HUBBARD.ref, sort: { column: 'year' } });
+    expect(t.view.selectedKey).toBe(key(HUBBARD));
+    expect(t.view.resetKey).toBe(before);
+    expect(t.view.found?.text).toBe('ro');
+    t.done();
+  });
+
+  it('lets a search on its way land before asking again for a change to the collection', async () => {
+    const t = await loaded();
+    const reply = deferred<RowsPage>();
+    t.rows.mockImplementationOnce(() => reply.promise);
+    await type(t, 'ro');
+    t.bump();
+    await settle();
+    t.bump();
+    await settle();
+    expect(asked(t)).toHaveLength(1);
+    reply.resolve(rowsOf({ node: ALL_NODE, search: 'ro', sort: null, offset: 0, limit: 200 }));
+    await settle();
+    expect(t.view.found?.text).toBe('ro');
+    expect(asked(t)).toHaveLength(2);
+    t.done();
+  });
+
+  it('adds nothing to the old rows while another text is on its way', async () => {
+    const t = await loaded();
+    await select(t, COMPOSERS);
+    t.rows.mockClear();
+    t.rows.mockImplementationOnce(() => deferred<RowsPage>().promise);
+    await type(t, 'ro');
+    t.view.range(1000, 1040);
+    await settle();
+    expect(asked(t)).toHaveLength(1);
+    t.done();
+  });
+
+  it('asks for a node or a sort picked meanwhile with the text on its way', async () => {
+    const t = await loaded();
+    t.rows.mockImplementationOnce(() => deferred<RowsPage>().promise);
+    await type(t, 'ro');
+    await open(t, COMPOSERS);
+    t.rows.mockImplementationOnce(() => deferred<RowsPage>().promise);
+    await select(t, HUBBARD);
+    t.view.sortBy('year');
+    await settle();
+    expect(searches(t)).toEqual(['ro']);
+    expect(t.view.selectedKey).toBe(key(HUBBARD));
+    expect(t.view.sort).toEqual({ column: 'year', direction: 'ascending' });
+    expect(t.view.found?.text).toBe('ro');
+    t.done();
+  });
+
+  it('gives All when the chosen or remembered grouping is switched off', async () => {
+    const t = await loaded();
+    await select(t, COVERS);
+    await type(t, 'ro');
+    expect(t.view.selectedKey).toBe(ALL_KEY);
+    await select(t, COMPOSERS);
+    t.configure(library({ groupings: ['composers', 'covers'] }));
+    await settle();
+    expect(t.view.selectedKey).toBe(ALL_KEY);
+    expect(t.view.rowCount).toBe(40);
+    t.view.clearSearch();
+    await settle();
+    expect(t.view.selectedKey).toBe(ALL_KEY);
+    expect(t.view.rowCount).toBe(6000);
+    t.done();
+  });
+
+  it('goes back to best match when the sorted column is switched off', async () => {
+    const t = await loaded();
+    t.view.sortBy('bpm');
+    await settle();
+    await type(t, 'ro');
+    t.view.sortBy('bpm');
+    await settle();
+    t.configure(library({ columns: ['bpm'] }));
+    await settle();
+    expect(t.view.sort).toBeNull();
+    t.view.clearSearch();
+    await settle();
+    expect(t.view.sort).toEqual({ column: 'title', direction: 'ascending' });
+    t.done();
+  });
+
+  it('empties the box when the last folder is removed', async () => {
+    const t = await loaded();
+    await type(t, 'ro');
+    t.view.search('rob');
+    t.enable(false);
+    await settle();
+    t.rows.mockClear();
+    t.tree.mockClear();
+    await pause();
+    expect(t.view.searchText).toBe('');
+    expect(t.view.found).toBeNull();
+    expect(t.view.sort).toEqual({ column: 'title', direction: 'ascending' });
+    expect(t.view.rowCount).toBe(0);
+    expect(t.rows).not.toHaveBeenCalled();
+    expect(t.tree).not.toHaveBeenCalled();
+    t.done();
+  });
+
+  it('settles once the table shows what is typed, cutting the pause short', async () => {
+    const t = await loaded();
+    const reply = deferred<RowsPage>();
+    t.rows.mockImplementationOnce(() => reply.promise);
+    t.view.search('ro');
+    const done = vi.fn();
+    void t.view.settled().then(done);
+    expect(asked(t)).toHaveLength(1);
+    await settle();
+    expect(done).not.toHaveBeenCalled();
+    reply.resolve(rowsOf({ node: ALL_NODE, search: 'ro', sort: null, offset: 0, limit: 200 }));
+    await settle();
+    expect(done).toHaveBeenCalled();
+    expect(t.view.found?.text).toBe('ro');
+    await t.view.settled();
+    t.done();
+  });
+
+  it('keeps what it had when a search cannot be answered, and asks again on a change', async () => {
+    const t = await loaded();
+    t.rows.mockRejectedValueOnce(new Error('storage did not answer'));
+    await type(t, 'ro');
+    await t.view.settled();
+    expect(t.onerror).toHaveBeenCalledWith(new Error('storage did not answer'));
+    expect(top(t)).toBe('h0');
+    t.bump();
+    await settle();
+    expect(top(t)).toBe('ro0');
+    t.done();
+  });
+
+  it('asks again only for the roots, the open nodes and the way down to the selection', async () => {
+    const t = await loaded();
+    await open(t, COMPOSERS);
+    await open(t, COVERS);
+    await open(t, DEPECHE);
+    await select(t, SONGS);
+    t.view.toggleNode(key(COVERS), false);
+    t.view.toggleNode(key(DEPECHE), false);
+    t.view.toggleNode(key(COMPOSERS), false);
+    t.tree.mockClear();
+    t.bump();
+    await settle();
+    expect(t.tree.mock.calls.map(([ref]) => (ref === null ? 'roots' : nodeKey(ref)))).toEqual([
+      'roots',
+      key(COVERS),
+      key(DEPECHE),
+    ]);
+    expect(t.view.selectedKey).toBe(key(SONGS));
+    t.tree.mockClear();
+    await open(t, COMPOSERS);
+    expect(t.tree.mock.calls.map(([ref]) => ref)).toEqual([COMPOSERS.ref]);
+    expect(labels(t)).toContain('Hubbard, Rob');
+    t.done();
+  });
+
+  it('asks for a node opened while a tree without its children was on its way', async () => {
+    const t = await loaded();
+    await open(t, COMPOSERS);
+    t.view.toggleNode(key(COMPOSERS), false);
+    const roots = deferred<readonly TreeNodeInfo[]>();
+    t.tree.mockImplementationOnce(() => roots.promise);
+    t.bump();
+    await settle();
+    await open(t, COMPOSERS);
+    t.tree.mockClear();
+    roots.resolve(ROOTS);
+    await settle();
+    expect(t.tree.mock.calls.map(([ref]) => ref)).toEqual([COMPOSERS.ref]);
+    expect(labels(t)).toContain('Hubbard, Rob');
     t.done();
   });
 });

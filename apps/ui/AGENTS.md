@@ -27,8 +27,12 @@ holds no model of its own: core is the authority, and persistence is a process b
 - **The Browser is titled "Library" on screen.** The code keeps `browser` (`browserOpen`, the
   `browser/` folder); the panel nested inside it is "Browse".
 - **The Browser's collection state is one controller**, `src/browser/collection-view.svelte.ts`
-  (tree, table pages, sort, open files). `App.svelte` hands it `AppCore`'s queries as callbacks, so
-  neither it nor the compositions import core's state.
+  (search, table pages, sort, open files, with the tree it holds in `collection-tree.svelte.ts`).
+  `App.svelte` hands it `AppCore`'s queries as callbacks, so neither it nor the compositions import
+  core's state.
+- **Every tree and table question on its way carries the same search.** Storage gives a search up as
+  soon as a question with another text arrives, so a new question must use the controller's current
+  search and drop the replies to the old one.
 - **The renderer persists nothing.** `localStorage`, `sessionStorage` and `indexedDB` are lint errors.
 - **Escape belongs to the settings dialog.** `keyboard.ts` removes every Escape binding from the key map
   it resolves against; the dialog's native `cancel` closes settings. A picker or tooltip open inside

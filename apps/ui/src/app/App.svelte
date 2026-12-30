@@ -44,7 +44,7 @@
   });
 
   const collection = createCollectionView({
-    tree: (node) => core.tree(node, null),
+    tree: (node, search) => core.tree(node, search),
     rows: (query) => core.rows(query),
     subtunes: (sidHash) => core.subtunes(sidHash),
     select: (selection) => core.select(selection),
