@@ -1316,6 +1316,21 @@ describe('search', () => {
     t.done();
   });
 
+  it('tries a failed search again on any edit, one that asks for the same things too', async () => {
+    const t = await loaded();
+    t.rows.mockRejectedValueOnce(new Error('storage did not answer'));
+    await type(t, 'rob');
+    expect(t.view.searchFailed).toBe(true);
+    t.rows.mockClear();
+
+    // A space changes nothing that is searched for, and the notice says to change the text.
+    await type(t, 'rob ');
+
+    expect(asked(t).map((query) => query.search)).toEqual(['rob ']);
+    expect(t.view.searchFailed).toBe(false);
+    t.done();
+  });
+
   it('asks again only for the roots, the open nodes and the way down to the selection', async () => {
     const t = await loaded();
     await open(t, COMPOSERS);

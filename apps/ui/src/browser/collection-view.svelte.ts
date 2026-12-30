@@ -733,7 +733,8 @@ export function createCollectionView(options: CollectionViewOptions): Collection
     searchText = text;
     const parsed = parseSearch(text);
     const next = JSON.stringify(parsed);
-    if (next === terms) return;
+    // After a failure any edit tries again, as the notice asks.
+    if (next === terms && !searchFailed) return;
     terms = next;
     if (parsed === null) {
       browse();
