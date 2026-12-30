@@ -1,5 +1,6 @@
 // Times the Browser's interactions in the running development app, over CDP:
-//   node apps/desktop/tooling/measure-browser.mjs [--runs 5] [--source C64Music] [--only select,sort,jump,scroll]
+//   node apps/desktop/tooling/measure-browser.mjs [--runs 5] [--source C64Music]
+//     [--only select,sort,jump,scroll,search]      without --only: every one but search
 // Start the app (`node .claude/skills/dev-app/scripts/start.mjs`) and add the collection first: the
 // app's `__liveSidDev.addFolder(path)` hook does it without the OS dialog. Measured, each `--runs`
 // times (a scroll run is the five flings below, down and up):
@@ -11,6 +12,11 @@
 // covered by rows that hold data, with a MutationObserver and `performance.now()`. The Browser is not
 // changed for it. It prints one JSON report with the worst ms per interaction and exits 1 when any is
 // over the 50 ms bar (or never rendered), 2 when it cannot attach.
+//   search  each of `SEARCH_TEXTS` typed into the search box a key every `TYPING_MS`, timed from the
+//           last keystroke to the matching rows drawn and to the tree's count of All drawn, the box's
+//           pause included, with the gaps between frames while typing. It needs no `--source`, and
+//           its figures never set the exit code.
+import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { findAppPage } from './app-page.mjs';
 
@@ -18,6 +24,21 @@ const BUDGET_MS = 50;
 const GIVE_UP_MS = 8000;
 const FLINGS_PX = [3000, 12000, 60000, -30000, 240000];
 const WHEEL_STEP_PX = 240;
+/** From narrow to broad. */
+const SEARCH_TEXTS = ['monty on the run', 'last ninja', 'commando', 'hubbard', 'com', 'c'];
+/** A search with no match, made before each timed one so that none is answered from a kept result. */
+const OTHER_SEARCH = 'qzxqzx';
+/** Between two keys: about 80 words a minute. */
+const TYPING_MS = 150;
+/** The pause the box waits out before it asks, read from where it is set. */
+const SEARCH_PAUSE_MS = Number(
+  /SEARCH_PAUSE_MS = (\d+)/.exec(
+    readFileSync(
+      new URL('../../ui/src/browser/collection-view.svelte.ts', import.meta.url),
+      'utf8',
+    ),
+  )?.[1],
+);
 
 function option(name, fallback) {
   const at = process.argv.indexOf(`--${name}`);
@@ -27,6 +48,7 @@ function option(name, fallback) {
 const RUNS = Number(option('runs', '5'));
 const SOURCE = option('source', 'C64Music');
 const ONLY = new Set(option('only', 'select,sort,jump,scroll').split(','));
+const BROWSING = ['select', 'sort', 'jump', 'scroll'].some((kind) => ONLY.has(kind));
 const log = (message) => console.error(`[measure] ${message}`);
 
 /** Runs in the page: the observer that times an interaction to its rows rendered. */
@@ -90,6 +112,16 @@ function installHarness(giveUpMs) {
       default:
         return false;
     }
+  }
+
+  /** What the table's pane says of its search: a new element each time another search lands. */
+  const searchStatus = () => document.querySelector('.pane > [role="status"] > span');
+
+  /** The count All shows in the tree, where it stays however far the tree has scrolled. */
+  function allCount() {
+    const all = document.querySelector('[role="tree"] [role="treeitem"]');
+    const count = /, ([\d,]+)$/.exec(all?.getAttribute('aria-label') ?? '');
+    return count === null ? null : Number(count[1].replaceAll(',', ''));
   }
 
   const STARTS = { select: 'click', sort: 'click', end: 'keydown', home: 'keydown' };
@@ -193,6 +225,77 @@ function installHarness(giveUpMs) {
       }
       this.pending = promise;
     },
+    /** What the pane says of the search it shows: nothing while browsing. */
+    said: () => searchStatus()?.textContent ?? '',
+    /**
+     * Starts watching the typing of `text` into the search box; `result()` settles with the time from
+     * its last keystroke to the matching rows and to the tree's count, and the gaps between frames.
+     */
+    armSearch(text) {
+      disarm();
+      const box = document.querySelector('input[type="search"]');
+      const frames = [];
+      let typed = null;
+      let before = null;
+      let rowsMs = null;
+      let treeMs = null;
+      let matches = null;
+      let settle = () => undefined;
+      this.pending = new Promise((resolve) => {
+        settle = resolve;
+      });
+      const finish = () => {
+        disarm();
+        settle({ rowsMs, treeMs, matches, frames });
+      };
+
+      const check = () => {
+        if (typed === null || (rowsMs !== null && treeMs !== null)) return;
+        const status = searchStatus();
+        // An earlier part of the text can have landed before the last key: wait for one after it.
+        if (status === before) return;
+        const landed = /^([\d,]+) tunes? match/.exec(status?.textContent ?? '');
+        if (landed === null) return;
+        matches = Number(landed[1].replaceAll(',', ''));
+        if (rowsMs === null && rendered()) rowsMs = performance.now() - typed;
+        if (treeMs === null && allCount() === matches) treeMs = performance.now() - typed;
+      };
+
+      const observer = new MutationObserver(check);
+      observer.observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        characterData: true,
+      });
+      const onedit = (event) => {
+        if (event.target !== box || box.value !== text) return;
+        typed = event.timeStamp;
+        before = searchStatus();
+      };
+      document.addEventListener('input', onedit, true);
+
+      let watching = true;
+      let last = null;
+      // The frames that draw the result are still to come when it is first seen in the page.
+      let framesLeft = 2;
+      let raf = requestAnimationFrame(function tick(now) {
+        if (last !== null) frames.push(now - last);
+        last = now;
+        check();
+        if (rowsMs !== null && treeMs !== null && framesLeft-- === 0) finish();
+        else if (watching) raf = requestAnimationFrame(tick);
+      });
+      const giveUp = setTimeout(finish, giveUpMs + text.length * 1000);
+      disarm = () => {
+        watching = false;
+        cancelAnimationFrame(raf);
+        clearTimeout(giveUp);
+        observer.disconnect();
+        document.removeEventListener('input', onedit, true);
+        disarm = () => undefined;
+      };
+    },
     /** Marks now as the start, for an interaction that is not an input event. */
     begin: () => undefined,
     pending: Promise.resolve(null),
@@ -208,7 +311,8 @@ function installHarness(giveUpMs) {
       for (let top = 0; ; top += step) {
         tree.scrollTop = top;
         await frame();
-        const canvasTop = tree.firstElementChild.getBoundingClientRect().top;
+        // Where the scrolled content starts: the tree's first child is the row stuck to its top.
+        const contentTop = tree.getBoundingClientRect().top - tree.scrollTop;
         for (const el of tree.querySelectorAll('[role="treeitem"]:not([data-pinned])')) {
           const name = el.getAttribute('aria-label') ?? '';
           const count = /, ([\d,]+)$/.exec(name);
@@ -217,7 +321,7 @@ function installHarness(giveUpMs) {
             level: Number(el.getAttribute('aria-level')),
             label: el.querySelector('.label')?.textContent ?? name,
             count: count === null ? 0 : Number(count[1].replaceAll(',', '')),
-            y: el.getBoundingClientRect().top - canvasTop,
+            y: el.getBoundingClientRect().top - contentTop,
           });
         }
         if (top > tree.scrollHeight) break;
@@ -310,41 +414,66 @@ try {
   process.exit(2);
 }
 
-const samples = {
-  select: [],
-  sort: [],
-  scroll: [],
-  'jump-end': [],
-  'jump-home': [],
-  'jump-middle': [],
-};
-let report;
-let page;
-try {
-  page = findAppPage(browser.contexts().flatMap((context) => context.pages()));
-  if (page === undefined) throw new Error('the app has no window yet');
-  const hooked = await page.evaluate(() => globalThis.__liveSidDev !== undefined);
-  if (!hooked) throw new Error('the page has no __liveSidDev: the app is in production mode');
+const tenth = (ms) => Math.round(ms * 10) / 10;
 
-  // A minimized or covered window is throttled to about a frame a second: nothing measured would mean much.
-  const frameRate = await page.evaluate(
-    () =>
-      new Promise((resolve) => {
-        let frames = 0;
-        const started = performance.now();
-        requestAnimationFrame(function count() {
-          frames++;
-          if (performance.now() - started < 1000) requestAnimationFrame(count);
-          else resolve(frames);
-        });
-      }),
-  );
-  if (frameRate < 20)
-    throw new Error(
-      `the window draws ${frameRate} frames a second: restore it and keep it visible`,
-    );
+/** The median and worst of the times that were drawn, or null when none was. */
+function spread(values) {
+  const timed = values.filter((ms) => ms !== null);
+  if (timed.length === 0) return null;
+  return { medianMs: tenth(median(timed)), worstMs: tenth(Math.max(...timed)) };
+}
 
-  await page.evaluate(installHarness, GIVE_UP_MS);
+/** Types each search, `RUNS` times over, and leaves the box empty. */
+async function measureSearch(page) {
+  const box = page.locator('input[type="search"]');
+  /** Until the table is browsing again. */
+  const cleared = async () => {
+    await box.focus();
+    if ((await box.inputValue()) !== '') await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !/match/.test(globalThis.__browserMeasure.said()));
+    await page.waitForTimeout(500);
+  };
+  /** Has storage keep another search than the one to time, and leaves the box empty. */
+  const forget = async () => {
+    await box.fill(OTHER_SEARCH);
+    await page.waitForFunction(() => /^0 tunes match/.test(globalThis.__browserMeasure.said()));
+    await cleared();
+  };
+  const texts = [];
+  for (const text of SEARCH_TEXTS) {
+    const runs = [];
+    for (let run = 0; run < RUNS; run++) {
+      await forget();
+      await page.evaluate((typed) => globalThis.__browserMeasure.armSearch(typed), text);
+      await page.keyboard.type(text, { delay: TYPING_MS });
+      runs.push(await page.evaluate(() => globalThis.__browserMeasure.result()));
+    }
+    const frames = runs.flatMap((run) => run.frames);
+    const missed = runs.filter((run) => run.rowsMs === null || run.treeMs === null).length;
+    texts.push({
+      text,
+      matches: runs.find((run) => run.matches !== null)?.matches ?? null,
+      rows: spread(runs.map((run) => run.rowsMs)),
+      tree: spread(runs.map((run) => run.treeMs)),
+      frames: { medianMs: tenth(median(frames)), longestMs: tenth(Math.max(...frames)) },
+      ...(missed > 0 ? { neverDrawn: missed } : {}),
+    });
+    log(`search ${text} done`);
+  }
+  await cleared();
+  return { runs: RUNS, pauseMs: SEARCH_PAUSE_MS, typingMs: TYPING_MS, texts };
+}
+
+/** The selects, sorts, jumps and scrolls that `--only` names, and whether all are within budget. */
+async function measureBrowsing(page) {
+  const samples = {
+    select: [],
+    sort: [],
+    scroll: [],
+    'jump-end': [],
+    'jump-home': [],
+    'jump-middle': [],
+  };
   const tree = page.getByRole('tree', { name: 'Collection' });
   const table = page.getByRole('treegrid', { name: 'Tunes' });
 
@@ -538,7 +667,7 @@ try {
   const worstOf = Object.values(interactions).map((entry) =>
     entry.worstMs === null ? Infinity : entry.worstMs,
   );
-  report = {
+  return {
     budgetMs: BUDGET_MS,
     ok: worstOf.every((ms) => ms <= BUDGET_MS),
     runs: RUNS,
@@ -547,6 +676,38 @@ try {
     rowsOnScreen: grid.visibleRows,
     interactions,
   };
+}
+
+let report;
+let page;
+try {
+  page = findAppPage(browser.contexts().flatMap((context) => context.pages()));
+  if (page === undefined) throw new Error('the app has no window yet');
+  const hooked = await page.evaluate(() => globalThis.__liveSidDev !== undefined);
+  if (!hooked) throw new Error('the page has no __liveSidDev: the app is in production mode');
+
+  // A minimized or covered window is throttled to about a frame a second: nothing measured would mean much.
+  const frameRate = await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        let frames = 0;
+        const started = performance.now();
+        requestAnimationFrame(function count() {
+          frames++;
+          if (performance.now() - started < 1000) requestAnimationFrame(count);
+          else resolve(frames);
+        });
+      }),
+  );
+  if (frameRate < 20)
+    throw new Error(
+      `the window draws ${frameRate} frames a second: restore it and keep it visible`,
+    );
+
+  await page.evaluate(installHarness, GIVE_UP_MS);
+  const browsing = BROWSING ? await measureBrowsing(page) : undefined;
+  const search = ONLY.has('search') ? await measureSearch(page) : undefined;
+  report = { ...browsing, ...(search === undefined ? {} : { search }) };
 } catch (error) {
   console.error(`[measure] failed: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 2;
@@ -558,5 +719,5 @@ try {
 
 if (report !== undefined) {
   console.log(JSON.stringify(report, null, 2));
-  if (!report.ok) process.exitCode = 1;
+  if (report.ok === false) process.exitCode = 1;
 }

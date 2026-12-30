@@ -11,7 +11,9 @@
 // search: opens the copy, fills the search index if it needs it, and asks through the built query worker
 // for the first page of All by best match and the tree's roots of each of `SEARCHES`, `REPEATS` times
 // with the result kept from the last one out of the way. It reports the median and worst ms of each, the
-// matches, and how long a "commando" sent right behind a "c" takes. It passes or fails nothing.
+// matches, the longest step of each (the longest the search went without asking whether a newer one had
+// replaced it, on a connection that has kept nothing), and how long a "commando" sent right behind a
+// "c" takes. It passes or fails nothing.
 // It is not run in CI.
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,6 +22,7 @@ import { backup, DatabaseSync } from 'node:sqlite';
 import { ALL_NODE } from '@live-sid/core';
 import { RSID_12345, sidBytes, withTitle } from '../dist/__fixtures__/sids.js';
 import { createCollection } from '../dist/collection/collection.js';
+import { createWorkerAnswers } from '../dist/collection/query-protocol.js';
 import { createQueryWorker } from '../dist/collection/query-worker.js';
 import { createRemovalWorker } from '../dist/collection/removal-worker.js';
 import { createWriteTurns } from '../dist/collection/slices.js';
@@ -180,6 +183,41 @@ async function timed(ask) {
   return { reply, ms: performance.now() - started };
 }
 
+/**
+ * The longest stretch `text` is worked on without asking whether it has been replaced: its first page
+ * and the tree's roots, answered here as the worker answers them, on a connection that has kept nothing.
+ */
+function longestStep(dbPath, text) {
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  // The query worker's cache and map.
+  db.exec('PRAGMA cache_size = -65536');
+  db.exec('PRAGMA mmap_size = 1073741824');
+  let last = 0;
+  let worst = 0;
+  const step = () => {
+    const now = performance.now();
+    worst = Math.max(worst, now - last);
+    last = now;
+    return false;
+  };
+  try {
+    const answer = createWorkerAnswers(db, new Int32Array(1), { abandoned: step });
+    const query = { node: ALL_NODE, search: text, sort: null, offset: 0, limit: PAGE };
+    for (const request of [
+      { kind: 'rows', id: 1, query, searchNumber: 0 },
+      { kind: 'tree', id: 2, node: null, search: text, searchNumber: 0 },
+    ]) {
+      last = performance.now();
+      const reply = answer(request);
+      step();
+      if (reply.kind === 'failed') throw new Error(reply.reason);
+    }
+  } finally {
+    db.close();
+  }
+  return worst;
+}
+
 async function search(dbPath) {
   const db = openDatabase(dbPath);
   const count = (table) => Number(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n);
@@ -212,12 +250,14 @@ async function search(dbPath) {
         pages.push(first.ms);
         roots.push((await timed(() => worker.tree(null, text))).ms);
       }
+      const steps = Array.from({ length: REPEATS }, () => longestStep(dbPath, text));
       searches.push({
         search: text,
         matches: found.total,
         partial: found.partial,
         page: spread(pages),
         roots: spread(roots),
+        longestStep: spread(steps),
       });
     }
 

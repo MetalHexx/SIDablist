@@ -391,6 +391,14 @@ describe.each<[string, QueriesOptions]>([
 });
 
 describe('abandoning a search', () => {
+  it('stops one whose matches are already in order while it builds the rows of a page', () => {
+    let replaced = false;
+    const queries = createQueries(world.db, { abandoned: () => replaced });
+    rowsOf(queries, 'hubbard');
+    replaced = true;
+    expect(() => rowsOf(queries, 'hubbard')).toThrow(SearchAbandoned);
+  });
+
   it('stops it at any step, and keeps nothing half-made', () => {
     const composers: NodeRef = { grouping: 'composers', path: ['Rob Hubbard'] };
     const questions: ((queries: Queries) => unknown)[] = [

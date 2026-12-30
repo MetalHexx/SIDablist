@@ -2,8 +2,8 @@
 
 How fast the Browser answers on the whole High Voltage SID Collection (HVSC #86, 61,722 files), and
 whether reading it makes a frame late. Nothing here runs in CI and HVSC is never committed. Follow it
-when a change touches the collection's queries or indexes (`apps/storage/src/index/`), the reader, the
-Browser's controller (`apps/ui/src/browser/collection-view.svelte.ts`) or the virtualised tree and grid.
+when a change touches the collection's queries or indexes (`apps/storage/src/index/`), search
+(`apps/storage/src/search/`), removal, the reader, the Browser's controller (`apps/ui/src/browser/collection-view.svelte.ts`) or the virtualised tree and grid.
 
 The bar is 50 ms for every interaction once a folder has been read, and no late frame while it is
 read. Mid-read times over 50 ms are accepted (R10, 2026-12-29). The numbers below are from one session
@@ -49,7 +49,7 @@ on one machine; the last section lists what they do not show.
    `node apps/storage/scripts/bench-collection.mjs <scratch>/C64Music`.
 9. **Clean up.** Every run needs a user-data folder of its own, and the read leaves a database of
    about 300 MB in it: delete it. Remove the scratch sources (`__liveSidDev.removeSource(id)`; alone,
-   61,722 places go in about a second, beside another folder in minutes), stop the app if you started it,
+   61,722 places go in one to two seconds, alone or beside a small folder), stop the app if you started it,
    delete the scratch folder.
 
 ### What `measure-browser.mjs` measures
@@ -57,9 +57,11 @@ on one machine; the last section lists what they do not show.
 It attaches over CDP, adds nothing to the app, and times each interaction inside the page with
 `performance.now()` and a `MutationObserver`, from the input event to the moment the table's visible
 area is covered by rows that hold their data (no placeholder, no gap), layout included and the paint
-not. `--runs N` repeats each (a scroll run is the five flings, so five samples a run); `--only select,sort,jump,scroll` runs some; `--source` names the
-collection's source. It prints one JSON report with the worst and median ms per interaction and exits 1
-when any is over 50 ms or never rendered.
+not. `--runs N` repeats each (a scroll run is the five flings, so five samples a run); `--only
+select,sort,jump,scroll,search` runs some; `--source` names the collection's source. It prints one JSON
+report with the worst and median ms per interaction and exits 1 when any is over 50 ms or never rendered.
+`search` runs only when `--only` names it, needs no source and never sets the exit code (see
+[Search and removal](#search-and-removal-on-all-of-hvsc)).
 
 | Interaction | What is done                                                                                                            |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -161,6 +163,130 @@ A worst gap of 20 to 21 ms is the frame interval itself. The fixture is one tune
 on a fake output, on a machine with OBS, Ableton Live and Traktor running; a real TeensyROM and the
 listening check of [`live-sid-proof.md`](./live-sid-proof.md) were not part of this.
 
+## Search and removal on all of HVSC
+
+Measured 2026-12-30 on the machine above, with OBS and Ableton Live running and the disk full but for
+8 GB, on a copy of an installed library: one folder, 61,722 tunes, taken with `backup()` from a
+read-only connection. The app ran on that copy with a user-data folder of its own. The timings ran one
+at a time.
+
+### How each figure is taken
+
+- **Storage:** `pnpm build`, then `node apps/storage/scripts/bench-library.mjs <copy> --only fill`,
+  `search` or `removal`. For `fill` the copy is first taken back to a library from before search: drop
+  `search` and `search_tunes`, set `user_version` to 10 and `VACUUM`.
+- **The box, in the app:** `node apps/desktop/tooling/measure-browser.mjs --only search` types each text
+  a key every 150 ms and times, in the page, from the last keystroke to the matching rows drawn and to
+  All's count in the tree drawn. The box's 100 ms pause is in the time. Before each run another search is
+  made, so that none is answered from the result storage kept. It takes about a minute.
+- **Late frames:** the fixture tune of the procedure above (25 minutes here) plays on the fake output,
+  is started afresh for each window, and `lateFrames` is read at the window's end, 30 s in. The windows
+  are: nothing else; typing searches into the box, with a pause and Escape after each; and
+  `removeSource` of the 61,722 tunes, beside the fixture's folder of one.
+- **Reading:** about 5,000 files (every twelfth of the collection, copied out) read into an empty
+  database by storage's `createCollection` in Node, no app, with this branch's build and with `main`'s
+  (`0dfc2c0`), five times each, turn about. Give copies a new modified time: a copy keeps the old one,
+  and Windows' temporary-file cleanup deleted them from the temp folder mid-run.
+
+### The index, on a library that has none
+
+| Run | Filled in | Longest wait of the thread | Database grew by |
+| --- | --------: | -------------------------: | ---------------: |
+| 1   |    20.7 s |                     124 ms |          23.4 MB |
+| 2   |    15.2 s |                      44 ms |          23.4 MB |
+
+The wait is the longest a timer on the thread was held up: it is what a message to storage can wait
+while the index is filled.
+
+### Search in storage (`bench-library.mjs --only search`)
+
+The first page of All by best match, and the tree's roots, each five times. A **step** is the longest a
+search goes without asking whether a newer one has replaced it, measured on a connection that has kept
+nothing.
+
+| Search          | Matches | Page median ms | Page worst ms | Roots median ms | Longest step, worst ms |
+| --------------- | ------: | -------------: | ------------: | --------------: | ---------------------: |
+| `commando`      |      81 |           20.3 |          28.3 |             4.6 |                    5.6 |
+| `hubbard`       |     504 |           26.0 |          31.1 |            12.3 |                    6.1 |
+| `last ninja`    |      66 |           18.1 |          24.6 |             5.0 |                    3.8 |
+| `"last ninja"`  |      65 |           13.4 |          14.3 |             4.3 |                    6.7 |
+| `comm`          |     800 |           25.2 |          31.1 |            17.2 |                    5.3 |
+| `com`           |   3,792 |           24.6 |         105.2 |            56.0 |                   10.2 |
+| `co`            |   8,983 |           25.6 |          32.3 |           100.5 |                   13.0 |
+| `c`             |  23,180 |           42.2 |          43.2 |           234.8 |                   13.3 |
+| `s`             |  34,146 |           57.2 |          62.7 |           366.5 |                   14.3 |
+| `the`           |  14,366 |           38.0 |          44.5 |           166.8 |                   16.8 |
+| `monty depeche` |     290 |           22.8 |          28.2 |             6.3 |                    3.3 |
+
+`monty depeche` has no tune with both words. A `commando` sent 20 ms behind a `c` was answered in
+11.7 ms (worst 15.0), and the `c` was given up all five times.
+
+**Fixed here: a page's rows were one step.** A search asked for the last time before it built the rows
+of its page, up to 200 of them. A run of the old code under the same load had worst steps of 9 to 23 ms
+across these searches, against 3 to 17 ms above. `queries.rows` now asks between each 20 rows.
+
+### The box, in the app (`measure-browser.mjs --only search`, five runs each)
+
+| Typed              | Matches | Rows median ms | Rows worst ms | Longest frame while typing ms |
+| ------------------ | ------: | -------------: | ------------: | ----------------------------: |
+| `monty on the run` |      31 |            129 |           134 |                          19.9 |
+| `last ninja`       |      66 |            121 |           122 |                          10.3 |
+| `commando`         |      81 |            133 |           136 |                          11.1 |
+| `hubbard`          |     504 |            144 |           146 |                          11.0 |
+| `com`              |   3,792 |            177 |           193 |                          10.6 |
+| `c`                |  23,180 |            336 |           349 |                          10.2 |
+
+The tree's count was drawn with the rows, within 0.1 ms: the two are swapped in together. The window
+drew a frame every 10 ms (the median), so typing dropped at most one frame. The same text asked again,
+with no other search between, is answered from the kept result: `c` was then 143 ms.
+
+### Late frames while searching and removing
+
+| What ran beside the tune              | Windows | Late frames |       Worst gap |
+| ------------------------------------- | ------: | ----------: | --------------: |
+| nothing                               |       3 |     0, 0, 0 | 20.3 to 20.6 ms |
+| typing (115 keys, 15 searches a time) |       2 |        0, 0 | 20.1 to 20.2 ms |
+| the 61,722 tunes removed              |       1 |           0 |         20.3 ms |
+
+A first window with nothing else, in which the newly added tune started late, is left out.
+
+### Removal
+
+Beside a folder of one file, the 61,722 places went in **1.7 s** (`bench-library.mjs --only removal`),
+in one transaction on the removal worker; the longest wait of storage's main thread was 119 ms. In the
+app, All went from 61,723 to 1 within 3 s of the call. Removing beside another folder used to take
+minutes.
+
+### What the index costs a read
+
+| Build       | Five reads of 5,000 files, s | Median s | Database |
+| ----------- | ---------------------------- | -------: | -------: |
+| `main`      | 14.8, 19.2, 15.5, 13.8, 18.9 |     15.5 |  20.5 MB |
+| this branch | 21.4, 20.0, 20.6, 16.1, 17.9 |     20.0 |  22.0 MB |
+
+On the medians the index makes a read about a third longer. The runs spread as far as the difference:
+read side by side, the pairs differed by -1.0 to +6.6 s.
+
+### What these figures do not show
+
+- **A broad search's counts take hundreds of ms.** Its steps are short, but the tree's roots of one
+  letter are 235 to 370 ms of work, about half of it for `c` in counting every node the matches are in,
+  which the source folders' counts come from. The rows wait for them.
+- **The worst steps left, 13 to 17 ms, were not traced.** A probe of the same searches found none over
+  11 ms.
+- **A loaded machine is far slower.** A first run of the search bench, made just after a build, was 2 to
+  5 times slower throughout, with steps up to 72 ms before the fix. The tables above are from a quieter
+  run.
+- **One library, one source, no duplicate tunes.** A search with a node chosen or a column sorted was
+  not timed.
+- **The reading figures are storage alone,** without HVSC's documents, the app or the page's queries.
+- **The typing is a script's,** at one speed, and paint is not timed. The late-frame windows are 30 s
+  each, on a fake output.
+- **The Browser's own interactions, run once on this branch** (`--runs 1 --source "SID Music"`, this
+  library, a smaller window) were medians of 33 ms for select and sort, against 14 and 12 ms in the
+  table above, a worst of 37 ms, and 50.0 ms for the one jump to the middle. All are within the bar;
+  the two sets are not comparable, and the difference was not looked into.
+
 ## What was found, and what was done
 
 - **Every change to the app's snapshot re-asked and rebuilt the whole Browse tree and the table's
@@ -186,7 +312,8 @@ listening check of [`live-sid-proof.md`](./live-sid-proof.md) were not part of t
   every 2 s. How long the storage thread went without looking at the link, measured inside it (the
   longest of each second of a read, over 100 s): 70 to 100 ms before the pass, then with the count
   fixed a median of 81 and a worst of 117 with 8-row chunks, and 58 and 81 with 4. Four rows read
-  23% slower (19,000 files in 100 s against 24,800), and a removal takes about twice as long.
+  23% slower (19,000 files in 100 s against 24,800), and a removal that goes a few rows at a time takes
+  about twice as long. A large one no longer goes that way (below).
 - **The Browser's queries run in a worker.** `tree`, `rows` and `subtunes` are answered by
   `apps/storage/src/query.worker.ts`, on a read-only connection of its own beside the writer's (WAL),
   started by storage's `process.ts`. After a read the cold deep jump is gone and every interaction is

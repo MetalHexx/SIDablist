@@ -76,6 +76,9 @@ holds no model of its own: core is the authority, and persistence is a process b
   (`timing()`), the end-to-end specs in `apps/desktop/e2e/` and
   [`docs/live-sid-browser-performance.md`](../../docs/live-sid-browser-performance.md) call them on the
   running page, and break with no compile error.
+- **Changed the search box, `SEARCH_PAUSE_MS`, `TunePane`'s status or `.pane`, or the tree's or
+  table's markup?** `apps/desktop/tooling/measure-browser.mjs` reads them off the running page (the
+  pause off the source) and runs only by hand, so it breaks unnoticed. Run it, with `--only search` too.
 - **Changed the top bar's height, or the theme's `window` colors?** Main reads the same data for the
   first paint; `chrome.ts` must keep sending the same values. Detail:
   [`apps/design-system/AGENTS.md`](../design-system/AGENTS.md).

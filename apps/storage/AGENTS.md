@@ -193,7 +193,8 @@ owns no opinion about what a valid settings record is.
   `for…of`, which closes it when a step throws; an iterator stepped by hand and left open goes on reading the old
   state after `COMMIT`, with no error.
 - **SQLite cannot be interrupted, so a search is cut into steps.** The searcher asks `abandoned` at least every
-  10 ms and throws `SearchAbandoned`, keeping nothing half-made; keep new work in it to that. The client numbers
+  10 ms and throws `SearchAbandoned`, keeping nothing half-made, and `queries.rows` asks between the rows of a
+  search's page; keep new work in either to that (`bench-library.mjs` reports the longest step). The client numbers
   the searches in a `SharedArrayBuffer`, raised before it posts a request with a different text, and the worker
   fails a `tree` or `rows` request with an old number. `subtunes` is never abandoned, nor is anything in-thread.
 - **A tune with two places is a row for each under Sources, and the sort index has one entry for it.** A page is read

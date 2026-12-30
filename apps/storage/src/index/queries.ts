@@ -25,7 +25,15 @@ import {
   type Grouping,
 } from './groupings.js';
 import { GROUPING_ROOT, MEMBER_KEY, TOP_LEVEL } from './index-store.js';
-import { createSearcher, type NodeFilter, type SearchResult } from '../search/searcher.js';
+import {
+  createSearcher,
+  SearchAbandoned,
+  type NodeFilter,
+  type SearchResult,
+} from '../search/searcher.js';
+
+/** Rows of a search's page built between two asks of `abandoned`: a whole page takes tens of ms. */
+const ROWS_PER_STEP = 20;
 
 export interface QueriesOptions {
   /**
@@ -654,11 +662,13 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     if (found !== null) {
       const filter = filterOf(node, query.node);
       const { total, entries } = found.page(filter, query.sort, query.offset, query.limit);
-      return {
-        total,
-        rows: fileRows(entries.map(([hash, place]) => [hash, place, 0])),
-        partial: found.partial,
-      };
+      const built: FileRow[] = [];
+      for (let from = 0; from < entries.length; from += ROWS_PER_STEP) {
+        if (options.abandoned?.()) throw new SearchAbandoned();
+        const step = entries.slice(from, from + ROWS_PER_STEP);
+        built.push(...fileRows(step.map(([hash, place]) => [hash, place, 0])));
+      }
+      return { total, rows: built, partial: found.partial };
     }
     const start = query.offset;
     const count = Math.min(query.limit, node.count - start);
