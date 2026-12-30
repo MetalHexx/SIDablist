@@ -36,9 +36,9 @@
     labels={trail}
     meta={count === null ? undefined : formatTunes(count)}
   />
-  {#if found?.partial}
-    <Notice>No tune has every word. Showing tunes with some of them.</Notice>
-  {/if}
+  <Notice open={found?.partial === true}>
+    No tune has every word. Showing tunes with some of them.
+  </Notice>
   <div class="body">
     {#if found?.total === 0}
       <EmptyState icon="search" title={`Nothing matches “${found.text}”`} />

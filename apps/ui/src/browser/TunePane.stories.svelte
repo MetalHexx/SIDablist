@@ -93,7 +93,10 @@
     await expect(canvas.getByRole('navigation', { name: 'Selection' })).toHaveTextContent('All');
     await expect(canvas.getByText('3 tunes')).toBeInTheDocument();
     await expect(canvas.getByRole('treegrid', { name: 'Tunes' })).toBeInTheDocument();
-    await expect(canvas.getByRole('status').textContent?.trim()).toBe('');
+    // The notice line and the count of matches are there before they have anything to say.
+    const [notice, matches] = canvas.getAllByRole('status');
+    await expect(notice.textContent?.trim()).toBe('');
+    await expect(matches.textContent?.trim()).toBe('');
   }}
 />
 
@@ -108,7 +111,7 @@
   template={stage}
   play={async ({ canvas }) => {
     await expect(canvas.getByRole('treegrid', { name: 'Tunes' })).toBeInTheDocument();
-    await expect(canvas.getByRole('status')).toHaveTextContent('2 tunes match');
+    await expect(canvas.getAllByRole('status')[1]).toHaveTextContent('2 tunes match');
     await expect(canvas.queryByText(/No tune has every word/)).toBeNull();
   }}
 />
@@ -125,7 +128,7 @@
   template={stage}
   play={async ({ canvas }) => {
     await expect(canvas.getByText('1 tune')).toBeInTheDocument();
-    await expect(canvas.getByRole('status')).toHaveTextContent('2 tunes match');
+    await expect(canvas.getAllByRole('status')[1]).toHaveTextContent('2 tunes match');
   }}
 />
 
@@ -139,9 +142,11 @@
   }}
   template={stage}
   play={async ({ canvas }) => {
-    await expect(
-      canvas.getByText('No tune has every word. Showing tunes with some of them.'),
-    ).toBeVisible();
+    const [notice] = canvas.getAllByRole('status');
+    await expect(notice).toHaveTextContent(
+      'No tune has every word. Showing tunes with some of them.',
+    );
+    await expect(notice).toBeVisible();
     await expect(canvas.getByRole('treegrid', { name: 'Tunes' })).toBeInTheDocument();
     await expect(canvas.getByText('1 tune matches')).toBeInTheDocument();
   }}
@@ -159,7 +164,7 @@
   play={async ({ canvas }) => {
     await expect(canvas.getByText('Nothing matches “<b>commmando</b>”')).toBeVisible();
     await expect(canvas.queryByRole('treegrid')).toBeNull();
-    await expect(canvas.getByRole('status')).toHaveTextContent('0 tunes match');
+    await expect(canvas.getAllByRole('status')[1]).toHaveTextContent('0 tunes match');
   }}
 />
 

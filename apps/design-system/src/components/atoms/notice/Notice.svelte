@@ -3,12 +3,16 @@
 
   interface Props {
     children: Snippet;
+    /** Off keeps the line in the page, empty and drawing nothing, so what comes later is announced. */
+    open?: boolean;
   }
 
-  let { children }: Props = $props();
+  let { children, open = true }: Props = $props();
 </script>
 
-<p class="notice" role="status">{@render children()}</p>
+<p class={['notice', { closed: !open }]} role="status">
+  {#if open}{@render children()}{/if}
+</p>
 
 <style>
   @layer components {
@@ -22,6 +26,12 @@
       font-size: var(--text-small);
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+
+    /* No size, and still in the accessibility tree, which `display: none` would take it out of. */
+    .closed {
+      padding: 0;
+      border: 0;
     }
   }
 </style>

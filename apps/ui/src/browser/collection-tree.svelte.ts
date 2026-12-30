@@ -22,6 +22,8 @@ export interface FetchedTree {
   readonly children: readonly (readonly [key: string, list: readonly TreeEntry[]])[];
   /** The nodes whose children were held when it was asked for. */
   readonly held: readonly string[];
+  /** The nodes that could not be asked about and have no children of this search to keep. */
+  readonly failed: readonly string[];
   has(key: string): boolean;
 }
 
@@ -47,6 +49,18 @@ export function createCollectionTree(options: CollectionTreeOptions) {
   /** Bumps when replies still on their way are to be ignored. */
   let gen = 0;
   const loadingKids = new SvelteSet<string>();
+  /** The search each list of children was asked with. */
+  const searchOf = new WeakMap<readonly TreeEntry[], string | null>();
+
+  function toChildren(
+    infos: readonly TreeNodeInfo[],
+    parentKey: string,
+    search: string | null,
+  ): readonly TreeEntry[] {
+    const list = toEntries(infos, parentKey);
+    searchOf.set(list, search);
+    return list;
+  }
 
   /** Every node held, by its key. */
   const index = $derived.by(() => {
@@ -81,14 +95,17 @@ export function createCollectionTree(options: CollectionTreeOptions) {
     const entry = index[key];
     if (entry === undefined || loadingKids.has(key)) return;
     const asked = gen;
+    const search = options.search();
     loadingKids.add(key);
     try {
-      const infos = await options.tree(entry.info.ref, options.search());
+      const infos = await options.tree(entry.info.ref, search);
       if (asked !== gen || index[key] === undefined) return;
-      kids.set(key, toEntries(infos, key));
+      kids.set(key, toChildren(infos, key, search));
     } catch (error) {
       if (asked !== gen) return;
       expanded.delete(key);
+      // What is left from before may be of another search.
+      kids.delete(key);
       options.onerror(error);
     } finally {
       if (asked === gen) loadingKids.delete(key);
@@ -119,8 +136,8 @@ export function createCollectionTree(options: CollectionTreeOptions) {
 
   /**
    * Asks for the roots, then for the children of every node in `wanted`, level by level. It asks
-   * nothing further once the replies are to be ignored. A node that could not be asked about keeps
-   * the children it had.
+   * nothing further once the replies are to be ignored. A node that could not be asked about is
+   * reported, and keeps the children it had only if they were asked with the same search.
    */
   async function fetch(wanted: readonly string[]): Promise<FetchedTree> {
     const asked = gen;
@@ -128,13 +145,21 @@ export function createCollectionTree(options: CollectionTreeOptions) {
     const held = [...kids.keys()];
     const fresh = toEntries(await options.tree(null, search), null);
     const children: (readonly [string, readonly TreeEntry[]])[] = [];
+    const failed: string[] = [];
     const descend = async (list: readonly TreeEntry[]): Promise<void> => {
       await Promise.all(
         list.map(async (entry) => {
           if (asked !== gen || !entry.info.hasChildren || !wanted.includes(entry.key)) return;
           const listed = await options.tree(entry.info.ref, search).then(
-            (infos) => toEntries(infos, entry.key),
-            () => kids.get(entry.key),
+            (infos) => toChildren(infos, entry.key, search),
+            (error: unknown) => {
+              if (asked !== gen) return undefined;
+              options.onerror(error);
+              const last = kids.get(entry.key);
+              if (last !== undefined && searchOf.get(last) === search) return last;
+              failed.push(entry.key);
+              return undefined;
+            },
           );
           if (listed === undefined) return;
           children.push([entry.key, listed]);
@@ -147,7 +172,7 @@ export function createCollectionTree(options: CollectionTreeOptions) {
       [fresh, ...children.map(([, list]) => list)].some((list) =>
         list.some((entry) => entry.key === key),
       );
-    return { roots: fresh, children, held, has };
+    return { roots: fresh, children, held, failed, has };
   }
 
   /** Forgets the children of a node that is no longer in the tree. */
@@ -172,6 +197,8 @@ export function createCollectionTree(options: CollectionTreeOptions) {
   function put(fetched: FetchedTree) {
     roots = fetched.roots;
     for (const [key, list] of fetched.children) kids.set(key, list);
+    // Closed, so that opening it asks again.
+    for (const key of fetched.failed) expanded.delete(key);
     for (const key of fetched.held) {
       if (fetched.children.some(([asked]) => asked === key)) continue;
       // Opened while the tree was on its way: what it shows stays until its own answer.

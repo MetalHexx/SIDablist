@@ -690,6 +690,22 @@ describe('a change to the collection', () => {
     expect(fileEntry(t.view.rowAt(0)).file.rowKey).toBe('h0');
     t.done();
   });
+
+  it('keeps the children of a node it cannot ask about again, and says so', async () => {
+    const t = setup();
+    await settle();
+    t.view.toggleNode(key(COVERS), true);
+    await settle();
+    t.tree.mockImplementation(async (ref) => {
+      if (ref !== null) throw new Error('storage did not answer');
+      return ROOTS;
+    });
+    t.bump();
+    await settle();
+    expect(t.view.treeItems.map((item) => item.info.label)).toContain('Depeche Mode');
+    expect(t.onerror).toHaveBeenCalledWith(new Error('storage did not answer'));
+    t.done();
+  });
 });
 
 /** The matches of each search, node by node; a node that is not listed has none. */
@@ -747,15 +763,22 @@ describe('search', () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
 
-  /** A view over a searchable collection that has loaded. */
+  /** A view over a searchable collection that has loaded. `remove` takes a node out of it. */
   async function loaded() {
     const t = setup();
-    t.tree.mockImplementation(async (ref, search) => treeOf(ref, search));
-    t.rows.mockImplementation(async (query) => rowsOf(query));
+    const gone = new Set<string>();
+    t.tree.mockImplementation(async (ref, search) =>
+      treeOf(ref, search).filter((node) => !gone.has(key(node))),
+    );
+    // As storage does, the rows of a node that is gone are refused.
+    t.rows.mockImplementation(async (query) => {
+      if (gone.has(nodeKey(query.node))) throw new Error('no such node');
+      return rowsOf(query);
+    });
     await settle();
     t.tree.mockClear();
     t.rows.mockClear();
-    return t;
+    return { ...t, remove: (node: TreeNodeInfo) => void gone.add(key(node)) };
   }
 
   type Harness = Awaited<ReturnType<typeof loaded>>;
@@ -1010,13 +1033,62 @@ describe('search', () => {
     const t = await loaded();
     await select(t, SOURCE);
     await type(t, 'rob');
-    t.tree.mockImplementation(async (ref, search) =>
-      treeOf(ref, search).filter((node) => node.ref.grouping !== 'sources'),
-    );
+    t.remove(SOURCE);
     t.view.clearSearch();
     await settle();
+    expect(t.view.found).toBeNull();
     expect(t.view.selectedKey).toBe(ALL_KEY);
     expect(t.view.rowCount).toBe(6000);
+    expect(top(t)).toBe('h0');
+    expect(t.onerror).not.toHaveBeenCalled();
+    t.done();
+  });
+
+  it('gives All when the chosen node goes before a new text is asked for', async () => {
+    const t = await loaded();
+    await type(t, 'ro');
+    await select(t, COVERS);
+    t.remove(COVERS);
+    await type(t, 'rob');
+    expect(t.view.found?.text).toBe('rob');
+    expect(t.view.selectedKey).toBe(ALL_KEY);
+    expect(top(t)).toBe('rob0');
+    expect(t.onerror).not.toHaveBeenCalled();
+    t.done();
+  });
+
+  it('keeps what it had when the rows of a node that is still there cannot be had', async () => {
+    const t = await loaded();
+    await select(t, COVERS);
+    await type(t, 'ro');
+    await select(t, COMPOSERS);
+    t.rows.mockRejectedValueOnce(new Error('storage did not answer'));
+    t.view.clearSearch();
+    await settle();
+    expect(t.onerror).toHaveBeenCalledWith(new Error('storage did not answer'));
+    expect(t.view.found?.text).toBe('ro');
+    expect(top(t)).toBe('ro0');
+    t.done();
+  });
+
+  it('drops the children it cannot ask about for a new text, and says so', async () => {
+    const t = await loaded();
+    await open(t, COMPOSERS);
+    await type(t, 'ro');
+    expect(labels(t)).toContain('Hubbard, Rob');
+    t.tree.mockImplementation(async (ref, search) => {
+      if (ref !== null) throw new Error('storage did not answer');
+      return treeOf(ref, search);
+    });
+    await type(t, 'rob');
+    expect(t.view.found?.text).toBe('rob');
+    expect(labels(t)).not.toContain('Hubbard, Rob');
+    expect(t.onerror).toHaveBeenCalledWith(new Error('storage did not answer'));
+    t.tree.mockImplementation(async (ref, search) => treeOf(ref, search));
+    await open(t, COMPOSERS);
+    expect(t.view.treeItems.find((item) => item.info.label === 'Hubbard, Rob')?.info.count).toBe(
+      25,
+    );
     t.done();
   });
 
@@ -1180,9 +1252,22 @@ describe('search', () => {
     expect(done).not.toHaveBeenCalled();
     reply.resolve(rowsOf({ node: ALL_NODE, search: 'ro', sort: null, offset: 0, limit: 200 }));
     await settle();
-    expect(done).toHaveBeenCalled();
+    expect(done).toHaveBeenCalledWith(true);
     expect(t.view.found?.text).toBe('ro');
     await t.view.settled();
+    t.done();
+  });
+
+  it.each([
+    ['typed in', (view: CollectionView) => view.search('rob')],
+    ['cleared', (view: CollectionView) => view.clearSearch()],
+  ])('gives up a wait once the box is %s', async (_, edit) => {
+    const t = await loaded();
+    t.rows.mockImplementationOnce(() => deferred<RowsPage>().promise);
+    t.view.search('ro');
+    const waited = t.view.settled();
+    edit(t.view);
+    await expect(waited).resolves.toBe(false);
     t.done();
   });
 

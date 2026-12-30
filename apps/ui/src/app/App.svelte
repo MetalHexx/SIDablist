@@ -69,10 +69,10 @@
     });
   });
 
-  /** Down in the box: into the table once it shows what is typed, unless focus has moved on. */
+  /** Down in the box: into the table once it shows what is typed, unless the DJ has typed or moved on. */
   async function enterTable() {
     const box = document.activeElement;
-    await collection.settled();
+    if (!(await collection.settled())) return;
     await tick();
     if (document.activeElement === box) tunePane?.enter();
   }

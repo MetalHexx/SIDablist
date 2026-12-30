@@ -104,8 +104,11 @@ export interface CollectionView {
   /** Takes each edit of the box. */
   search(text: string): void;
   clearSearch(): void;
-  /** Resolves when the table shows what is typed, or could not be asked for it; a waiting pause is cut short. */
-  settled(): Promise<void>;
+  /**
+   * Resolves true when the table shows what is typed, or could not be asked for it; a waiting pause
+   * is cut short. Resolves false as soon as the box is edited again.
+   */
+  settled(): Promise<boolean>;
   toggleRow(id: string, open: boolean): void;
   selectRow(id: string): void;
 }
@@ -205,7 +208,8 @@ export function createCollectionView(options: CollectionViewOptions): Collection
   let turn = 0;
   let pause: ReturnType<typeof setTimeout> | undefined;
   let before: Remembered | null = null;
-  const waiting: (() => void)[] = [];
+  /** The `settled` calls not yet answered. */
+  const waiting: ((unedited: boolean) => void)[] = [];
 
   // ---- tree
 
@@ -637,15 +641,22 @@ export function createCollectionView(options: CollectionViewOptions): Collection
     const firstPage = (node: NodeRef) =>
       options.rows({ node, search, sort: target.sort, offset: 0, limit: PAGE_SIZE });
     try {
-      const [fetched, first] = await Promise.all([tree.fetch(wanted), firstPage(target.ref)]);
+      const [fetched, first] = await Promise.all([
+        tree.fetch(wanted),
+        // Storage refuses a node that has gone: held until the tree says whether that is why.
+        firstPage(target.ref).catch((error: unknown) => ({ error })),
+      ]);
       if (gen !== turn) return;
       let reply = first;
       let node: Chosen = target;
-      const lost = !fetched.has(target.key) || (search !== null && reply.total === 0);
+      const lost =
+        !fetched.has(target.key) || (search !== null && 'total' in reply && reply.total === 0);
       if (target.key !== ALL.key && lost) {
         node = ALL;
         reply = await firstPage(ALL.ref);
         if (gen !== turn) return;
+      } else if ('error' in reply) {
+        throw reply.error;
       }
       pending = null;
       asking = false;
@@ -714,6 +725,7 @@ export function createCollectionView(options: CollectionViewOptions): Collection
 
   function search(text: string) {
     if (!enabled) return;
+    answerWaiting(false);
     searchText = text;
     const parsed = parseSearch(text);
     const next = JSON.stringify(parsed);
@@ -729,17 +741,23 @@ export function createCollectionView(options: CollectionViewOptions): Collection
   }
 
   function clearSearch() {
+    answerWaiting(false);
     searchText = '';
     terms = NO_TERMS;
     browse();
   }
 
-  function release() {
-    if (pause !== undefined || asking) return;
-    for (const done of waiting.splice(0)) done();
+  function answerWaiting(unedited: boolean) {
+    for (const done of waiting.splice(0)) done(unedited);
   }
 
-  function settled(): Promise<void> {
+  /** Answers those waiting, once nothing is waiting out a pause or on its way. */
+  function release() {
+    if (pause !== undefined || asking) return;
+    answerWaiting(true);
+  }
+
+  function settled(): Promise<boolean> {
     if (pause !== undefined) askTyped();
     return new Promise((resolve) => {
       waiting.push(resolve);

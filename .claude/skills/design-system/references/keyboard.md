@@ -14,7 +14,7 @@ Grown as each widget lands; add the entry in the same change as the component.
 | Label, Icon, Badge, Lamp, Readout | none (static)                   | None. A `Lamp` carries its state as visually hidden text; an `Icon` is hidden unless it has a `label`.                                                                                                           |
 | ProgressBar                       | Progress (native `<progress>`)  | None (not focusable). Named by `label`. It adds no `aria-live`: screen readers do not reliably announce a changing value, so a composition announces progress in its own polite `role="status"` text, throttled. |
 | SectionHeading                    | none (static `<h3>`)            | None.                                                                                                                                                                                                            |
-| Notice                            | Status (live region)            | None (not focusable). `role="status"`, so a change to its text is announced politely.                                                                                                                            |
+| Notice                            | Status (live region)            | None (not focusable). `role="status"`: keep it mounted, with `open` off, so that text which comes later is announced politely.                                                                                   |
 
 ## Molecules
 
