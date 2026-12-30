@@ -30,15 +30,18 @@ const SEARCH_TEXTS = ['monty on the run', 'last ninja', 'commando', 'hubbard', '
 const OTHER_SEARCH = 'qzxqzx';
 /** Between two keys: about 80 words a minute. */
 const TYPING_MS = 150;
-/** The pause the box waits out before it asks, read from where it is set. */
-const SEARCH_PAUSE_MS = Number(
-  /SEARCH_PAUSE_MS = (\d+)/.exec(
+/** The pause the box waits out before it asks, read from where it is set: only the search reports it. */
+function searchPauseMs() {
+  const declared = /SEARCH_PAUSE_MS = (\d+)/.exec(
     readFileSync(
       new URL('../../ui/src/browser/collection-view.svelte.ts', import.meta.url),
       'utf8',
     ),
-  )?.[1],
-);
+  );
+  if (declared === null)
+    throw new Error('SEARCH_PAUSE_MS is not declared as a number in the search box');
+  return Number(declared[1]);
+}
 
 function option(name, fallback) {
   const at = process.argv.indexOf(`--${name}`);
@@ -425,6 +428,7 @@ function spread(values) {
 
 /** Types each search, `RUNS` times over, and leaves the box empty. */
 async function measureSearch(page) {
+  const pauseMs = searchPauseMs();
   const box = page.locator('input[type="search"]');
   /** Until the table is browsing again. */
   const cleared = async () => {
@@ -461,7 +465,7 @@ async function measureSearch(page) {
     log(`search ${text} done`);
   }
   await cleared();
-  return { runs: RUNS, pauseMs: SEARCH_PAUSE_MS, typingMs: TYPING_MS, texts };
+  return { runs: RUNS, pauseMs, typingMs: TYPING_MS, texts };
 }
 
 /** The selects, sorts, jumps and scrolls that `--only` names, and whether all are within budget. */
