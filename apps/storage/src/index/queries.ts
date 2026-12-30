@@ -24,7 +24,8 @@ import {
   yearText,
   type Grouping,
 } from './groupings.js';
-import { GROUPING_ROOT, TOP_LEVEL } from './index-store.js';
+import { GROUPING_ROOT, MEMBER_KEY, TOP_LEVEL } from './index-store.js';
+import { createSearcher, type NodeFilter, type SearchResult } from '../search/searcher.js';
 
 export interface QueriesOptions {
   /**
@@ -41,17 +42,26 @@ export interface QueriesOptions {
    * deeper the page. Default 2000.
    */
   readonly nearEnd?: number;
+  /**
+   * For a search: at most this many tunes are looked up and sorted from their own rows rather than
+   * picked out of a pass over every tune. Default 1000.
+   */
+  readonly smallResult?: number;
+  /** Asked at least every 10 ms while a search is worked on; true throws `SearchAbandoned`. */
+  readonly abandoned?: () => boolean;
 }
 
 export interface Queries {
   /**
    * The children of `node`, in display order; `null` is All, the grouping roots, then one node per
-   * source. `search` is not yet applied. Throws for a node that is not there or a malformed search.
+   * source. With a search, counts are of its matches: every root and source is listed, at 0 too,
+   * and beneath a node only the children with a match. Throws for a node that is not there or a
+   * malformed search.
    */
   tree(node: NodeRef | null, search: string | null): readonly TreeNodeInfo[];
   /**
-   * One sorted page of a node's rows, and the node's total. The search is not yet applied, and best
-   * match reads in title order. Throws for a node that is not there or a malformed query.
+   * One sorted page of a node's rows, and the node's total; with a search, of its matches. A node
+   * with none has a total of 0. Throws for a node that is not there or a malformed query.
    */
   rows(query: RowsQuery): RowsPage;
   /** One row per subtune, 1 to N; empty for a tune that is not there. */
@@ -61,10 +71,6 @@ export interface Queries {
 const DEFAULT_SCAN_FROM = 8000;
 const DEFAULT_CHEAP_SCAN_FROM = 1000;
 const DEFAULT_NEAR_END = 2000;
-/** The member table's primary key, named so a probe for one tune in one node cannot fall back to the by-hash index. */
-const MEMBER_KEY = 'sqlite_autoindex_index_members_1';
-/** The order best match reads in while nothing ranks. */
-const UNRANKED: RowSort = { column: 'title', direction: 'ascending' };
 
 const isSearch = (value: unknown): value is string | null =>
   value === null || typeof value === 'string';
@@ -181,10 +187,10 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     'SELECT id, count FROM index_nodes WHERE grouping = ? AND parent = ? AND value = ?',
   );
   const selectChildren = db.prepare(
-    'SELECT value, label, count, 0 AS has_children FROM index_nodes WHERE grouping = ? AND parent = ?',
+    'SELECT id, value, label, count, 0 AS has_children FROM index_nodes WHERE grouping = ? AND parent = ?',
   );
   const selectChildrenWithChildren = db.prepare(
-    `SELECT n.value, n.label, n.count,
+    `SELECT n.id, n.value, n.label, n.count,
        EXISTS (SELECT 1 FROM index_nodes c WHERE c.grouping = n.grouping AND c.parent = n.id) AS has_children
      FROM index_nodes n WHERE n.grouping = ? AND n.parent = ?`,
   );
@@ -298,36 +304,56 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
   const sourceIsOffline = (id: string): boolean =>
     selectSourceStatus.get(id)?.['status'] === 'offline';
 
+  /** The search's matches under a node below the roots: by its bit when it has one. */
+  function matchesIn(
+    found: SearchResult,
+    grouping: Grouping,
+    path: readonly string[],
+    id: number,
+  ): number {
+    const bit = memberBit(grouping, path);
+    return bit === null ? found.countNode(id) : found.countBit(bit);
+  }
+
   function tree(node: NodeRef | null, search: string | null): readonly TreeNodeInfo[] {
     if (!isSearch(search)) throw new Error(`not a search: ${JSON.stringify(search)}`);
-    if (node === null) return roots();
+    // Before anything else is read: it is what takes in the state of the collection.
+    const found = search === null ? null : searcher.search(search);
+    if (node === null) return roots(found);
     const position = resolve(node);
     if (node.grouping === 'all') return [];
     if (node.path.length > 0 && position.id === NO_ROW.id) return [];
     const parent = node.path.length === 0 ? TOP_LEVEL : position.id;
     const grouping = node.grouping as Grouping;
     const offline = grouping === 'sources' && sourceIsOffline(node.path[0]!);
-    const rows = (FLAT.has(grouping) ? selectChildren : selectChildrenWithChildren).all(
-      grouping,
-      parent,
-    );
+    const flat = FLAT.has(grouping);
+    const rows = (flat ? selectChildren : selectChildrenWithChildren).all(grouping, parent);
     return rows
-      .map((row) => ({
-        sort: childKey(grouping, text(row['value']), text(row['label'])),
-        value: text(row['value']),
-        info: {
-          ref: { grouping: node.grouping, path: [...node.path, text(row['value'])] },
-          label: text(row['label']),
-          count: Number(row['count']),
-          hasChildren: Number(row['has_children']) === 1,
-          offline,
-        } satisfies TreeNodeInfo,
-      }))
+      .map((row) => {
+        const value = text(row['value']);
+        const path = [...node.path, value];
+        const id = Number(row['id']);
+        const count = found === null ? Number(row['count']) : matchesIn(found, grouping, path, id);
+        const hasChildren =
+          found === null ? Number(row['has_children']) === 1 : !flat && found.hasMatchBeneath(id);
+        return {
+          sort: childKey(grouping, value, text(row['label'])),
+          value,
+          info: {
+            ref: { grouping: node.grouping, path },
+            label: text(row['label']),
+            count,
+            hasChildren,
+            offline,
+          } satisfies TreeNodeInfo,
+        };
+      })
+      .filter((child) => found === null || child.info.count > 0)
       .sort((a, b) => compare(a.sort, b.sort) || compare(a.value, b.value))
       .map((child) => child.info);
   }
 
-  function roots(): TreeNodeInfo[] {
+  function roots(found: SearchResult | null): TreeNodeInfo[] {
     const counts = new Map(
       selectRoots.all(GROUPING_ROOT).map((row) => [text(row['grouping']), Number(row['count'])]),
     );
@@ -335,14 +361,15 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
       {
         ref: ALL_NODE,
         label: ALL_LABEL,
-        count: tuneCount(),
+        count: found === null ? tuneCount() : found.count,
         hasChildren: false,
         offline: false,
       },
     ];
     for (const grouping of GROUPINGS) {
       if (grouping === 'sources') continue;
-      const count = counts.get(grouping) ?? 0;
+      const count =
+        found === null ? (counts.get(grouping) ?? 0) : found.countBit(memberBit(grouping, [])!);
       nodes.push({
         ref: { grouping, path: [] },
         label: GROUPING_LABELS[grouping],
@@ -354,11 +381,19 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     for (const source of selectSources.all()) {
       const id = text(source['id']);
       const node = selectNode.get('sources', TOP_LEVEL, id);
+      let count = 0;
+      let hasChildren = false;
+      if (node !== undefined) {
+        const nodeId = Number(node['id']);
+        count = found === null ? Number(node['count']) : found.countNode(nodeId);
+        hasChildren =
+          found === null ? selectAnyChild.get(nodeId) !== undefined : found.hasMatchBeneath(nodeId);
+      }
       nodes.push({
         ref: { grouping: 'sources', path: [id] },
         label: text(source['name']),
-        count: Number(node?.['count'] ?? 0),
-        hasChildren: node !== undefined && selectAnyChild.get(Number(node['id'])) !== undefined,
+        count,
+        hasChildren,
         offline: source['status'] === 'offline',
       });
     }
@@ -385,6 +420,18 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
 
   const sortIndex = (column: ColumnId, descending: boolean): string =>
     `tunes_by_${column}${descending ? '_desc' : ''}`;
+
+  const searcher = createSearcher(db, {
+    abandoned: options.abandoned,
+    smallResult: options.smallResult,
+    columnOrder: ({ column, direction }) => {
+      const descending = direction === 'descending';
+      return {
+        index: sortIndex(column, descending),
+        orderBy: orderBy(column, descending, false, false),
+      };
+    },
+  });
 
   /** A node's tunes in order, from its members sorted whole. */
   function sorted(withPlace: boolean, column: ColumnId, descending: boolean): StatementSync {
@@ -488,9 +535,15 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     return { how: 'places' };
   }
 
-  /** The rows `start` to `start + count` of the node, in the order of `query`. */
-  function entriesOf(node: Position, query: RowsQuery, start: number, count: number): Entry[] {
-    const { column, direction } = query.sort ?? UNRANKED;
+  /** The rows `start` to `start + count` of the node, browsed by `sort`. */
+  function entriesOf(
+    node: Position,
+    ref: NodeRef,
+    sort: RowSort,
+    start: number,
+    count: number,
+  ): Entry[] {
+    const { column, direction } = sort;
     const descending = direction === 'descending';
     const entry = (row: Record<string, unknown>, via = 0): Entry => [
       text(row['hash']),
@@ -502,9 +555,9 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     const after = node.count - (start + count);
     const reversed = after < start;
     const skip = reversed ? after : start;
-    const plan = planOf(node, query.node, Math.min(start, after) <= nearEnd);
+    const plan = planOf(node, ref, Math.min(start, after) <= nearEnd);
     if (plan.how === 'sort') {
-      return sorted(query.node.grouping === 'sources', column, descending)
+      return sorted(ref.grouping === 'sources', column, descending)
         .all(node.id, count, start)
         .map((row) => entry(row));
     }
@@ -569,6 +622,14 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     );
   }
 
+  /** How a search tells its matches in the node apart. */
+  function filterOf(node: Position, { grouping, path }: NodeRef): NodeFilter {
+    if (grouping === 'all') return { in: 'all' };
+    const bit = memberBit(grouping, path);
+    if (bit !== null) return { in: 'bit', bit };
+    return { in: 'members', node: node.id, count: node.count, places: grouping === 'sources' };
+  }
+
   function rows(query: RowsQuery): RowsPage {
     const given = query as Partial<Record<keyof RowsQuery, unknown>> | null;
     if (
@@ -583,18 +644,28 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     ) {
       throw new Error(`not a rows query: ${JSON.stringify(query)}`);
     }
+    // Before anything else is read, as in `tree`.
+    const found = query.search === null ? null : searcher.search(query.search);
     const node = resolve(query.node);
     const sources = query.node.grouping === 'sources';
+    const fileRows = (entries: readonly Entry[]): FileRow[] =>
+      selectRows.all(JSON.stringify(entries)).map((row) => fileRow(row, sources));
+
+    if (found !== null) {
+      const filter = filterOf(node, query.node);
+      const { total, entries } = found.page(filter, query.sort, query.offset, query.limit);
+      return {
+        total,
+        rows: fileRows(entries.map(([hash, place]) => [hash, place, 0])),
+        partial: found.partial,
+      };
+    }
     const start = query.offset;
     const count = Math.min(query.limit, node.count - start);
     if (count <= 0) return { total: node.count, rows: [], partial: false };
-    return {
-      total: node.count,
-      rows: selectRows
-        .all(JSON.stringify(entriesOf(node, query, start, count)))
-        .map((row) => fileRow(row, sources)),
-      partial: false,
-    };
+    // Only a search has a best match, so a query that is browsing names a column.
+    const entries = entriesOf(node, query.node, query.sort!, start, count);
+    return { total: node.count, rows: fileRows(entries), partial: false };
   }
 
   // ---- subtunes

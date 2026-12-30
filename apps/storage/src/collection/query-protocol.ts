@@ -1,5 +1,7 @@
+import type { DatabaseSync } from 'node:sqlite';
 import type { NodeRef, RowsPage, RowsQuery, SubtuneRow, TreeNodeInfo } from '@live-sid/core';
-import type { Queries } from '../index/queries.js';
+import { createQueries, type Queries, type QueriesOptions } from '../index/queries.js';
+import { SearchAbandoned } from '../search/searcher.js';
 
 /** What the query worker is asked, one message per Browser question. */
 export type QueryRequest =
@@ -8,8 +10,15 @@ export type QueryRequest =
       readonly id: number;
       readonly node: NodeRef | null;
       readonly search: string | null;
+      /** The number of the newest search when this was asked; see `createWorkerAnswers`. */
+      readonly searchNumber: number;
     }
-  | { readonly kind: 'rows'; readonly id: number; readonly query: RowsQuery }
+  | {
+      readonly kind: 'rows';
+      readonly id: number;
+      readonly query: RowsQuery;
+      readonly searchNumber: number;
+    }
   | { readonly kind: 'subtunes'; readonly id: number; readonly sidHash: string };
 
 /** The worker's answer to the request with the same `id`. */
@@ -50,4 +59,39 @@ export function answerQuery(queries: Queries, request: QueryRequest): QueryReply
       reason: error instanceof Error ? error.message : String(error),
     };
   }
+}
+
+/**
+ * The query worker's side. `newestSearch[0]` is the number of the newest search, which the client
+ * raises before it posts a request for a different one: a `tree` or `rows` request with an older
+ * number is `failed` without being started, and a search already running is abandoned. Each of the
+ * two is answered inside one read transaction on `db`, so its many statements see one state of the
+ * collection however the writer commits meanwhile.
+ */
+export function createWorkerAnswers(
+  db: DatabaseSync,
+  newestSearch: Int32Array,
+  options: QueriesOptions = {},
+): (request: QueryRequest) => QueryReply {
+  /** The number of the request being answered. */
+  let running = 0;
+  const replaced = (): boolean => Atomics.load(newestSearch, 0) !== running;
+  const queries = createQueries(db, {
+    ...options,
+    abandoned: () => replaced() || (options.abandoned?.() ?? false),
+  });
+  return (request) => {
+    if (request.kind === 'subtunes') return answerQuery(queries, request);
+    running = request.searchNumber;
+    if (replaced()) {
+      return { kind: 'failed', id: request.id, reason: new SearchAbandoned().message };
+    }
+    db.exec('BEGIN');
+    try {
+      return answerQuery(queries, request);
+    } finally {
+      // Some failures have rolled back already.
+      if (db.isTransaction) db.exec('COMMIT');
+    }
+  };
 }

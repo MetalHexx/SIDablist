@@ -13,7 +13,8 @@ owns no opinion about what a valid settings record is.
 - `src/seed.ts` — `openProcessStore` opens the store for the process, applies the development seed
   and hands back the shared `database` beside it.
 - `src/query.worker.ts` — the query worker's entry, a file of its own beside `process.js` (the bundle emits it as
-  `query.worker`): a read-only connection answering `tree`, `rows` and `subtunes`; see Hazards.
+  `query.worker`): a read-only connection answering `tree`, `rows` and `subtunes`, the first two each
+  from one state of the collection; see Hazards.
 - `src/removal.worker.ts` — the removal worker's entry, another such file (`removal.worker`): a writing
   connection of its own that removes one source in one transaction and ends.
 - `src/process.ts` — the Electron utility-process entry (`./process` export). Lowers its own priority
@@ -47,12 +48,15 @@ owns no opinion about what a valid settings record is.
   nodes, membership and counts, run from an `onTunesChanged` hook after the STIL join),
   `scan-records.ts` (`putScanRecord`, `getScanRecord` and the BPM/key derivation) and `queries.ts`
   (`createQueries`: `tree`, `rows` and `subtunes`, which `Collection` exposes and `serveCollection`
-  answers over the link).
+  answers over the link; with a search, `tree` and `rows` answer from its matches).
 - `src/search/` — `search-index.ts` (`createSearchIndex`): the full-text index of the tunes. `search`
   (FTS5, holding words and no text) has each tune's composers, titles and file names, covers, and
   release and STIL text, folded by core's `searchReadings`; `search_tunes` has its hash and title
   key. `drop` runs from an `onTunesChanged` hook after `reindex`; `fill` writes the missing rows.
   `collection.ts` makes a fill due when `drop` notes tunes, at `resume()` and after an at-once removal.
+  `searcher.ts` (`createSearcher`, used by `createQueries`): the matching tunes of a text in best-match
+  order, a node's matches paged by best match or a column, and the tree's counts. It keeps the last
+  result until the text or the collection changes.
 - `scripts/bench-collection.mjs` — times those queries over a real folder; see Commands.
 - `scripts/bench-library.mjs` — times storage's slow paths over a copy of a real library; see Commands.
 - `src/__fixtures__/sids.ts` — the HVSC files storage's specs use, `withTitle` and `withHeader`.
@@ -105,6 +109,9 @@ owns no opinion about what a valid settings record is.
   `tunes.sk_folder_id` being under the folder (Sources, while no two places share a hash), or else by
   looking each tune up in `index_members`. Both columns are the last of every sort index, so the test never
   leaves the index entry; `reindex` keeps them with the membership, and only writes them when they change.
+- **A search's column sort is that same order over its matches.** Best match is the searcher's own: how
+  many plain words (only when no tune has them all), then the place (the exact title, oldest first, then
+  composer, title, covers, other), then title as the table sorts it, hash and place.
 - **`<?>` is HVSC's "not known", in a header and in STIL, and only the exact text counts** (`known` in
   `groupings.ts`): `D. Ritter <?>` stays as written. It is in no composer or cover node. A row reads a
   blank or `<?>` composer as `Unknown`, shows the file name for a `<?>` title, and lists every artist
@@ -176,9 +183,19 @@ owns no opinion about what a valid settings record is.
   a query waits for neither a read of the collection nor a checkpoint. It sees what the writer has committed
   when the query starts, which is every change `collection-changed` has announced. `Collection.tree`, `rows`
   and `subtunes` stay synchronous on the writer's connection for `:memory:` databases, the specs and
-  `serveCollection`'s default; a database file in the process goes through the worker. Each query is one SQLite call:
-  slicing one would let the collection change under the page. The worker's `cache_size` and `mmap_size` are the
-  writer's; a change to `useLargeCache`'s pragmas in `store.ts` is a change to `query.worker.ts` too.
+  `serveCollection`'s default; a database file in the process goes through the worker. The worker's `cache_size`
+  and `mmap_size` are the writer's; a change to `useLargeCache`'s pragmas in `store.ts` is a change to
+  `query.worker.ts` too.
+- **One request, one state.** A query is several statements, a search many, and the writer commits every few
+  milliseconds during a read or a fill: counts would disagree with rows, and a reused `rowid` could name another
+  tune between two steps. The worker answers each `tree` and `rows` request inside one `BEGIN` … `COMMIT`, ended
+  in a `finally`. In-thread needs none: it is synchronous on the writer's connection. Step a statement's rows with
+  `for…of`, which closes it when a step throws; an iterator stepped by hand and left open goes on reading the old
+  state after `COMMIT`, with no error.
+- **SQLite cannot be interrupted, so a search is cut into steps.** The searcher asks `abandoned` at least every
+  10 ms and throws `SearchAbandoned`, keeping nothing half-made; keep new work in it to that. The client numbers
+  the searches in a `SharedArrayBuffer`, raised before it posts a request with a different text, and the worker
+  fails a `tree` or `rows` request with an old number. `subtunes` is never abandoned, nor is anything in-thread.
 - **A tune with two places is a row for each under Sources, and the sort index has one entry for it.** A page is read
   by tune and its place looked up after, which is right only if no tune has two places in the node. `sk_folder_id`
   is the folder of the first place, so it answers for a node only while no two places share a hash anywhere
@@ -256,7 +273,8 @@ owns no opinion about what a valid settings record is.
   the same change. Detail: [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md).
 - **Changed a key expression in `index/queries.ts`, or a `tunes_by_*` index?** The two are one thing: the
   index is only used when its expressions are the query's. Change them together, in a new migration that
-  drops and recreates the indexes, and run the bench.
+  drops and recreates the indexes, and run the bench. The searcher reads every tune's `sid_hash` and
+  `sk_members` off `tunes_by_title` without touching a row.
 - **Changed what a search row is made of (`search-index.ts`, or core's `searchReadings` or
   `searchKey`)?** Rows already stored keep their old words until their tune is touched: add a migration
   that empties `search` and `search_tunes`, which the fill at the next start writes again.
@@ -281,7 +299,7 @@ pnpm --filter @live-sid/storage build
 pnpm --filter @live-sid/storage test
 pnpm --filter @live-sid/storage typecheck
 node apps/storage/scripts/bench-collection.mjs <C64Music>   # after build; reads the folder (minutes), prints a JSON report, exits 1 over 50 ms
-node apps/storage/scripts/bench-library.mjs <live-sid.db> [--only removal|fill]   # after build; times a copy of the library, prints JSON
+node apps/storage/scripts/bench-library.mjs <live-sid.db> [--only removal|fill|search]   # after build; times a copy of the library, prints JSON
 ```
 
 ## Further reading

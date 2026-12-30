@@ -26,6 +26,8 @@ export const TOP_LEVEL = 0;
  * of, so a grouping's whole membership is one node to count and to page through. Sources has none.
  */
 export const GROUPING_ROOT = -1;
+/** The member table's primary key, named so a probe for one tune in one node cannot fall back to the by-hash index. */
+export const MEMBER_KEY = 'sqlite_autoindex_index_members_1';
 
 const text = (value: unknown): string => String(value ?? '');
 const maybeNumber = (value: unknown): number | null =>

@@ -30,6 +30,18 @@ export function createQueryWorker(options: QueryWorkerOptions): QueryWorker {
   let nextId = 1;
   let disposed = false;
   const calls = new Map<number, Call>();
+  /** The number of the newest search, shared with the worker so a running one can see it move. */
+  const newestSearch = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+  let lastSearch: string | null = null;
+
+  /** The number a `tree` or `rows` request goes with, raised first when its text is a new one. */
+  function numberOf(search: string | null): number {
+    if (search !== lastSearch) {
+      lastSearch = search;
+      Atomics.add(newestSearch, 0, 1);
+    }
+    return Atomics.load(newestSearch, 0);
+  }
 
   /** Fails everything waiting and forgets `stopped`. A worker already retired does nothing. */
   function retire(stopped: Worker, reason: string): void {
@@ -42,7 +54,9 @@ export function createQueryWorker(options: QueryWorkerOptions): QueryWorker {
   }
 
   function start(): Worker {
-    const started = new Worker(workerUrl, { workerData: { dbPath } });
+    const started = new Worker(workerUrl, {
+      workerData: { dbPath, newestSearch: newestSearch.buffer },
+    });
     started.on('message', (reply: QueryReply) => {
       const call = calls.get(reply.id);
       if (call === undefined) return;
@@ -69,8 +83,15 @@ export function createQueryWorker(options: QueryWorkerOptions): QueryWorker {
   start();
   return {
     tree: (node: NodeRef | null, search: string | null) =>
-      ask<readonly TreeNodeInfo[]>((id) => ({ kind: 'tree', id, node, search })),
-    rows: (query: RowsQuery) => ask<RowsPage>((id) => ({ kind: 'rows', id, query })),
+      ask<readonly TreeNodeInfo[]>((id) => ({
+        kind: 'tree',
+        id,
+        node,
+        search,
+        searchNumber: numberOf(search),
+      })),
+    rows: (query: RowsQuery) =>
+      ask<RowsPage>((id) => ({ kind: 'rows', id, query, searchNumber: numberOf(query.search) })),
     subtunes: (sidHash: string) =>
       ask<readonly SubtuneRow[]>((id) => ({ kind: 'subtunes', id, sidHash })),
     dispose(): void {
