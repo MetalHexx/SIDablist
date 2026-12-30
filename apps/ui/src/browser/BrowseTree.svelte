@@ -35,12 +35,13 @@
     GROUPING_BLOCKS.flatMap((block, at) => block.map((grouping) => [grouping, at] as const)),
   );
 
-  /** Folders, grouping roots and the songs under Covers carry an icon; every other node is text. */
+  /** All, folders, grouping roots and the songs under Covers carry an icon; every other node is text. */
   function iconOf({ info }: TreeItem): IconName | undefined {
     const { grouping, path } = info.ref;
+    if (grouping === 'all') return 'list';
     if (grouping === 'sources') return info.offline ? 'folder-off' : 'folder';
     if (grouping === 'covers' && path.length === 2) return 'note';
-    return path.length === 0 && grouping !== 'all' ? ICONS[grouping] : undefined;
+    return path.length === 0 ? ICONS[grouping] : undefined;
   }
 
   function rowOf(item: TreeItem): TreeRow {
@@ -56,6 +57,8 @@
       count: formatCount(info.count),
       ...(info.offline && item.level === 0 ? { tag: 'Offline' } : {}),
       ...(info.offline ? { muted: true } : {}),
+      // All stays in reach however far the tree has scrolled.
+      ...(info.ref.grouping === 'all' ? { stuck: true } : {}),
       expandable: info.hasChildren,
       expanded: item.expanded,
     };

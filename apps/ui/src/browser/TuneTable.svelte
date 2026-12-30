@@ -54,6 +54,13 @@
     onexpand,
   }: Props = $props();
 
+  let grid: ReturnType<typeof TreeGrid> | undefined;
+
+  /** Focuses and selects the first row; with no rows, focus stays where it is. */
+  export function enter(): void {
+    grid?.enter();
+  }
+
   /** The mockup's proportions: a column's share of the row, so fewer columns means wider ones. */
   const WIDTHS: Readonly<Record<ColumnId, string>> = {
     title: '22fr',
@@ -155,6 +162,7 @@
 
 <div class="table">
   <TreeGrid
+    bind:this={grid}
     label="Tunes"
     columns={gridColumns}
     {rowCount}

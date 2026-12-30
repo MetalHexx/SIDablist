@@ -5,10 +5,11 @@ export type ViewId = 'session' | 'arrangement' | 'dj';
 /** Tab order. */
 export const VIEWS: readonly ViewId[] = ['session', 'arrangement', 'dj'];
 
+// These are the names on screen. Prose says "Session View"; do not lengthen them to match it.
 export const VIEW_LABELS: Readonly<Record<ViewId, string>> = {
-  session: 'Session View',
-  arrangement: 'Arrangement View',
-  dj: 'DJ View',
+  session: 'Session',
+  arrangement: 'Arrangement',
+  dj: 'DJ',
 };
 
 export type PanelId = 'browser' | 'browse' | 'strip' | 'developer';

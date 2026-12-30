@@ -55,8 +55,8 @@ Screenshots are under `.dev-app/screenshots/p07/`, which is not committed.
 - **Panel headers.** The fold button ends every header, as the wireframes draw the Browser's and
   Browse's, whichever edge the panel is docked to.
 - **Top bar.** The app mark at the start (not on macOS, where the traffic lights are); the view switch
-  at the end, before the output light and Settings; the views named `Session View`, `Arrangement View`
-  and `DJ View`, which is also the name each view shows; the output light with its `OUT` caption and a
+  at the end, before the output light and Settings; the views named `Session`, `Arrangement` and
+  `DJ`, which is also the name each view shows; the output light with its `OUT` caption and a
   tinted warning state (a `warning-tint` token in both themes).
 - **Segmented control.** A tray in the muted colour with the chosen option raised on its own tint and
   edge, as the wireframes' tabs are, in place of the outlined group.

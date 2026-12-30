@@ -180,6 +180,17 @@
 />
 
 <Story
+  name="Best match"
+  args={{ sort: null }}
+  template={stage}
+  play={async ({ canvas }) => {
+    for (const header of canvas.getAllByRole('columnheader')) {
+      await expect(header).not.toHaveAttribute('aria-sort');
+    }
+  }}
+/>
+
+<Story
   name="Opened subtunes"
   args={OPENED}
   template={stage}

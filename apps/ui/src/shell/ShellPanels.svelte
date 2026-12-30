@@ -16,6 +16,8 @@
     main: Snippet;
     /** The Browser's content. */
     browser?: Snippet;
+    /** Controls in the Browser's header, beside its title. */
+    browserTools?: Snippet;
     /** Controls in the Browser's header, beside its fold button. */
     browserActions?: Snippet;
     /** The Developer panel's content. */
@@ -33,6 +35,7 @@
     top,
     main,
     browser,
+    browserTools,
     browserActions,
     developer,
   }: Props = $props();
@@ -44,6 +47,7 @@
   title: string,
   open: boolean,
   content?: Snippet,
+  tools?: Snippet,
   actions?: Snippet,
 )}
   <Panel
@@ -55,6 +59,7 @@
     max={PANEL_LIMITS[panel].max}
     ontoggle={() => ontoggle(panel)}
     onresize={(size, final) => onresize(panel, size, final)}
+    {tools}
     {actions}
   >
     {@render content?.()}
@@ -66,7 +71,15 @@
     {@render dock('strip', 'left', 'Track Strip', stripOpen)}
   {/snippet}
   {#snippet bottom()}
-    {@render dock('browser', 'bottom', 'Library', browserOpen, browser, browserActions)}
+    {@render dock(
+      'browser',
+      'bottom',
+      'Library',
+      browserOpen,
+      browser,
+      browserTools,
+      browserActions,
+    )}
   {/snippet}
   {#snippet right()}
     {#if developerMode}

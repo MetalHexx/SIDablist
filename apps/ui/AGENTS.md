@@ -30,13 +30,16 @@ holds no model of its own: core is the authority, and persistence is a process b
   (search, table pages, sort, open files, with the tree it holds in `collection-tree.svelte.ts`).
   `App.svelte` hands it `AppCore`'s queries as callbacks, so neither it nor the compositions import
   core's state.
+- **The search box sits in the Library's header; `TunePane` is everything beside the tree.** Ctrl+F
+  goes through core: it opens a folded Library and moves `AppSnapshot.searchFocus`, and `App.svelte`
+  focuses the box when that number changes.
 - **Every tree and table question on its way carries the same search.** Storage gives a search up as
   soon as a question with another text arrives, so a new question must use the controller's current
   search and drop the replies to the old one.
 - **The renderer persists nothing.** `localStorage`, `sessionStorage` and `indexedDB` are lint errors.
 - **Escape belongs to the settings dialog.** `keyboard.ts` removes every Escape binding from the key map
   it resolves against; the dialog's native `cancel` closes settings. A picker or tooltip open inside
-  consumes its own Escape first.
+  consumes its own Escape first, as the search box does while it holds text.
 - **Svelte 5 runes, and nothing older**, and the design system's component conventions: callback
   props, snippets, no inline `style` attribute, every rule in `@layer components`, semantic tokens only.
   The `design-system` skill holds the rules; `svelte-autofixer` must report nothing on every `.svelte`

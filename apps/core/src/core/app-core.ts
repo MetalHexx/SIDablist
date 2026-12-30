@@ -1,5 +1,11 @@
 import { deviceEntries, switchOutput, updateDevice } from '../devices/index.js';
-import { resizePanel, setView, stepView, togglePanel } from '../layout/layout-rules.js';
+import {
+  browserShowing,
+  resizePanel,
+  setView,
+  stepView,
+  togglePanel,
+} from '../layout/layout-rules.js';
 import type { ActionId } from '../keys/index.js';
 import type {
   ColumnId,
@@ -64,6 +70,7 @@ export function createAppCore(options: AppCoreOptions): AppCore {
     playbackConnected: false,
     sources: [],
     collectionRevision: 0,
+    searchFocus: 0,
     selection: null,
     player: STOPPED_PLAYER,
   };
@@ -347,6 +354,13 @@ export function createAppCore(options: AppCoreOptions): AppCore {
     setZoom(next);
   }
 
+  /** Asks for the search box, opening the view's Browser first. With no source there is no box. */
+  function focusSearch(): void {
+    if (snapshot.sources.length === 0) return;
+    if (!browserShowing(snapshot.layout)) setLayout(togglePanel(snapshot.layout, 'browser'));
+    commit({ searchFocus: snapshot.searchFocus + 1 });
+  }
+
   function dispatch(action: ActionId): void {
     switch (action) {
       case 'view.next':
@@ -367,6 +381,9 @@ export function createAppCore(options: AppCoreOptions): AppCore {
         break;
       case 'panel.strip.toggle':
         setLayout(togglePanel(snapshot.layout, 'strip'));
+        break;
+      case 'search.focus':
+        focusSearch();
         break;
       case 'zoom.in':
         stepZoom(1);

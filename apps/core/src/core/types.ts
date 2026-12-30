@@ -51,6 +51,8 @@ export interface AppSnapshot {
   readonly sources: readonly SourceInfo[];
   /** Bumps when storage says the collection changed: a view showing it re-asks. */
   readonly collectionRevision: number;
+  /** Goes up each time the search box is asked for, and the UI focuses it then. Not persisted. */
+  readonly searchFocus: number;
   /** What the Browser has selected. Not persisted. */
   readonly selection: TuneSelection | null;
   readonly player: PlayerState;

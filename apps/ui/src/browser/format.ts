@@ -43,3 +43,8 @@ export function formatCount(count: number): string {
 export function formatTunes(count: number): string {
   return `${formatCount(count)} ${count === 1 ? 'tune' : 'tunes'}`;
 }
+
+/** What a search found, in words: `1 tune matches`, `1,234 tunes match`. */
+export function formatMatches(count: number): string {
+  return `${formatTunes(count)} ${count === 1 ? 'matches' : 'match'}`;
+}

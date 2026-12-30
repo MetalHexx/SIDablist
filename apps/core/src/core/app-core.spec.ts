@@ -687,6 +687,42 @@ describe('collection broadcasts', () => {
   });
 });
 
+describe('search focus', () => {
+  async function withSource() {
+    const ctx = await loaded();
+    ctx.storage.end.send({ kind: 'sources', sources: [SOURCE] });
+    await drain();
+    return ctx;
+  }
+
+  it('opens a folded Browser of the current view and asks for the box', async () => {
+    const { core } = await withSource();
+    core.dispatch('view.next');
+    core.togglePanel('browser');
+    const { browser } = core.getSnapshot().layout;
+    core.dispatch('search.focus');
+    expect(core.getSnapshot().layout.browser).toEqual({ ...browser, arrangement: true });
+    expect(core.getSnapshot().searchFocus).toBe(1);
+  });
+
+  it('leaves an open Browser as it is, and asks again each time', async () => {
+    const { core } = await withSource();
+    if (!core.getSnapshot().layout.browser.session) core.togglePanel('browser');
+    const { layout } = core.getSnapshot();
+    core.dispatch('search.focus');
+    core.dispatch('search.focus');
+    expect(core.getSnapshot().layout).toBe(layout);
+    expect(core.getSnapshot().searchFocus).toBe(2);
+  });
+
+  it('does nothing without a source', async () => {
+    const { core } = await loaded();
+    const before = core.getSnapshot();
+    core.dispatch('search.focus');
+    expect(core.getSnapshot()).toBe(before);
+  });
+});
+
 describe('library settings and selection', () => {
   it('saves a grouping or column change at once and never switches title off', async () => {
     const { core, storage } = await loaded();

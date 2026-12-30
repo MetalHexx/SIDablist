@@ -1,13 +1,13 @@
 <script lang="ts">
   import type { AppCore, ShellBridge } from '@live-sid/core';
-  import { VIEWS, browserShowing, stripShowing } from '@live-sid/core';
-  import { Breadcrumb, EmptyState } from '@live-sid/design-system';
+  import { VIEWS, browserShowing, keyLabel, stripShowing } from '@live-sid/core';
+  import { SearchField } from '@live-sid/design-system';
+  import { onMount, tick } from 'svelte';
   import BrowserPanel from '../browser/BrowserPanel.svelte';
   import BrowseTree from '../browser/BrowseTree.svelte';
   import ReadingStatus from '../browser/ReadingStatus.svelte';
-  import TuneTable from '../browser/TuneTable.svelte';
+  import TunePane from '../browser/TunePane.svelte';
   import { createCollectionView } from '../browser/collection-view.svelte.js';
-  import { formatTunes } from '../browser/format.js';
   import ShellPanels from '../shell/ShellPanels.svelte';
   import ShellTopBar from '../shell/ShellTopBar.svelte';
   import ViewPlaceholder from '../shell/ViewPlaceholder.svelte';
@@ -53,6 +53,29 @@
     library: () => snapshot.settings.library,
     onerror: (error) => console.error('Could not read the collection', error),
   });
+
+  let searchBox = $state<ReturnType<typeof SearchField>>();
+  let tunePane = $state<ReturnType<typeof TunePane>>();
+
+  // Core moves this number to ask for the box. A panel it has just opened has to render before
+  // the box is there.
+  onMount(() => {
+    let asked = core.getSnapshot().searchFocus;
+    return core.subscribe(() => {
+      const next = core.getSnapshot().searchFocus;
+      if (next === asked) return;
+      asked = next;
+      void tick().then(() => searchBox?.focus());
+    });
+  });
+
+  /** Down in the box: into the table once it shows what is typed, unless focus has moved on. */
+  async function enterTable() {
+    const box = document.activeElement;
+    await collection.settled();
+    await tick();
+    if (document.activeElement === box) tunePane?.enter();
+  }
 
   async function addFolder() {
     if (bridge === undefined) return;
@@ -122,38 +145,40 @@
             />
           {/snippet}
           {#snippet table()}
-            {#if collection.selectedKey === null}
-              <EmptyState
-                icon="folder"
-                title="Nothing selected"
-                description="Pick a grouping or a folder in Browse."
-              />
-            {:else}
-              <div class="collection">
-                <Breadcrumb
-                  label="Selection"
-                  labels={collection.trail}
-                  meta={collection.count === null ? undefined : formatTunes(collection.count)}
-                />
-                <TuneTable
-                  columns={snapshot.settings.library.columns}
-                  rowCount={collection.rowCount}
-                  rowAt={collection.rowAt}
-                  sort={collection.sort}
-                  selected={collection.selectedRowId}
-                  devices={snapshot.devices}
-                  states={snapshot.states}
-                  player={snapshot.player}
-                  resetKey={collection.resetKey}
-                  onrange={collection.range}
-                  onsort={collection.sortBy}
-                  onselect={collection.selectRow}
-                  onexpand={collection.toggleRow}
-                />
-              </div>
-            {/if}
+            <TunePane
+              bind:this={tunePane}
+              trail={collection.trail}
+              count={collection.count}
+              found={collection.found}
+              columns={snapshot.settings.library.columns}
+              rowCount={collection.rowCount}
+              rowAt={collection.rowAt}
+              sort={collection.sort}
+              selected={collection.selectedRowId}
+              devices={snapshot.devices}
+              states={snapshot.states}
+              player={snapshot.player}
+              resetKey={collection.resetKey}
+              onrange={collection.range}
+              onsort={collection.sortBy}
+              onselect={collection.selectRow}
+              onexpand={collection.toggleRow}
+            />
           {/snippet}
         </BrowserPanel>
+      {/snippet}
+      {#snippet browserTools()}
+        {#if snapshot.sources.length > 0}
+          <SearchField
+            bind:this={searchBox}
+            value={collection.searchText}
+            label="Search the library"
+            placeholder="Search"
+            hint={keyLabel('search.focus', bridge?.platform ?? 'windows')}
+            onvalue={collection.search}
+            ondown={() => void enterTable()}
+          />
+        {/if}
       {/snippet}
       {#snippet browserActions()}
         {#if reading}
@@ -209,13 +234,6 @@
       position: absolute;
       inset: 0;
       overflow: hidden;
-    }
-
-    .collection {
-      display: grid;
-      grid-template-rows: auto minmax(0, 1fr);
-      block-size: 100%;
-      min-block-size: 0;
     }
   }
 </style>
