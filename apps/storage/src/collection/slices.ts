@@ -15,11 +15,11 @@ export const yieldToLoop = (): Promise<void> => new Promise((resolve) => setImme
  * answers, so writes wait here instead. One object for the process.
  */
 export interface WriteTurns {
-  /** Awaited by a job before each transaction: at once, or when the removal is over. Never inside `during` or `alone`. */
+  /** Awaited by a job before each transaction: at once, or, while an `alone` runs, when it ends. Never inside `during` or `alone`. */
   turn(): Promise<void>;
   /** Work that writes where it cannot wait. It waits to start while an `alone` runs or is waiting to. */
   during<T>(work: () => Promise<T>): Promise<T>;
-  /** Runs `work` once no `during` is running, with every job held at its next turn. One at a time. */
+  /** Runs `work` once no `during` is running, with every job held at its next turn while it runs. One at a time. */
   alone<T>(work: () => Promise<T>): Promise<T>;
   /**
    * One short write from outside the jobs: run at once, synchronously, when nobody is alone.
@@ -39,32 +39,32 @@ export function createWriteTurns(): WriteTurns {
   const waitingTurn: (() => void)[] = [];
   const held: (() => void)[] = [];
 
-  /** An `alone` runs or is waiting to, so no turn is given and no `during` starts. */
+  /** An `alone` runs or is waiting to, so no `during` starts: one that did could starve it. */
   const claimed = (): boolean => isAlone || waitingAlone.length > 0;
 
   function flush(): void {
     for (let next = held.shift(); next !== undefined; next = held.shift()) next();
   }
 
-  /** Lets in whoever may go now: the next `alone` once no `during` runs, else everyone waiting. */
+  /** Lets in whoever may go now: the next `alone` once no `during` runs, else who need not wait. */
   function admit(): void {
     if (isAlone) return;
-    if (waitingAlone.length > 0) {
-      if (durings > 0) return;
+    if (waitingAlone.length === 0) {
+      for (const start of waitingDuring.splice(0)) {
+        durings++;
+        start();
+      }
+    } else if (durings === 0) {
       isAlone = true;
       waitingAlone.shift()!();
       return;
-    }
-    for (const start of waitingDuring.splice(0)) {
-      durings++;
-      start();
     }
     for (const go of waitingTurn.splice(0)) go();
   }
 
   return {
     turn() {
-      if (!claimed()) return Promise.resolve();
+      if (!isAlone) return Promise.resolve();
       return new Promise((resolve) => waitingTurn.push(resolve));
     },
 

@@ -13,7 +13,7 @@ function gate(): { readonly open: () => void; readonly passed: Promise<void> } {
 const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 describe('createWriteTurns', () => {
-  it('runs an alone once no during runs, and holds a during and a turn that arrive meanwhile', async () => {
+  it('runs an alone once no during runs, and holds a during that arrives meanwhile', async () => {
     const turns = createWriteTurns();
     const order: string[] = [];
     const listing = gate();
@@ -34,14 +34,35 @@ describe('createWriteTurns', () => {
     const turn = turns.turn().then(() => order.push('turn'));
 
     await settle();
-    expect(order).toEqual(['during']);
+    expect(order).toEqual(['during', 'turn']);
     listing.open();
     await settle();
-    expect(order).toEqual(['during', 'during ends', 'alone']);
+    expect(order).toEqual(['during', 'turn', 'during ends', 'alone']);
     removing.open();
     await Promise.all([first, alone, late, turn]);
-    expect(order.slice(3, 4)).toEqual(['alone ends']);
-    expect(order.slice(4).sort()).toEqual(['late during', 'turn']);
+    expect(order.slice(4)).toEqual(['alone ends', 'late during']);
+  });
+
+  it('gives turns while an alone waits for a during, and holds them while it runs', async () => {
+    const turns = createWriteTurns();
+    const order: string[] = [];
+    const listing = gate();
+    const removing = gate();
+    const during = turns.during(() => listing.passed);
+    const alone = turns.alone(() => removing.passed);
+    const waiting = turns.turn().then(() => order.push('while waiting'));
+    await settle();
+    expect(order).toEqual(['while waiting']);
+
+    listing.open();
+    await settle();
+    const running = turns.turn().then(() => order.push('after'));
+    await settle();
+    expect(order).toEqual(['while waiting']);
+
+    removing.open();
+    await Promise.all([during, alone, waiting, running]);
+    expect(order).toEqual(['while waiting', 'after']);
   });
 
   it('runs one alone at a time', async () => {
