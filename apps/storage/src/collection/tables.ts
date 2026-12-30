@@ -63,11 +63,12 @@ export interface SourceCounts {
 
 /**
  * Called inside the open transaction of every change to `places`, `tunes` or `subtunes` that
- * involves a hash, with the distinct hashes the change touched: those read, re-read, moved away
- * from, and removed. `tx` is the connection itself, so SQL run on it commits or rolls back with the
- * change. Do not begin or commit; a throw rolls the change back. The one exception is removing a
- * source in one transaction (`remove-at-once.ts`), which drops tunes without naming them and runs
- * the join, the index and the search drop itself on the tunes that other sources share.
+ * involves a hash, with the distinct hashes the change touched: those read, re-read, failed to
+ * re-read, moved away from, and removed. `tx` is the connection itself, so SQL run on it commits or
+ * rolls back with the change. Do not begin or commit; a throw rolls the change back. The one
+ * exception is removing a source in one transaction (`remove-at-once.ts`), which drops tunes without
+ * naming them and runs the join, the index and the search drop itself on the tunes that other
+ * sources share, the drop only on those whose row would differ.
  */
 export type TunesChangedHook = (hashes: readonly string[], tx: DatabaseSync) => void;
 
@@ -403,8 +404,11 @@ export function createTables(db: DatabaseSync): Tables {
         for (const result of results) {
           const row = selectPlaceById.get(result.place);
           if (row === undefined) continue;
+          const before = row['sid_hash'] === null ? null : String(row['sid_hash']);
           if (result.failed) {
             markFailed.run(result.place);
+            // Its tune has one read place fewer.
+            touch(before);
             continue;
           }
           const { hash, tune } = result;
@@ -432,7 +436,6 @@ export function createTables(db: DatabaseSync): Tables {
           }
           markRead.run(hash, result.place);
           touch(hash);
-          const before = row['sid_hash'] === null ? null : String(row['sid_hash']);
           if (before !== null && before !== hash) {
             touch(before);
             replaced.add(before);

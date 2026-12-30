@@ -94,6 +94,7 @@ export function removeAtOnce(db: DatabaseSync, source: SourceId, log: StoreLog):
   db.exec('BEGIN IMMEDIATE');
   try {
     const shared = findStaying(db, source);
+    const searchedBefore = shared.map((hash) => search.content(hash));
     for (const table of TUNE_TABLES) carryOut(db, table);
 
     const indexes = db
@@ -136,7 +137,10 @@ export function removeAtOnce(db: DatabaseSync, source: SourceId, log: StoreLog):
     // file names may have gone with the source.
     documents.join(shared, db);
     indexStore.reindex(shared);
-    search.drop(shared, db);
+    // Only a search row that would now be written differently: a dropped one is out of search until
+    // the fill gets to it.
+    const stale = shared.filter((hash, at) => search.content(hash) !== searchedBefore[at]);
+    search.drop(stale, db);
 
     for (const index of indexes) if (index.table === 'tunes') db.exec(index.sql);
     db.exec('DROP TABLE temp.staying');

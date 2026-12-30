@@ -419,7 +419,7 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
             if (!closed) await removeInOne(id);
           });
           dataChanged();
-          // It dropped the shared tunes' rows without noting them here.
+          // Any rows of shared tunes it dropped were not noted here.
           fillSoon(FILL_AT);
         } catch (error) {
           if (!closed) {

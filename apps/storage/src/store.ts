@@ -331,6 +331,10 @@ const MIGRATIONS: readonly string[] = [
    CREATE VIRTUAL TABLE search USING fts5(composer, title, covers, other,
      content='', contentless_delete=1, prefix='1 2 3', tokenize='unicode61 remove_diacritics 0');
    INSERT INTO search (search, rank) VALUES ('automerge', 0);`,
+  // A search row now holds STIL's whole-file entry and folds `´` and `ł đ ħ` differently, so every
+  // row goes, for the fill to write again. `delete-all` empties FTS5 without visiting its rows.
+  `INSERT INTO search (search) VALUES ('delete-all');
+   DELETE FROM search_tunes;`,
 ];
 
 const RECORD_KEYS = ['settings', 'layout', 'window'] as const;

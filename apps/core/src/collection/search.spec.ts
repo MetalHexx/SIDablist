@@ -91,6 +91,11 @@ describe('folding', () => {
   it('drops accents and spells out the letters that do not decompose', () => {
     expect(searchReadings('Öörni').split).toEqual(['oorni']);
     expect(searchReadings('Ø Æ Œ ß Ð Þ').split).toEqual(['o', 'ae', 'oe', 'ss', 'd', 'th']);
+    expect(searchReadings('Łódź Đ Ħ').split).toEqual(['lodz', 'd', 'h']);
+  });
+
+  it('takes an acute accent typed for an apostrophe as one', () => {
+    expect(searchReadings('Ninja´s')).toEqual(searchReadings("Ninja's"));
   });
 
   it('separates or drops punctuation, by the reading', () => {

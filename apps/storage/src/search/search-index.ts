@@ -7,11 +7,26 @@ import { known } from '../index/groupings.js';
 export interface SearchIndex {
   /** An `onTunesChanged` hook, after the STIL join's: drops these tunes' rows and notes them for `fill`. */
   readonly drop: TunesChangedHook;
+  /**
+   * What the tune's row is made of as the tables stand, as one text to compare: while it stays the
+   * same, so does the row. Queries only, no folding.
+   */
+  content(hash: string): string;
   /** Writes a row for each tune that has none. `turn` is awaited before each transaction. */
   fill(job: { turn(): Promise<void>; stopped(): boolean; onBatch(): void }): Promise<void>;
 }
 
 type FillJob = Parameters<SearchIndex['fill']>[0];
+
+/** What a tune's row is made of, unfolded: its number, its title key's text, each column's pieces. */
+interface RowParts {
+  readonly id: number;
+  readonly shown: string;
+  readonly composer: readonly string[];
+  readonly title: readonly string[];
+  readonly covers: readonly string[];
+  readonly other: readonly string[];
+}
 
 /** The most tunes one transaction writes. */
 const MAX_BATCH = 64;
@@ -46,6 +61,8 @@ const textsOf = (...values: readonly unknown[]): string[] =>
 
 const stemOf = (fileName: string): string => fileName.replace(/\.sid$/i, '');
 
+const unique = (pieces: readonly string[]): string[] => [...new Set(pieces)];
+
 /**
  * The full-text index of the tunes: `search` holds each one's folded words, `search_tunes` its hash
  * and title key, and both number it by its `tunes.rowid`. A row is there exactly when it is current:
@@ -78,6 +95,17 @@ export function createSearchIndex(db: DatabaseSync): SearchIndex {
   const selectFileNames = db.prepare(
     "SELECT file_name FROM places WHERE sid_hash = ? AND read_state = 'read' ORDER BY id",
   );
+  // STIL's whole-file entry, read from the source: the join gives its fields only to a subtune that
+  // lacks its own. `s.path` goes first in the comparison for its collation, which ignores case.
+  const selectWholeFile = db.prepare(
+    `SELECT s.author, s.name, s.comment FROM tune_hvsc h
+     CROSS JOIN hvsc_stil s ON s.path = h.path AND s.subtune = 0 WHERE h.sid_hash = ?`,
+  );
+  const selectWholeFileCovers = db.prepare(
+    `SELECT c.song, c.artist FROM tune_hvsc h
+     CROSS JOIN hvsc_stil_covers c ON c.path = h.path AND c.subtune = 0
+     WHERE h.sid_hash = ? ORDER BY c.position`,
+  );
   const countMissing = db.prepare(
     'SELECT (SELECT COUNT(*) FROM tunes) - (SELECT COUNT(*) FROM search_tunes) AS n',
   );
@@ -103,29 +131,53 @@ export function createSearchIndex(db: DatabaseSync): SearchIndex {
     }
   }
 
-  /** Writes the tune's row, unless the tune is gone or has one. */
-  function write(hash: string): boolean {
+  /** Reads what the tune's row is made of; undefined when there is no such tune. */
+  function read(hash: string): RowParts | undefined {
     const tune = selectTune.get(hash);
-    if (tune === undefined || selectRow.get(hash) !== undefined) return false;
+    if (tune === undefined) return undefined;
     const readable = Number(tune['readable']) === 1;
     const title = String(tune['title']);
     const subtunes = selectSubtunes.all(hash);
-    const covers = selectCovers.all(hash);
-    const files = selectFileNames.all(hash).map((row) => stemOf(String(row['file_name'])));
-    const shown = (readable ? known(title) : null) ?? files[0] ?? '';
-    const id = Number(tune['id']);
-    insertRow.run(id, hash, searchKey(shown));
-    insertText.run(
-      id,
-      columnOf(textsOf(tune['composer'], ...subtunes.map((subtune) => subtune['stil_composer']))),
-      columnOf([...(readable ? [title] : []), ...files]),
-      columnOf(covers.flatMap((cover) => textsOf(cover['song'], cover['artist']))),
-      columnOf(
+    const wholeFile = readable ? selectWholeFile.all(hash) : [];
+    const covers = [
+      ...selectCovers.all(hash),
+      ...(readable ? selectWholeFileCovers.all(hash) : []),
+    ];
+    const files = unique(selectFileNames.all(hash).map((row) => stemOf(String(row['file_name']))));
+    return {
+      id: Number(tune['id']),
+      shown: (readable ? known(title) : null) ?? files[0] ?? '',
+      composer: unique(
+        textsOf(
+          tune['composer'],
+          ...subtunes.map((subtune) => subtune['stil_composer']),
+          ...wholeFile.map((entry) => entry['author']),
+        ),
+      ),
+      title: unique([...(readable ? [title] : []), ...files]),
+      covers: unique(covers.flatMap((cover) => textsOf(cover['song'], cover['artist']))),
+      other: unique(
         textsOf(
           tune['released'],
           ...subtunes.flatMap((subtune) => [subtune['stil_name'], subtune['stil_comment']]),
+          ...wholeFile.flatMap((entry) => [entry['name'], entry['comment']]),
         ),
       ),
+    };
+  }
+
+  /** Writes the tune's row, unless the tune is gone or has one. */
+  function write(hash: string): boolean {
+    if (selectRow.get(hash) !== undefined) return false;
+    const parts = read(hash);
+    if (parts === undefined) return false;
+    insertRow.run(parts.id, hash, searchKey(parts.shown));
+    insertText.run(
+      parts.id,
+      columnOf(parts.composer),
+      columnOf(parts.title),
+      columnOf(parts.covers),
+      columnOf(parts.other),
     );
     return true;
   }
@@ -183,6 +235,10 @@ export function createSearchIndex(db: DatabaseSync): SearchIndex {
         deleteText.run(Number(row['id']));
         deleteRow.run(Number(row['id']));
       }
+    },
+
+    content(hash) {
+      return JSON.stringify(read(hash) ?? null);
     },
 
     async fill(job) {

@@ -14,6 +14,8 @@ import {
   withTitle,
 } from '../__fixtures__/sids.js';
 import { createCollection, type CollectionOptions } from '../collection/collection.js';
+import { removeAtOnce } from '../collection/remove-at-once.js';
+import { createTables } from '../collection/tables.js';
 import {
   SONGLENGTHS_EXCERPT_BYTES,
   STIL_EXCERPT,
@@ -61,6 +63,35 @@ function putDocuments(base: string): void {
   put('DOCUMENTS/HVSC.txt', 'High Voltage SID Collection\nRelease 86\n', base);
   put('DOCUMENTS/STIL.txt', STIL, base);
   put('DOCUMENTS/Songlengths.md5', SONGLENGTHS_EXCERPT_BYTES, base);
+}
+
+/**
+ * A STIL entry with a whole-file part and a first subtune that has every field of its own. Its path
+ * is in another case than the file's, as a copy of HVSC may be.
+ */
+const wholeFileStil = (path: string, comment: string, own = true): Uint8Array =>
+  windows1252Bytes(`${path}
+   NAME: Wholename
+ AUTHOR: Wholeauthor
+  TITLE: Wholesong
+ ARTIST: Wholeartist
+COMMENT: ${comment}
+${
+  own
+    ? `(#1)
+   NAME: Ownname
+ AUTHOR: Ownauthor
+  TITLE: Ownsong
+ ARTIST: Ownartist
+COMMENT: Owncomment
+`
+    : ''
+}`);
+
+function putHvsc(base: string, stil: Uint8Array, release = 86): void {
+  put('DOCUMENTS/HVSC.txt', `High Voltage SID Collection\nRelease ${release}\n`, base);
+  put('DOCUMENTS/STIL.txt', stil, base);
+  put('DOCUMENTS/Songlengths.md5', '[Database]\n', base);
 }
 
 function open(dbPath = ':memory:', options: Partial<CollectionOptions> = {}) {
@@ -176,6 +207,89 @@ describe('what a tune is found by', () => {
   });
 });
 
+describe("STIL's whole-file entry", () => {
+  const quoted = withTitle(sidBytes(RSID_12345), 'Quoted');
+
+  it("finds a tune by it beside the start subtune's own fields", async () => {
+    putHvsc(root, wholeFileStil('/musicians/q/QUOTED.sid', 'Wholecomment'));
+    put('MUSICIANS/Q/quoted.sid', quoted);
+    const { db, collection } = open();
+    await collection.addFolder(root);
+    await waitFor(() => {
+      expectCurrent(db);
+      for (const query of [
+        'composer : wholeauthor',
+        'composer : ownauthor',
+        'covers : wholesong',
+        'covers : wholeartist',
+        'covers : ownsong',
+        'other : wholename',
+        'other : wholecomment',
+        'other : owncomment',
+      ]) {
+        expect(matches(db, query), query).toEqual(hashes(quoted));
+      }
+    });
+  });
+
+  it('stores once what the join gave a subtune too, and a file name two places share', async () => {
+    putHvsc(root, wholeFileStil('/MUSICIANS/a/Samefile.sid', 'Wholecomment', false));
+    put('MUSICIANS/a/Samefile.sid', quoted);
+    put('MUSICIANS/b/Samefile.sid', quoted);
+    const { db, collection } = open();
+    await collection.addFolder(root);
+    await waitFor(() => {
+      expect(collection.sources()[0]?.status).toBe('watching');
+      expectCurrent(db);
+    });
+
+    // Written afresh, so that no posting of an earlier row is left under the rowid.
+    db.exec("INSERT INTO search (search) VALUES ('delete-all'); DELETE FROM search_tunes");
+    await createSearchIndex(db).fill({
+      turn: () => Promise.resolve(),
+      stopped: () => false,
+      onBatch: () => undefined,
+    });
+    db.exec("CREATE VIRTUAL TABLE temp.words USING fts5vocab(main, search, 'instance')");
+    const stored = db.prepare('SELECT COUNT(*) AS n FROM temp.words WHERE col = ? AND term = ?');
+    for (const [column, word] of [
+      ['composer', 'wholeauthor'],
+      ['title', 'samefile'],
+      ['covers', 'wholesong'],
+      ['covers', 'wholeartist'],
+      ['other', 'wholename'],
+      ['other', 'wholecomment'],
+    ] as const) {
+      expect(stored.get(column, word)?.['n'], `${column} ${word}`).toBe(1);
+    }
+  });
+
+  it('is in the row written again when STIL lands late, or a newer one changes only it', async () => {
+    put('MUSICIANS/Q/quoted.sid', quoted);
+    const { db, collection } = open();
+    await collection.addFolder(root);
+    await waitFor(() => expect(matches(db, 'quoted')).toEqual(hashes(quoted)));
+
+    const staged = join(dir, 'staged');
+    putHvsc(staged, wholeFileStil('/MUSICIANS/Q/quoted.sid', 'Firstwords'));
+    renameSync(join(staged, 'DOCUMENTS'), join(root, 'DOCUMENTS'));
+    await waitFor(() => {
+      expectCurrent(db);
+      expect(matches(db, 'other : firstwords')).toEqual(hashes(quoted));
+    });
+
+    const newer = join(dir, 'newer');
+    putHvsc(newer, wholeFileStil('/MUSICIANS/Q/quoted.sid', 'Secondwords'), 87);
+    mkdirSync(join(newer, 'MUSICIANS'));
+    await collection.addFolder(newer);
+    await waitFor(() => {
+      expectCurrent(db);
+      expect(matches(db, 'other : secondwords')).toEqual(hashes(quoted));
+      expect(matches(db, 'other : firstwords')).toEqual([]);
+    });
+  });
+});
+
 describe('keeping the index current', () => {
   it('follows files that are added, changed, moved and deleted', async () => {
     const before = withTitle(sidBytes(RSID_12345), 'Before');
@@ -210,6 +324,98 @@ describe('keeping the index current', () => {
     await waitFor(() => {
       expectCurrent(db);
       expect(matches(db, 'other')).toEqual([]);
+    });
+  });
+
+  it('drops the file name of a place whose next read failed', async () => {
+    const db = openDatabase(':memory:');
+    cleanups.push(() => db.close());
+    const tables = createTables(db);
+    const search = createSearchIndex(db);
+    tables.onTunesChanged(search.drop);
+    tables.insertSource({
+      id: 's',
+      kind: 'folder',
+      path: root,
+      name: 'music',
+      status: 'watching',
+      lastCaughtUp: null,
+    });
+    tables.upsertFiles('s', [
+      { path: 'First Name.sid', size: 1, modifiedMs: 1 },
+      { path: 'Other Name.sid', size: 1, modifiedMs: 1 },
+    ]);
+    const tune = {
+      readable: true,
+      format: 'PSID',
+      version: 2,
+      title: 'Title',
+      composer: '',
+      released: '',
+      songs: 1,
+      startSong: 1,
+      clock: null,
+      chipModel: null,
+      sidCount: 1,
+      fm: false,
+    };
+    tables.commitReads(
+      tables
+        .pendingPlaces('s', 2)
+        .map((place) => ({ place: place.id, hash: 'h', tune, lengthsMs: [null] })),
+    );
+    const job = {
+      turn: () => Promise.resolve(),
+      stopped: () => false,
+      onBatch: () => undefined,
+    };
+    await search.fill(job);
+    expect(matches(db, 'title : first')).toEqual(['h']);
+
+    const first = tables.place('s', 'First Name.sid')!;
+    tables.markPending(first.id);
+    tables.commitReads([{ place: first.id, failed: true }]);
+    await search.fill(job);
+    expect(matches(db, 'title : first')).toEqual([]);
+    expect(matches(db, 'title : other')).toEqual(['h']);
+  });
+
+  it('keeps the row of a shared tune that reads the same without the removed folder', async () => {
+    const kept = join(dir, 'kept');
+    const same = withTitle(sidBytes(RSID_12345), 'Same');
+    const renamed = withTitle(sidBytes(DECLINE_FM), 'Renamed');
+    put('Same Name.sid', same);
+    put('Same Name.sid', same, kept);
+    put('Removed Name.sid', renamed);
+    put('Kept Name.sid', renamed, kept);
+    /** The tunes with a row as the removal's transaction left them. */
+    const left: unknown[] = [];
+    const opened = open(':memory:', {
+      removal: 'at-once',
+      removeAtOnce: async (id) => {
+        removeAtOnce(opened.db, id, log);
+        const rows = opened.db.prepare('SELECT sid_hash FROM search_tunes').all();
+        left.push(...rows.map((row) => row['sid_hash']));
+      },
+    });
+    const { db, collection } = opened;
+    const first = await collection.addFolder(root);
+    await collection.addFolder(kept);
+    await waitFor(() => {
+      expectCurrent(db);
+      expect(matches(db, 'title : "removed name"')).toEqual(hashes(renamed));
+      expect(matches(db, 'title : "kept name"')).toEqual(hashes(renamed));
+      expect(collection.sources()[1]?.status).toBe('watching');
+    });
+
+    await collection.removeSource(first.id);
+    await waitFor(() => expect(left).not.toEqual([]));
+    expect(left).toEqual(hashes(same));
+    await waitFor(() => {
+      expectCurrent(db);
+      expect(matches(db, 'title : "removed name"')).toEqual([]);
+      expect(matches(db, 'title : "kept name"')).toEqual(hashes(renamed));
+      expect(matches(db, 'title : "same name"')).toEqual(hashes(same));
     });
   });
 
@@ -288,6 +494,34 @@ describe('filling', () => {
     collection.resume();
     await waitFor(() => expectCurrent(db));
     expect(matches(db, 'title : "tune 149"')).toEqual(hashes(tune(149)));
+  });
+
+  it('writes the rows of an earlier version again at the next start', async () => {
+    const dbPath = join(dir, 'library.db');
+    const quoted = withTitle(sidBytes(RSID_12345), 'Quoted');
+    putHvsc(root, wholeFileStil('/MUSICIANS/Q/quoted.sid', 'Wholecomment'));
+    put('MUSICIANS/Q/quoted.sid', quoted);
+    const before = open(dbPath);
+    await before.collection.addFolder(root);
+    await waitFor(() => {
+      expect(before.collection.sources()[0]?.status).toBe('watching');
+      expectCurrent(before.db);
+    });
+    // Stands in for the rows the version before wrote: other words under the same rowid.
+    before.db.exec(`
+      INSERT INTO search (search) VALUES ('delete-all');
+      INSERT INTO search (rowid, composer, title, covers, other)
+        SELECT id, '', 'stale', '', '' FROM search_tunes;
+      PRAGMA user_version = 11`);
+    before.close();
+
+    const { db, collection } = open(dbPath);
+    collection.resume();
+    await waitFor(() => {
+      expectCurrent(db);
+      expect(matches(db, 'stale')).toEqual([]);
+      expect(matches(db, 'other : wholecomment')).toEqual(hashes(quoted));
+    });
   });
 
   it('finishes a fill that was cut short', async () => {

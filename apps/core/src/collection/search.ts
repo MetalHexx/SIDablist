@@ -32,6 +32,9 @@ const UNDECOMPOSED: Readonly<Record<string, string>> = {
   ß: 'ss',
   ð: 'd',
   þ: 'th',
+  ł: 'l',
+  đ: 'd',
+  ħ: 'h',
 };
 
 const SMALL_WORDS: readonly string[] = ['the', 'a', 'of', 'and'];
@@ -40,11 +43,15 @@ const SMALL_WORDS: readonly string[] = ['the', 'a', 'of', 'and'];
 const TYPED = /([+-])?(?:"([^"]*)("?)|(\S+))/g;
 
 function fold(text: string): string {
-  return text
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase()
-    .replace(/[øæœßðþ]/g, (letter) => UNDECOMPOSED[letter]);
+  return (
+    text
+      // NFKD makes this accent a space and a mark; typed for an apostrophe, it has to be one.
+      .replace(/\u00B4/g, "'")
+      .normalize('NFKD')
+      .replace(/\p{M}/gu, '')
+      .toLowerCase()
+      .replace(/[øæœßðþłđħ]/g, (letter) => UNDECOMPOSED[letter])
+  );
 }
 
 /** Folds a text to its words, both with punctuation separating them and with it dropped. */
