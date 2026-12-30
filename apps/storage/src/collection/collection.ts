@@ -188,8 +188,12 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
   const index = createIndexStore(db);
   tables.onTunesChanged((hashes) => index.reindex(hashes));
   const search = createSearchIndex(db);
+  /** Set while a removal takes a few places, in one synchronous transaction. */
+  let takingPlaces = false;
   tables.onTunesChanged((hashes, tx) => {
     search.drop(hashes, tx);
+    // A tune another folder holds too stays findable all through its folder's removal.
+    if (takingPlaces) search.writeNow(hashes);
     fillSoon(hashes.length);
   });
   const scanRecords = createScanRecords(db, index, dataChanged);
@@ -396,7 +400,15 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
     const pause = createYielder();
     while (!closed) {
       await turns.turn();
-      if (closed || tables.removeSourcePlaces(id, ROW_CHUNK) === 0) return;
+      if (closed) return;
+      takingPlaces = true;
+      let taken: number;
+      try {
+        taken = tables.removeSourcePlaces(id, ROW_CHUNK);
+      } finally {
+        takingPlaces = false;
+      }
+      if (taken === 0) return;
       dataChanged();
       await pause();
     }

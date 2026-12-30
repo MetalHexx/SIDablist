@@ -12,6 +12,11 @@ export interface SearchIndex {
    * same, so does the row. Queries only, no folding.
    */
   content(hash: string): string;
+  /**
+   * Writes the rows these tunes lack, at once and in the caller's transaction, for a change that
+   * must not take one out of search until the next fill. The fill that `drop` makes due merges them.
+   */
+  writeNow(hashes: readonly string[]): void;
   /** Writes a row for each tune that has none. `turn` is awaited before each transaction. */
   fill(job: { turn(): Promise<void>; stopped(): boolean; onBatch(): void }): Promise<void>;
 }
@@ -239,6 +244,10 @@ export function createSearchIndex(db: DatabaseSync): SearchIndex {
 
     content(hash) {
       return JSON.stringify(read(hash) ?? null);
+    },
+
+    writeNow(hashes) {
+      for (const hash of hashes) write(hash);
     },
 
     async fill(job) {

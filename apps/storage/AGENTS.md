@@ -85,8 +85,10 @@ owns no opinion about what a valid settings record is.
   A new `onTunesChanged` hook goes there too. `scan_records` stays. `search` and `search_tunes` are not
   in `TUNE_TABLES`: the rows of the tunes that go are deleted by id.
 - **The search index's invariant: a tune's row is there exactly when it is current.** `drop` deletes it
-  in the transaction that changed the tune, and only `fill` writes rows, so a folder being read, a
-  library from before search and a fill cut short are one case: a tune with no row. A change to what a
+  in the transaction that changed the tune, and `fill` writes the missing rows, so a folder being read,
+  a library from before search and a fill cut short are one case: a tune with no row. The one other
+  writer is a removal a few rows at a time, which writes the rows of the tunes that stay back in its own
+  transaction (`writeNow`), so that they never leave search. A change to what a
   row is made of goes through `drop` too, and what a row holds is read in `search-index.ts`'s `read`,
   so that `content` sees it.
 - **Every write on the main thread takes its turn (`WriteTurns`),** because while a removal's thread
@@ -175,7 +177,8 @@ owns no opinion about what a valid settings record is.
   row on another tune.
 - **FTS5's own merging is off,** because it made some commits 70 ms. `fill` merges in small steps between
   its batches; without them a search by the start of a word is some fifty times slower. A writer of
-  `search` rows other than `fill` must be followed by one.
+  `search` rows other than `fill` must be followed by one: `writeNow`'s rows are merged by the fill
+  its `drop` makes due.
 - **A fill's transaction is sized by time, at most 64 tunes,** to about 20 ms with its commit, where
   FTS5 does its work. It is not part of the reader's transactions: that cost the reader about 3 ms each.
 - **A count of places is a read of `place_counts`, not a scan.** Triggers on `places` keep it by
@@ -243,7 +246,8 @@ owns no opinion about what a valid settings record is.
   `libs/tunes`'s `md5Hex`; a different hash re-keys every tune and orphans what hangs off them.
 - **A place that could not be read is not one of its tune's places.** It is `failed`, counts as read,
   is not a tune in `SourceInfo.tunes`, and goes back to `pending` at the next catch-up. One read
-  before keeps its old hash, and so its tune; the hooks run so that nothing derived keeps its name.
+  before keeps its old hash, and so its tune; the hooks run so that its file name is no longer
+  searched.
 - **Removing a source answers once it is hidden, and deletes in the background.** `removeSource`
   marks the row `removing`, drops the runtime and replies (a core request times out after 5 s). A row
   at a time costs about 4 ms for each place that goes (minutes for an HVSC-sized source); at once

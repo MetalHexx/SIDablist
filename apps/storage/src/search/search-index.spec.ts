@@ -419,6 +419,42 @@ describe('keeping the index current', () => {
     });
   });
 
+  it('keeps a shared tune searchable all through a removal a few rows at a time', async () => {
+    const kept = join(dir, 'kept');
+    const same = withTitle(sidBytes(RSID_12345), 'Same');
+    const renamed = withTitle(sidBytes(DECLINE_FM), 'Renamed');
+    put('Same Name.sid', same);
+    put('Same Name.sid', same, kept);
+    put('Removed Name.sid', renamed);
+    put('Kept Name.sid', renamed, kept);
+    const { db, collection } = open(':memory:', { removal: 'rows' });
+    const first = await collection.addFolder(root);
+    await collection.addFolder(kept);
+    await waitFor(() => {
+      expectCurrent(db);
+      expect(matches(db, 'title : "removed name"')).toEqual(hashes(renamed));
+      expect(matches(db, 'title : "kept name"')).toEqual(hashes(renamed));
+      expect(collection.sources()[1]?.status).toBe('watching');
+    });
+    /** The tunes with a row as each of the removal's transactions leaves them. */
+    const left: unknown[][] = [];
+    collection.onTunesChanged((_, tx) => {
+      const rows = tx.prepare('SELECT sid_hash FROM search_tunes').all();
+      left.push(rows.map((row) => row['sid_hash']));
+    });
+
+    await collection.removeSource(first.id);
+    await waitFor(() => {
+      expect(left).not.toEqual([]);
+      expectCurrent(db);
+      expect(matches(db, 'title : "removed name"')).toEqual([]);
+      expect(matches(db, 'title : "kept name"')).toEqual(hashes(renamed));
+    });
+    for (const rows of left) {
+      expect(rows).toEqual(expect.arrayContaining([...hashes(same), ...hashes(renamed)]));
+    }
+  });
+
   it("takes in HVSC's documents that land after the tunes", async () => {
     const wastelands = withTitle(sidBytes(RSID_12345), 'Wasted');
     put('GAMES/S-Z/Wastelands.sid', wastelands);

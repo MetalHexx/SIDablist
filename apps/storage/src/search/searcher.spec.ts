@@ -21,7 +21,7 @@ import { createIndexStore } from '../index/index-store.js';
 import { createQueries, type Queries, type QueriesOptions } from '../index/queries.js';
 import { openDatabase } from '../store.js';
 import { createSearchIndex } from './search-index.js';
-import { SearchAbandoned } from './searcher.js';
+import { ITEMS_PER_ASK, SearchAbandoned } from './searcher.js';
 
 /** Path, title, author, released. File names are searched too, so most say nothing. */
 const TUNES = {
@@ -611,6 +611,31 @@ describe.each<[string, QueriesOptions]>([
   });
 });
 
+describe('the state a result is kept under', () => {
+  it('is the one asked before it was made, so a change during it shows in the next', async () => {
+    const { db, add, fill } = tablesWorld();
+    add('a.sid', 'a', 'tune a');
+    await fill();
+    let revision = 0;
+    let announced = false;
+    const queries = createQueries(db, {
+      resultState: () => revision,
+      abandoned: () => {
+        if (!announced) revision++;
+        announced = true;
+        return false;
+      },
+    });
+    expect(rowsOf(queries, 'tune').total).toBe(1);
+    expect(revision).toBe(1);
+
+    add('b.sid', 'b', 'tune b');
+    await fill();
+
+    expect(rowsOf(queries, 'tune').total).toBe(2);
+  });
+});
+
 describe('the long stretches of a search between two statements', () => {
   /** More than are gone through between two asks. */
   const MANY = 600;
@@ -623,11 +648,21 @@ describe('the long stretches of a search between two statements', () => {
 
   it('asks while it lists the children of a node, and lists them whole the next time', () => {
     let replaced = false;
-    const queries = createQueries(many.db, { abandoned: () => replaced });
+    let asks = 0;
+    const queries = createQueries(many.db, {
+      abandoned: () => {
+        asks++;
+        return replaced;
+      },
+    });
     const whole = queries.tree(SOURCE, 'tune');
     expect(whole).toHaveLength(MANY);
 
     // Every count the children are given has been worked out, so only the listing is left.
+    asks = 0;
+    expect(queries.tree(SOURCE, 'tune')).toEqual(whole);
+    // Once for each full run of items on the way, and once before they are sorted.
+    expect(asks).toBe(Math.floor(MANY / ITEMS_PER_ASK) + 1);
     replaced = true;
     expect(() => queries.tree(SOURCE, 'tune')).toThrow(SearchAbandoned);
     replaced = false;
