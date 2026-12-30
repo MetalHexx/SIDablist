@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { TuneIndexRecord } from '@sidablist/analysis';
 import {
+  ALL_NODE,
   COLUMNS,
   type ColumnId,
   type FileRow,
@@ -236,7 +237,7 @@ const page = (
   direction: SortDirection,
   offset = 0,
   limit = 100,
-) => q.rows({ node, sort: { column, direction }, offset, limit });
+) => q.rows({ node, search: null, sort: { column, direction }, offset, limit });
 const titles = (rows: readonly FileRow[]): string[] => rows.map((row) => row.title);
 const values = (nodes: readonly { ref: NodeRef }[]): string[] =>
   nodes.map((node) => node.ref.path.at(-1)!);
@@ -251,8 +252,16 @@ beforeAll(async () => {
 }, 30_000);
 
 describe('tree', () => {
-  it('lists the grouping roots in browse order with their tunes, then each source with its places', () => {
-    const nodes = q.tree(null);
+  it('lists All, the grouping roots in browse order with their tunes, then each source with its places', () => {
+    const [all, ...nodes] = q.tree(null, null);
+    expect(all).toEqual({
+      ref: ALL_NODE,
+      label: 'All',
+      count: 8,
+      hasChildren: false,
+      offline: false,
+    });
+    expect(q.tree(ALL_NODE, null)).toEqual([]);
     expect(nodes.slice(0, 8).map((n) => [n.ref.grouping, n.label])).toEqual([
       ['composers', 'Composers'],
       ['groups', 'Groups'],
@@ -287,7 +296,7 @@ describe('tree', () => {
   });
 
   it('orders composers, groups and covers without regard to case, years and buckets as their kind', () => {
-    const labels = (node: NodeRef): string[] => q.tree(node).map((n) => n.label);
+    const labels = (node: NodeRef): string[] => q.tree(node, null).map((n) => n.label);
     expect(labels(root('composers'))).toEqual([
       'Alpha Person',
       'beta',
@@ -295,25 +304,25 @@ describe('tree', () => {
       'Gamma Person',
     ]);
     expect(labels(root('groups'))).toEqual(['Xray', 'Yankee Inc', 'Zulu Crew']);
-    expect(values(q.tree(root('years')))).toEqual(['1989', '1991']);
+    expect(values(q.tree(root('years'), null))).toEqual(['1989', '1991']);
     expect(labels(root('covers'))).toEqual(['Artist One', 'Artist Three', 'Artist Two', 'Madonna']);
     expect(labels({ grouping: 'covers', path: ['Madonna'] })).toEqual(['Holiday', 'Vogue']);
-    expect(values(q.tree(root('bpm')))).toEqual(['<80', '100', '120', '150', '160+']);
-    expect(values(q.tree(root('key')))).toEqual(['1A', '3B', '5A', '10A', '12B']);
-    expect(values(q.tree(root('length')))).toEqual(['<0:30', '0:30', '2:00', '>5:00']);
+    expect(values(q.tree(root('bpm'), null))).toEqual(['<80', '100', '120', '150', '160+']);
+    expect(values(q.tree(root('key'), null))).toEqual(['1A', '3B', '5A', '10A', '12B']);
+    expect(values(q.tree(root('length'), null))).toEqual(['<0:30', '0:30', '2:00', '>5:00']);
   });
 
   it('echoes each child as a path under its parent, with its tunes and whether it has children', () => {
-    expect(q.tree(root('composers'))[1]).toEqual({
+    expect(q.tree(root('composers'), null)[1]).toEqual({
       ref: { grouping: 'composers', path: ['beta'] },
       label: 'beta',
       count: 2,
       hasChildren: false,
       offline: false,
     });
-    const madonna = q.tree(root('covers')).find((n) => n.label === 'Madonna');
+    const madonna = q.tree(root('covers'), null).find((n) => n.label === 'Madonna');
     expect(madonna).toMatchObject({ count: 1, hasChildren: true });
-    expect(q.tree(madonna!.ref)[0]).toEqual({
+    expect(q.tree(madonna!.ref, null)[0]).toEqual({
       ref: { grouping: 'covers', path: ['Madonna', 'holiday'] },
       label: 'Holiday',
       count: 1,
@@ -324,14 +333,14 @@ describe('tree', () => {
 
   it('orders folders without regard to case and counts each place beneath them', () => {
     const top = { grouping: 'sources', path: [world.source] } as const;
-    expect(q.tree(top).map((n) => [n.label, n.count])).toEqual([
+    expect(q.tree(top, null).map((n) => [n.label, n.count])).toEqual([
       ['GAMES', 1],
       ['MUSICIANS', 8],
     ]);
     const musicians = { grouping: 'sources', path: [world.source, 'MUSICIANS'] } as const;
-    expect(q.tree(musicians).map((n) => n.label)).toEqual(['A', 'B', 'D', 'G']);
+    expect(q.tree(musicians, null).map((n) => n.label)).toEqual(['A', 'B', 'D', 'G']);
     const b = { grouping: 'sources', path: [world.source, 'MUSICIANS', 'B'] } as const;
-    expect(q.tree(b).map((n) => [n.label, n.count, n.hasChildren])).toEqual([
+    expect(q.tree(b, null).map((n) => [n.label, n.count, n.hasChildren])).toEqual([
       ['abba', 2, false],
       ['Beta', 2, false],
     ]);
@@ -341,16 +350,16 @@ describe('tree', () => {
     const other = await buildWorld({ duplicate: false });
     const queries = createQueries(other.db);
     other.db.prepare("UPDATE sources SET status = 'offline'").run();
-    const [node] = queries.tree(null).slice(8);
+    const [node] = queries.tree(null, null).slice(9);
     expect(node).toMatchObject({ offline: true, count: 8 });
-    expect(queries.tree(node!.ref).every((child) => child.offline)).toBe(true);
+    expect(queries.tree(node!.ref, null).every((child) => child.offline)).toBe(true);
   }, 15_000);
 
   it('hides a source that is being removed', async () => {
     const other = await buildWorld({ duplicate: false });
     const queries = createQueries(other.db);
     await other.collection.removeSource(other.source);
-    expect(queries.tree(null).slice(8)).toEqual([]);
+    expect(queries.tree(null, null).slice(9)).toEqual([]);
   }, 15_000);
 
   it('throws for a node that is not there', () => {
@@ -362,9 +371,10 @@ describe('tree', () => {
       { grouping: 'bogus', path: [] },
       { grouping: 'composers', path: [7] },
       { grouping: 'composers' },
+      { grouping: 'all', path: ['x'] },
     ];
     for (const node of bad) {
-      expect(() => q.tree(node as NodeRef)).toThrow(/no such node/);
+      expect(() => q.tree(node as NodeRef, null)).toThrow(/no such node/);
       expect(() => page(q, node as NodeRef, 'title', 'ascending')).toThrow(/no such node/);
     }
   });
@@ -406,15 +416,19 @@ describe('a source with nothing indexed under it', () => {
   it('is an empty node, listed with no tunes, and it has no children and no rows', async () => {
     const { db, queries, sources } = await collectionOf({ 'a.sid': sidBytes(RSID_12345) }, {});
     const ref: NodeRef = { grouping: 'sources', path: [sources[1]!] };
-    expect(queries.tree(null).at(-1)).toMatchObject({ ref, count: 0, hasChildren: false });
+    expect(queries.tree(null, null).at(-1)).toMatchObject({ ref, count: 0, hasChildren: false });
 
-    expect(queries.tree(ref)).toEqual([]);
-    expect(page(queries, ref, 'title', 'ascending')).toEqual({ total: 0, rows: [] });
+    expect(queries.tree(ref, null)).toEqual([]);
+    expect(page(queries, ref, 'title', 'ascending')).toEqual({
+      total: 0,
+      rows: [],
+      partial: false,
+    });
     const beneath: NodeRef = { grouping: 'sources', path: [sources[1]!, 'nothing'] };
-    expect(() => queries.tree(beneath)).toThrow(/no such node/);
+    expect(() => queries.tree(beneath, null)).toThrow(/no such node/);
 
     db.prepare("UPDATE sources SET status = 'removing' WHERE id = ?").run(sources[1]!);
-    expect(() => queries.tree(ref)).toThrow(/no such node/);
+    expect(() => queries.tree(ref, null)).toThrow(/no such node/);
     expect(() => page(queries, ref, 'title', 'ascending')).toThrow(/no such node/);
   });
 });
@@ -758,8 +772,16 @@ describe('rows', () => {
     expect(paged).toEqual(all);
     expect(page(q, root('years'), 'title', 'descending', 4, 2)).toMatchObject({ total: 5 });
     expect(page(q, root('years'), 'title', 'descending', 4, 2).rows).toHaveLength(1);
-    expect(page(q, root('years'), 'title', 'descending', 5, 2)).toEqual({ total: 5, rows: [] });
-    expect(page(q, root('years'), 'title', 'descending', 0, 0)).toEqual({ total: 5, rows: [] });
+    expect(page(q, root('years'), 'title', 'descending', 5, 2)).toEqual({
+      total: 5,
+      rows: [],
+      partial: false,
+    });
+    expect(page(q, root('years'), 'title', 'descending', 0, 0)).toEqual({
+      total: 5,
+      rows: [],
+      partial: false,
+    });
     expect(page(q, { grouping: 'years', path: ['1989'] }, 'title', 'ascending')).toMatchObject({
       total: 2,
     });
@@ -767,14 +789,21 @@ describe('rows', () => {
 
   it('returns an empty page for a grouping with nothing in it, and throws for a malformed query', () => {
     const empty = createQueries(openDatabase(':memory:'));
-    expect(page(empty, root('bpm'), 'title', 'ascending')).toEqual({ total: 0, rows: [] });
+    const nothing = { total: 0, rows: [], partial: false };
+    expect(page(empty, root('bpm'), 'title', 'ascending')).toEqual(nothing);
+    expect(page(empty, ALL_NODE, 'title', 'ascending')).toEqual(nothing);
+    expect(empty.tree(null, null)[0]).toMatchObject({ ref: ALL_NODE, count: 0 });
     expect(
       empty
-        .tree(null)
-        .slice(0, 8)
+        .tree(null, null)
+        .slice(1, 9)
         .every((n) => n.count === 0 && !n.hasChildren),
     ).toBe(true);
-    const query = { node: root('years'), sort: { column: 'title', direction: 'ascending' } };
+    const query = {
+      node: root('years'),
+      search: null,
+      sort: { column: 'title', direction: 'ascending' },
+    };
     const bad: unknown[] = [
       { ...query, offset: -1, limit: 5 },
       { ...query, offset: 0, limit: 1.5 },
@@ -784,6 +813,56 @@ describe('rows', () => {
       null,
     ];
     for (const one of bad) expect(() => q.rows(one as RowsQuery)).toThrow(/not a rows query/);
+  });
+
+  it('refuses a search that is not text, and best match while browsing', () => {
+    const query = { node: ALL_NODE, offset: 0, limit: 5 };
+    const sort = { column: 'title', direction: 'ascending' };
+    for (const search of [5, undefined, ['delta']]) {
+      expect(() => q.tree(null, search as unknown as string)).toThrow(/not a search/);
+      expect(() => q.tree(ALL_NODE, search as unknown as string)).toThrow(/not a search/);
+      expect(() => q.rows({ ...query, search, sort } as unknown as RowsQuery)).toThrow(
+        /not a rows query/,
+      );
+    }
+    for (const search of [null, '', '  ']) {
+      expect(() => q.rows({ ...query, search, sort: null })).toThrow(/not a rows query/);
+    }
+    expect(q.rows({ ...query, search: 'delta', sort: null })).toEqual(
+      page(q, ALL_NODE, 'title', 'ascending', 0, 5),
+    );
+  });
+
+  it('pages All at every column both ways, each tune once, with no gap or repeat', () => {
+    const count = q.tree(null, null)[0]!.count;
+    for (const column of COLUMNS) {
+      for (const direction of ['ascending', 'descending'] as const) {
+        const label = `${column} ${direction}`;
+        const whole = page(q, ALL_NODE, column, direction);
+        expect(whole.total, label).toBe(count);
+        expect(new Set(whole.rows.map((row) => row.sidHash)).size, label).toBe(count);
+        // The first, a middle and the last page: the last two are read from the far end.
+        const paged = [0, 3, 6].flatMap(
+          (offset) => page(q, ALL_NODE, column, direction, offset, 3).rows,
+        );
+        expect(paged, label).toEqual(whole.rows);
+      }
+    }
+  });
+
+  it('shows a tune with two places once in All, at its first, and an unreadable one by its name', () => {
+    const { rows } = page(q, ALL_NODE, 'title', 'ascending');
+    const sourceNode = { grouping: 'sources', path: [world.source] } as const;
+    const places = page(q, sourceNode, 'title', 'ascending')
+      .rows.filter((row) => row.sidHash === world.hash.charlie)
+      .map((row) => row.place);
+    expect(rows.filter((row) => row.sidHash === world.hash.charlie)).toMatchObject([
+      { rowKey: world.hash.charlie, place: Math.min(...places) },
+    ]);
+    expect(rows.find((row) => !row.readable)).toMatchObject({
+      fileName: 'broken.sid',
+      title: 'broken.sid',
+    });
   });
 
   it('shows a duplicate once under a grouping and once per folder under Sources', () => {
@@ -928,7 +1007,7 @@ describe('chip buckets', () => {
       await waitFor(() => expect(collection.sources()[0]?.tunes).toBe(4));
       await waitFor(() => expect(collection.sources()[0]?.status).toBe('watching'));
       const queries = createQueries(db);
-      const chips = values(queries.tree(root('chip')));
+      const chips = values(queries.tree(root('chip'), null));
       expect(chips).toContain('4+');
       expect(chips).toContain('fm');
       const fixed = ['6581', '8580', '2', '3', '4+', 'fm'];
@@ -961,10 +1040,11 @@ describe('over a link', () => {
 
   it('answers tree, rows and subtunes with their results', async () => {
     const { coreEnd, reply, stop } = connect();
-    coreEnd.send({ kind: 'tree', id: 1, node: null });
-    coreEnd.send({ kind: 'tree', id: 2, node: root('years') });
+    coreEnd.send({ kind: 'tree', id: 1, node: null, search: null });
+    coreEnd.send({ kind: 'tree', id: 2, node: root('years'), search: null });
     const query: RowsQuery = {
       node: root('composers'),
+      search: null,
       sort: { column: 'length', direction: 'descending' },
       offset: 1,
       limit: 3,
@@ -972,8 +1052,12 @@ describe('over a link', () => {
     coreEnd.send({ kind: 'rows', id: 3, query });
     coreEnd.send({ kind: 'subtunes', id: 4, sidHash: world.hash.bravo });
 
-    expect(await reply(1)).toEqual({ kind: 'tree-result', id: 1, nodes: q.tree(null) });
-    expect(await reply(2)).toEqual({ kind: 'tree-result', id: 2, nodes: q.tree(root('years')) });
+    expect(await reply(1)).toEqual({ kind: 'tree-result', id: 1, nodes: q.tree(null, null) });
+    expect(await reply(2)).toEqual({
+      kind: 'tree-result',
+      id: 2,
+      nodes: q.tree(root('years'), null),
+    });
     expect(await reply(3)).toEqual({ kind: 'rows-result', id: 3, page: q.rows(query) });
     expect(await reply(4)).toEqual({
       kind: 'subtunes-result',
@@ -986,12 +1070,13 @@ describe('over a link', () => {
   it('answers failed for a node that is not there and for a query that is malformed', async () => {
     const { coreEnd, reply, stop } = connect();
     const nobody: NodeRef = { grouping: 'composers', path: ['nobody'] };
-    coreEnd.send({ kind: 'tree', id: 1, node: nobody });
+    coreEnd.send({ kind: 'tree', id: 1, node: nobody, search: null });
     coreEnd.send({
       kind: 'rows',
       id: 2,
       query: {
         node: nobody,
+        search: null,
         sort: { column: 'title', direction: 'ascending' },
         offset: 0,
         limit: 5,
@@ -1002,6 +1087,7 @@ describe('over a link', () => {
       id: 3,
       query: {
         node: root('years'),
+        search: null,
         sort: { column: 'title', direction: 'ascending' },
         offset: -4,
         limit: 5,

@@ -99,7 +99,7 @@ export interface Collection {
    * The Browser's three questions, answered from the index in one synchronous call each. `tree` and
    * `rows` throw for a node that is not there; see `Queries` in `index/queries.ts`.
    */
-  tree(node: NodeRef | null): readonly TreeNodeInfo[];
+  tree(node: NodeRef | null, search: string | null): readonly TreeNodeInfo[];
   rows(query: RowsQuery): RowsPage;
   subtunes(sidHash: string): readonly SubtuneRow[];
   /** Stops watchers, timers and jobs. Does not close the database. Idempotent. */
@@ -674,8 +674,8 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
       return found;
     },
 
-    tree(node) {
-      return queries.tree(node);
+    tree(node, search) {
+      return queries.tree(node, search);
     },
 
     rows(query) {

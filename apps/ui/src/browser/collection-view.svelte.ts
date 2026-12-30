@@ -1,6 +1,7 @@
 import { untrack } from 'svelte';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import {
+  ALL_LABEL,
   GROUPING_LABELS,
   nodeKey,
   type ColumnId,
@@ -184,8 +185,9 @@ export function createCollectionView(options: CollectionViewOptions): Collection
         if (children !== undefined) walk(children, level + 1, entry.key);
       }
     };
+    // All is not shown yet.
     walk(
-      roots.filter((entry) => groupings[entry.info.ref.grouping]),
+      roots.filter(({ info }) => info.ref.grouping !== 'all' && groupings[info.ref.grouping]),
       0,
       null,
     );
@@ -202,7 +204,8 @@ export function createCollectionView(options: CollectionViewOptions): Collection
       if (entry.info.ref.path.length > 0) labels.unshift(entry.info.label);
       entry = entry.parentKey === null ? undefined : index[entry.parentKey];
     }
-    return [GROUPING_LABELS[selectedRef.grouping], ...labels];
+    const { grouping } = selectedRef;
+    return [grouping === 'all' ? ALL_LABEL : GROUPING_LABELS[grouping], ...labels];
   });
 
   function report(error: unknown) {
@@ -443,6 +446,7 @@ export function createCollectionView(options: CollectionViewOptions): Collection
     try {
       const reply = await options.rows({
         node: selectedRef,
+        search: null,
         sort,
         offset: page * PAGE_SIZE,
         limit: PAGE_SIZE,
@@ -513,7 +517,13 @@ export function createCollectionView(options: CollectionViewOptions): Collection
         Promise.all(
           wanted.map((page) =>
             options
-              .rows({ node, sort: order, offset: page * PAGE_SIZE, limit: PAGE_SIZE })
+              .rows({
+                node,
+                search: null,
+                sort: order,
+                offset: page * PAGE_SIZE,
+                limit: PAGE_SIZE,
+              })
               .catch((error: unknown) => {
                 if (gen === dataGen) report(error);
                 return null;
@@ -650,7 +660,8 @@ export function createCollectionView(options: CollectionViewOptions): Collection
   $effect(() => {
     const [on, shown] = [groupings, columns];
     untrack(() => {
-      if (selectedRef !== null && !on[selectedRef.grouping]) clearNode();
+      const grouping = selectedRef?.grouping;
+      if (grouping !== undefined && grouping !== 'all' && !on[grouping]) clearNode();
       if (!shown[sort.column]) {
         sort = DEFAULT_SORT;
         resetTable();

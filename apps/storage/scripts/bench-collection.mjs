@@ -1,7 +1,7 @@
 // Times the Browser's three queries over a real collection: `node apps/storage/scripts/bench-collection.mjs
 // <hvscFolder>` after `pnpm --filter @live-sid/storage build`. It opens a temp database, adds the folder,
 // waits for every file to be read, then asks over a link (so the reply's structured clone is in the time)
-// for: every tree call; the first page, last page and two mid-list jumps (limit 200) of every grouping root,
+// for: every tree call; the first page, last page and two mid-list jumps (limit 200) of All, every grouping root,
 // of each grouping's largest node, and of the largest folder under each source, at every sort column both
 // ways; and the subtunes of the tunes with the most and of every 150th. Each is asked three times. It
 // prints one JSON report of the worst ms per kind of query against the budget, and exits 1 on a miss.
@@ -106,13 +106,13 @@ async function waitForRead() {
 }
 
 async function benchTree() {
-  const roots = await timed({ kind: 'tree', node: null });
+  const roots = await timed({ kind: 'tree', node: null, search: null });
   record('tree(null)', 'tree(null)', roots.worst);
   const queue = [...roots.reply.nodes];
   while (queue.length > 0) {
     const node = queue.shift();
     if (!node.hasChildren) continue;
-    const { worst, reply } = await timed({ kind: 'tree', node: node.ref });
+    const { worst, reply } = await timed({ kind: 'tree', node: node.ref, search: null });
     const depth = node.ref.path.length === 0 ? 'root' : 'node';
     record(`tree(${depth})`, `tree(${node.ref.grouping}/${node.ref.path.join('/')})`, worst);
     queue.push(...reply.nodes);
@@ -120,14 +120,14 @@ async function benchTree() {
   return roots.reply.nodes;
 }
 
-/** The nodes whose pages are timed: every grouping root, and the biggest child of each root and of each source. */
+/** The nodes whose pages are timed: All, every grouping root, and the biggest child of each root and of each source. */
 async function pageNodes(rootNodes) {
   const nodes = [];
   for (const root of rootNodes) {
     if (root.count === 0) continue;
     nodes.push(root);
     if (!root.hasChildren) continue;
-    const { reply } = await timed({ kind: 'tree', node: root.ref });
+    const { reply } = await timed({ kind: 'tree', node: root.ref, search: null });
     const biggest = reply.nodes.reduce((a, b) => (b.count > a.count ? b : a), reply.nodes[0]);
     nodes.push(biggest);
   }
@@ -147,7 +147,13 @@ async function benchRows(nodes) {
       for (const direction of ['ascending', 'descending']) {
         for (const [kind, list] of offsets) {
           for (const offset of list) {
-            const query = { node: node.ref, sort: { column, direction }, offset, limit: PAGE };
+            const query = {
+              node: node.ref,
+              search: null,
+              sort: { column, direction },
+              offset,
+              limit: PAGE,
+            };
             const { worst, reply } = await timed({ kind: 'rows', query });
             if (reply.page.total !== node.count)
               throw new Error(`${where}: total ${reply.page.total}`);

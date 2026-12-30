@@ -96,17 +96,24 @@ export const COLUMN_LABELS: Readonly<Record<ColumnId, string>> = {
   folder: 'Folder',
 };
 
+/** A grouping, or `all`: the whole collection, which no setting switches off. */
+export type NodeGrouping = GroupingId | 'all';
+
 /**
  * A node of the Browse tree. `path` by grouping: `composers`, `groups` and `years` are `[value]`;
  * `covers` is `[artist]` or `[artist, song]`; `bpm` is `[bucket]` (`'<80'`, `'80'`, `'90'` ... `'150'`,
  * `'160+'`); `key` is `[camelot]`; `length` is `[bucket]` (`'<0:30'`, `'0:30'`, `'2:00'`, `'>5:00'`);
  * `chip` is `['6581' | '8580' | '2' | '3' | '4+' | 'fm']`; `sources` is `[sourceId, ...folder names]`.
- * A grouping root has an empty path.
+ * A grouping root has an empty path, and `all` has no other.
  */
 export interface NodeRef {
-  readonly grouping: GroupingId;
+  readonly grouping: NodeGrouping;
   readonly path: readonly string[];
 }
+
+/** Every tune once. `tree(null)` lists it first. */
+export const ALL_NODE: NodeRef = { grouping: 'all', path: [] };
+export const ALL_LABEL = 'All';
 
 export interface TreeNodeInfo {
   readonly ref: NodeRef;
@@ -125,13 +132,16 @@ export interface RowSort {
 
 export interface RowsQuery {
   readonly node: NodeRef;
-  readonly sort: RowSort;
+  /** What is typed, as typed. Null, or text `parseSearch` reads as null, is browsing. */
+  readonly search: string | null;
+  /** Null is best match. Only a search has one: browsing with null is not a rows query. */
+  readonly sort: RowSort | null;
   readonly offset: number;
   readonly limit: number;
 }
 
 export interface FileRow {
-  /** Unique in a result: `sidHash` under the groupings, `${place}` under Sources. */
+  /** Unique in a result: `sidHash` under All and the groupings, `${place}` under Sources. */
   readonly rowKey: string;
   readonly sidHash: string;
   readonly place: number;
@@ -159,6 +169,8 @@ export interface FileRow {
 export interface RowsPage {
   readonly total: number;
   readonly rows: readonly FileRow[];
+  /** No tune has every plain word, so these have some of them. False when browsing. */
+  readonly partial: boolean;
 }
 
 export interface SubtuneRow {

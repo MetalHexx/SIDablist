@@ -76,8 +76,16 @@ export type StorageInbound =
   | { readonly kind: 'save'; readonly id: number; readonly patch: StoredPatch }
   | { readonly kind: 'add-folder'; readonly id: number; readonly path: string }
   | { readonly kind: 'remove-source'; readonly id: number; readonly source: SourceId }
-  /** `node` null = the roots: one per grouping but sources, then one per source. */
-  | { readonly kind: 'tree'; readonly id: number; readonly node: NodeRef | null }
+  /**
+   * `node` null = the roots: All, one per grouping but sources, then one per source. `search` is as
+   * in `RowsQuery`.
+   */
+  | {
+      readonly kind: 'tree';
+      readonly id: number;
+      readonly node: NodeRef | null;
+      readonly search: string | null;
+    }
   | { readonly kind: 'rows'; readonly id: number; readonly query: RowsQuery }
   | { readonly kind: 'subtunes'; readonly id: number; readonly sidHash: string };
 

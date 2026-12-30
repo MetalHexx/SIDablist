@@ -3,7 +3,12 @@ import type { Queries } from '../index/queries.js';
 
 /** What the query worker is asked, one message per Browser question. */
 export type QueryRequest =
-  | { readonly kind: 'tree'; readonly id: number; readonly node: NodeRef | null }
+  | {
+      readonly kind: 'tree';
+      readonly id: number;
+      readonly node: NodeRef | null;
+      readonly search: string | null;
+    }
   | { readonly kind: 'rows'; readonly id: number; readonly query: RowsQuery }
   | { readonly kind: 'subtunes'; readonly id: number; readonly sidHash: string };
 
@@ -18,7 +23,7 @@ export type QueryReply =
 
 /** `Queries`, answered later: the Browser's three questions asked of whoever holds the index. */
 export interface AsyncQueries {
-  tree(node: NodeRef | null): Promise<readonly TreeNodeInfo[]>;
+  tree(node: NodeRef | null, search: string | null): Promise<readonly TreeNodeInfo[]>;
   rows(query: RowsQuery): Promise<RowsPage>;
   subtunes(sidHash: string): Promise<readonly SubtuneRow[]>;
 }
@@ -28,7 +33,11 @@ export function answerQuery(queries: Queries, request: QueryRequest): QueryReply
   try {
     switch (request.kind) {
       case 'tree':
-        return { kind: 'result', id: request.id, result: queries.tree(request.node) };
+        return {
+          kind: 'result',
+          id: request.id,
+          result: queries.tree(request.node, request.search),
+        };
       case 'rows':
         return { kind: 'result', id: request.id, result: queries.rows(request.query) };
       case 'subtunes':

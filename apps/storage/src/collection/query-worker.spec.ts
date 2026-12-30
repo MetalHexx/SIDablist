@@ -60,8 +60,8 @@ describe('answerQuery on a read-only connection beside the writer', () => {
       if (writerDb.isTransaction) writerDb.exec('ROLLBACK');
     });
 
-    const reply = answerQuery(queries, { kind: 'tree', id: 3, node: null });
-    expect(reply).toEqual({ kind: 'result', id: 3, result: collection.tree(null) });
+    const reply = answerQuery(queries, { kind: 'tree', id: 3, node: null, search: null });
+    expect(reply).toEqual({ kind: 'result', id: 3, result: collection.tree(null, null) });
 
     const sourceNode = { grouping: 'sources', path: [added.id] } as const;
     const rows = answerQuery(queries, {
@@ -69,6 +69,7 @@ describe('answerQuery on a read-only connection beside the writer', () => {
       id: 4,
       query: {
         node: sourceNode,
+        search: null,
         sort: { column: 'title', direction: 'ascending' },
         offset: 0,
         limit: 10,
@@ -89,6 +90,7 @@ describe('answerQuery on a read-only connection beside the writer', () => {
       id: 9,
       query: {
         node: { grouping: 'sources', path: ['nope'] },
+        search: null,
         sort: { column: 'title', direction: 'ascending' },
         offset: 0,
         limit: 10,
@@ -99,12 +101,12 @@ describe('answerQuery on a read-only connection beside the writer', () => {
 });
 
 describe('createQueryWorker', () => {
-  /** Answers the way the real worker does, from a thread: `tree` with the dbPath it was given, `rows` is failed, `subtunes` kills the thread. */
+  /** Answers the way the real worker does, from a thread: `tree` with the dbPath and search it was given, `rows` is failed, `subtunes` kills the thread. */
   const standIn = dataUrl(`
     import { parentPort, workerData } from 'node:worker_threads';
     parentPort.on('message', (request) => {
       if (request.kind === 'tree') {
-        parentPort.postMessage({ kind: 'result', id: request.id, result: [workerData.dbPath] });
+        parentPort.postMessage({ kind: 'result', id: request.id, result: [workerData.dbPath, request.search] });
       } else if (request.kind === 'rows') {
         parentPort.postMessage({ kind: 'failed', id: request.id, reason: 'no such node' });
       } else {
@@ -117,10 +119,11 @@ describe('createQueryWorker', () => {
     const worker = createQueryWorker({ workerUrl: standIn, dbPath: 'the-db' });
     cleanups.push(() => worker.dispose());
 
-    await expect(worker.tree(null)).resolves.toEqual(['the-db']);
+    await expect(worker.tree(null, ' Delta ')).resolves.toEqual(['the-db', ' Delta ']);
     await expect(
       worker.rows({
         node: { grouping: 'sources', path: ['x'] },
+        search: null,
         sort: { column: 'title', direction: 'ascending' },
         offset: 0,
         limit: 1,
@@ -133,13 +136,13 @@ describe('createQueryWorker', () => {
     cleanups.push(() => worker.dispose());
 
     await expect(worker.subtunes('abc')).rejects.toThrow('the query worker');
-    await expect(worker.tree(null)).resolves.toEqual(['the-db']);
+    await expect(worker.tree(null, null)).resolves.toEqual(['the-db', null]);
   });
 
   it('rejects after dispose', async () => {
     const worker = createQueryWorker({ workerUrl: standIn, dbPath: 'the-db' });
     worker.dispose();
 
-    await expect(worker.tree(null)).rejects.toThrow('disposed');
+    await expect(worker.tree(null, null)).rejects.toThrow('disposed');
   });
 });

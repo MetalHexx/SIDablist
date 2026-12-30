@@ -68,8 +68,8 @@ export function createQueryWorker(options: QueryWorkerOptions): QueryWorker {
 
   start();
   return {
-    tree: (node: NodeRef | null) =>
-      ask<readonly TreeNodeInfo[]>((id) => ({ kind: 'tree', id, node })),
+    tree: (node: NodeRef | null, search: string | null) =>
+      ask<readonly TreeNodeInfo[]>((id) => ({ kind: 'tree', id, node, search })),
     rows: (query: RowsQuery) => ask<RowsPage>((id) => ({ kind: 'rows', id, query })),
     subtunes: (sidHash: string) =>
       ask<readonly SubtuneRow[]>((id) => ({ kind: 'subtunes', id, sidHash })),

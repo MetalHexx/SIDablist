@@ -1,6 +1,7 @@
 import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  ALL_NODE,
   COLUMNS,
   GROUPINGS,
   nodeKey,
@@ -85,6 +86,7 @@ function pageOf(query: RowsQuery, total: number): RowsPage {
   const count = Math.max(0, Math.min(query.limit, total - query.offset));
   return {
     total,
+    partial: false,
     rows: Array.from({ length: count }, (_, at) => {
       const position = query.offset + at;
       return file(position, 'h', position === 3 ? { subtunes: 5 } : {});
@@ -96,11 +98,12 @@ function subtune(n: number, title = ''): SubtuneRow {
   return { subtune: n, title, artist: '', lengthMs: 30_000, bpm: 100, musicalKey: null };
 }
 
+const ALL: TreeNodeInfo = { ...info('all', [], 'All', 6000), ref: ALL_NODE };
 const COMPOSERS = info('composers', [], 'Composers', 5000, true);
 const COVERS = info('covers', [], 'Covers', 1000, true);
 const YEARS = info('years', [], 'Years', 1000, true);
 const SOURCE = info('sources', ['s1'], 'HVSC', 1000, true);
-const ROOTS = [COMPOSERS, COVERS, YEARS, SOURCE];
+const ROOTS = [ALL, COMPOSERS, COVERS, YEARS, SOURCE];
 
 const HUBBARD = info('composers', ['Hubbard'], 'Hubbard, Rob', 120);
 const DEPECHE = info('covers', ['Depeche Mode'], 'Depeche Mode', 450, true);
@@ -248,6 +251,7 @@ describe('the table', () => {
     expect(t.rows).toHaveBeenCalledTimes(1);
     expect(t.rows.mock.lastCall?.[0]).toEqual({
       node: COMPOSERS.ref,
+      search: null,
       sort: { column: 'title', direction: 'ascending' },
       offset: 0,
       limit: PAGE_SIZE,
@@ -255,7 +259,7 @@ describe('the table', () => {
     expect(t.rows.mock.lastCall?.[0].node).toBe(COMPOSERS.ref);
     expect(t.view.rowCount).toBe(5000);
     expect(t.view.rowAt(0)).toBeNull();
-    first.resolve({ total: 4990, rows: [file(0)] });
+    first.resolve({ total: 4990, rows: [file(0)], partial: false });
     await settle();
     expect(fileEntry(t.view.rowAt(0)).file.rowKey).toBe('h0');
     expect(t.view.rowCount).toBe(4990);
@@ -314,7 +318,7 @@ describe('the table', () => {
     t.view.selectNode(key(COVERS));
     await settle();
     expect(fileEntry(t.view.rowAt(0)).file.rowKey).toBe('h0');
-    slow.resolve({ total: 7, rows: [file(0, 'stale')] });
+    slow.resolve({ total: 7, rows: [file(0, 'stale')], partial: false });
     await settle();
     expect(fileEntry(t.view.rowAt(0)).file.rowKey).toBe('h0');
     expect(t.view.rowCount).toBe(1000);
@@ -333,7 +337,7 @@ describe('the table', () => {
     expect(t.view.resetKey).not.toBe(before);
     expect(t.view.rowAt(0)).toBeNull();
     await settle();
-    slow.resolve({ total: 3, rows: [file(0, 'stale')] });
+    slow.resolve({ total: 3, rows: [file(0, 'stale')], partial: false });
     await settle();
     expect(fileEntry(t.view.rowAt(0)).file.rowKey).toBe('h0');
     expect(t.rows.mock.lastCall?.[0].sort).toEqual({ column: 'year', direction: 'ascending' });
@@ -440,6 +444,7 @@ describe('open files', () => {
       pageOf(
         {
           node: DEPECHE.ref,
+          search: null,
           sort: { column: 'title', direction: 'ascending' },
           offset: 200,
           limit: PAGE_SIZE,
@@ -506,6 +511,7 @@ describe('open files', () => {
     const t = setup();
     t.rows.mockImplementation(async () => ({
       total: 1,
+      partial: false,
       rows: [file(0, 'h', { readable: false })],
     }));
     await settle();
@@ -547,9 +553,10 @@ describe('a change to the collection', () => {
     expect(fileEntry(t.view.rowAt(0)).file.rowKey).toBe('h0');
 
     // Two tunes arrived before the open one; the page ahead, asked for after, agrees on the total.
-    t.rows.mockImplementation(async () => ({ total: 452, rows: [] }));
+    t.rows.mockImplementation(async () => ({ total: 452, rows: [], partial: false }));
     answer.resolve({
       total: 452,
+      partial: false,
       rows: [file(0, 'n'), file(1, 'n'), ...pageOf({ ...PAGE_ONE, limit: 198 }, 450).rows],
     });
     await settle();
@@ -564,6 +571,7 @@ describe('a change to the collection', () => {
 
   const PAGE_ONE: RowsQuery = {
     node: DEPECHE.ref,
+    search: null,
     sort: { column: 'title', direction: 'ascending' },
     offset: 0,
     limit: PAGE_SIZE,

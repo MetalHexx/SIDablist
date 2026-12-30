@@ -1,10 +1,14 @@
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import {
+  ALL_LABEL,
+  ALL_NODE,
   COLUMNS,
   GROUPING_LABELS,
+  parseSearch,
   type ColumnId,
   type FileRow,
   type NodeRef,
+  type RowSort,
   type RowsPage,
   type RowsQuery,
   type SubtuneRow,
@@ -40,9 +44,15 @@ export interface QueriesOptions {
 }
 
 export interface Queries {
-  /** The children of `node`, in display order; `null` is the grouping roots, then one node per source. Throws for a node that is not there. */
-  tree(node: NodeRef | null): readonly TreeNodeInfo[];
-  /** One sorted page of a node's rows, and the node's total. Throws for a node that is not there or a malformed query. */
+  /**
+   * The children of `node`, in display order; `null` is All, the grouping roots, then one node per
+   * source. `search` is not yet applied. Throws for a node that is not there or a malformed search.
+   */
+  tree(node: NodeRef | null, search: string | null): readonly TreeNodeInfo[];
+  /**
+   * One sorted page of a node's rows, and the node's total. The search is not yet applied, and best
+   * match reads in title order. Throws for a node that is not there or a malformed query.
+   */
   rows(query: RowsQuery): RowsPage;
   /** One row per subtune, 1 to N; empty for a tune that is not there. */
   subtunes(sidHash: string): readonly SubtuneRow[];
@@ -53,6 +63,11 @@ const DEFAULT_CHEAP_SCAN_FROM = 1000;
 const DEFAULT_NEAR_END = 2000;
 /** The member table's primary key, named so a probe for one tune in one node cannot fall back to the by-hash index. */
 const MEMBER_KEY = 'sqlite_autoindex_index_members_1';
+/** The order best match reads in while nothing ranks. */
+const UNRANKED: RowSort = { column: 'title', direction: 'ascending' };
+
+const isSearch = (value: unknown): value is string | null =>
+  value === null || typeof value === 'string';
 
 const blankAsMissing = (column: string): string => `NULLIF(t.${column}, '')`;
 const unknownAsMissing = (column: string): string => `NULLIF(NULLIF(t.${column}, ''), 'unknown')`;
@@ -177,6 +192,7 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     "SELECT 1 FROM index_nodes WHERE grouping = 'sources' AND parent = ? LIMIT 1",
   );
   const selectRoots = db.prepare('SELECT grouping, count FROM index_nodes WHERE parent = ?');
+  const selectTuneCount = db.prepare('SELECT COUNT(*) AS count FROM tunes');
   const selectSources = db.prepare(
     "SELECT id, name, status FROM sources WHERE status <> 'removing' ORDER BY rowid",
   );
@@ -233,19 +249,26 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     return status !== undefined && status !== 'removing';
   };
 
+  /** How many tunes All holds. */
+  const tuneCount = (): number => Number(selectTuneCount.get()?.['count'] ?? 0);
+
   /**
-   * The node a ref names: a grouping's root when its path is empty, else the end of the path. An
-   * empty grouping's root, and a listed source with nothing indexed under it, have no row.
+   * The node a ref names: All, or a grouping's root when its path is empty, else the end of the
+   * path. All, an empty grouping's root, and a listed source with nothing indexed under it, have no
+   * row.
    */
   function resolve(ref: NodeRef): Position {
     if (
       typeof ref !== 'object' ||
       ref === null ||
-      !groupingSet.has(ref.grouping) ||
+      (ref.grouping !== 'all' && !groupingSet.has(ref.grouping)) ||
       !Array.isArray(ref.path) ||
       ref.path.some((value) => typeof value !== 'string')
     ) {
       return notANode(ref);
+    }
+    if (ref.grouping === 'all') {
+      return ref.path.length === 0 ? { id: NO_ROW.id, count: tuneCount() } : notANode(ref);
     }
     if (ref.path.length === 0) {
       if (ref.grouping === 'sources') return notANode(ref);
@@ -275,9 +298,11 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
   const sourceIsOffline = (id: string): boolean =>
     selectSourceStatus.get(id)?.['status'] === 'offline';
 
-  function tree(node: NodeRef | null): readonly TreeNodeInfo[] {
+  function tree(node: NodeRef | null, search: string | null): readonly TreeNodeInfo[] {
+    if (!isSearch(search)) throw new Error(`not a search: ${JSON.stringify(search)}`);
     if (node === null) return roots();
     const position = resolve(node);
+    if (node.grouping === 'all') return [];
     if (node.path.length > 0 && position.id === NO_ROW.id) return [];
     const parent = node.path.length === 0 ? TOP_LEVEL : position.id;
     const grouping = node.grouping as Grouping;
@@ -306,18 +331,26 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     const counts = new Map(
       selectRoots.all(GROUPING_ROOT).map((row) => [text(row['grouping']), Number(row['count'])]),
     );
-    const nodes: TreeNodeInfo[] = GROUPINGS.filter((grouping) => grouping !== 'sources').map(
-      (grouping) => {
-        const count = counts.get(grouping) ?? 0;
-        return {
-          ref: { grouping, path: [] },
-          label: GROUPING_LABELS[grouping],
-          count,
-          hasChildren: count > 0,
-          offline: false,
-        };
+    const nodes: TreeNodeInfo[] = [
+      {
+        ref: ALL_NODE,
+        label: ALL_LABEL,
+        count: tuneCount(),
+        hasChildren: false,
+        offline: false,
       },
-    );
+    ];
+    for (const grouping of GROUPINGS) {
+      if (grouping === 'sources') continue;
+      const count = counts.get(grouping) ?? 0;
+      nodes.push({
+        ref: { grouping, path: [] },
+        label: GROUPING_LABELS[grouping],
+        count,
+        hasChildren: count > 0,
+        offline: false,
+      });
+    }
     for (const source of selectSources.all()) {
       const id = text(source['id']);
       const node = selectNode.get('sources', TOP_LEVEL, id);
@@ -392,6 +425,9 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     args: folder === '' ? [source] : [source, folder, `${folder}/`, `${folder}0`],
   });
 
+  /** All holds every tune, so its scan has nothing to tell apart. */
+  const everyTune: Filter = { clause: '1', args: [] };
+
   /** A node's tunes in order, from the tunes' sort index, keeping those `filter` accepts. One row per tune. */
   function scanned(
     filter: Filter,
@@ -433,6 +469,7 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
 
   function planOf(node: Position, ref: NodeRef, nearTheEnd: boolean): Plan {
     const { grouping, path } = ref;
+    if (grouping === 'all') return { how: 'scan', filter: everyTune, via: 0 };
     if (grouping !== 'sources') {
       const bit = memberBit(grouping, path);
       if (bit !== null) {
@@ -453,7 +490,7 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
 
   /** The rows `start` to `start + count` of the node, in the order of `query`. */
   function entriesOf(node: Position, query: RowsQuery, start: number, count: number): Entry[] {
-    const { column, direction } = query.sort;
+    const { column, direction } = query.sort ?? UNRANKED;
     const descending = direction === 'descending';
     const entry = (row: Record<string, unknown>, via = 0): Entry => [
       text(row['hash']),
@@ -523,14 +560,22 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     };
   }
 
+  /** A column and a direction, or null for best match, which only a search has. */
+  function isOrder(sort: unknown, search: string | null): boolean {
+    if (sort === null) return search !== null && parseSearch(search) !== null;
+    const { column, direction } = (sort ?? {}) as Partial<RowSort>;
+    return (
+      columnSet.has(String(column)) && (direction === 'ascending' || direction === 'descending')
+    );
+  }
+
   function rows(query: RowsQuery): RowsPage {
     const given = query as Partial<Record<keyof RowsQuery, unknown>> | null;
-    const sort = given?.sort as Partial<RowsQuery['sort']> | undefined;
     if (
       typeof given !== 'object' ||
       given === null ||
-      !columnSet.has(String(sort?.column)) ||
-      (sort?.direction !== 'ascending' && sort?.direction !== 'descending') ||
+      !isSearch(given.search) ||
+      !isOrder(given.sort, given.search) ||
       !Number.isInteger(query.offset) ||
       query.offset < 0 ||
       !Number.isInteger(query.limit) ||
@@ -542,12 +587,13 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     const sources = query.node.grouping === 'sources';
     const start = query.offset;
     const count = Math.min(query.limit, node.count - start);
-    if (count <= 0) return { total: node.count, rows: [] };
+    if (count <= 0) return { total: node.count, rows: [], partial: false };
     return {
       total: node.count,
       rows: selectRows
         .all(JSON.stringify(entriesOf(node, query, start, count)))
         .map((row) => fileRow(row, sources)),
+      partial: false,
     };
   }
 

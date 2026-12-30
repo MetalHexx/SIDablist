@@ -88,8 +88,8 @@ export interface AppCore {
   /** Rejects with storage's reason. */
   addFolder(path: string): Promise<void>;
   removeSource(id: SourceId): Promise<void>;
-  /** `null` asks for the roots. The queries reject with storage's reason, after 5 s, with no storage link, and when storage re-attaches. */
-  tree(node: NodeRef | null): Promise<readonly TreeNodeInfo[]>;
+  /** A `node` of `null` asks for the roots; `search` is as in `RowsQuery`. The queries reject with storage's reason, after 5 s, with no storage link, and when storage re-attaches. */
+  tree(node: NodeRef | null, search: string | null): Promise<readonly TreeNodeInfo[]>;
   rows(query: RowsQuery): Promise<RowsPage>;
   subtunes(sidHash: string): Promise<readonly SubtuneRow[]>;
   select(selection: TuneSelection | null): void;

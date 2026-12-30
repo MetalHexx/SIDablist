@@ -1,5 +1,10 @@
 <script lang="ts">
-  import { GROUPING_BLOCKS, GROUPING_LABELS, type GroupingId } from '@live-sid/core';
+  import {
+    GROUPING_BLOCKS,
+    GROUPING_LABELS,
+    type GroupingId,
+    type NodeGrouping,
+  } from '@live-sid/core';
   import { Tree, type IconName, type TreeRow } from '@live-sid/design-system';
   import type { TreeItem } from './collection-view.svelte.js';
   import { formatCount } from './format.js';
@@ -26,7 +31,7 @@
     chip: 'chip',
   };
 
-  const BLOCK_OF = new Map(
+  const BLOCK_OF = new Map<NodeGrouping, number>(
     GROUPING_BLOCKS.flatMap((block, at) => block.map((grouping) => [grouping, at] as const)),
   );
 
@@ -35,7 +40,7 @@
     const { grouping, path } = info.ref;
     if (grouping === 'sources') return info.offline ? 'folder-off' : 'folder';
     if (grouping === 'covers' && path.length === 2) return 'note';
-    return path.length === 0 ? ICONS[grouping] : undefined;
+    return path.length === 0 && grouping !== 'all' ? ICONS[grouping] : undefined;
   }
 
   function rowOf(item: TreeItem): TreeRow {

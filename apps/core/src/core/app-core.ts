@@ -485,9 +485,9 @@ export function createAppCore(options: AppCoreOptions): AppCore {
         (reply) => (reply.kind === 'source-removed' ? true : undefined),
       ).then(() => undefined),
 
-    tree: (node: NodeRef | null) =>
+    tree: (node: NodeRef | null, search: string | null) =>
       request(
-        (id) => ({ kind: 'tree', id, node }),
+        (id) => ({ kind: 'tree', id, node, search }),
         (reply) => (reply.kind === 'tree-result' ? reply.nodes : undefined),
       ),
 

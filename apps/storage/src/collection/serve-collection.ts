@@ -8,7 +8,7 @@ function reasonOf(error: unknown): string {
 
 /** The collection's own synchronous queries, as `AsyncQueries`. A query that throws becomes a rejection. */
 const inThread = (collection: Collection): AsyncQueries => ({
-  tree: async (node) => collection.tree(node),
+  tree: async (node, search) => collection.tree(node, search),
   rows: async (query) => collection.rows(query),
   subtunes: async (sidHash) => collection.subtunes(sidHash),
 });
@@ -69,7 +69,7 @@ export function serveCollection(
           answer(message.id, async () => ({
             kind: 'tree-result',
             id: message.id,
-            nodes: await queries.tree(message.node),
+            nodes: await queries.tree(message.node, message.search),
           }));
           return;
         case 'rows':

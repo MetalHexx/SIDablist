@@ -2,12 +2,18 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SourceInfo, StorageInbound, StorageOutbound } from '@live-sid/core';
+import {
+  ALL_NODE,
+  type SourceInfo,
+  type StorageInbound,
+  type StorageOutbound,
+} from '@live-sid/core';
 import { createLinkPair } from '@live-sid/core/testing';
 import { MASTER_AND_SERVANT, RSID_12345, sidBytes, withTitle } from '../__fixtures__/sids.js';
 import { serveStorage } from '../handler.js';
 import { createStore, openDatabase } from '../store.js';
 import { createCollection } from './collection.js';
+import type { AsyncQueries } from './query-protocol.js';
 import { serveCollection } from './serve-collection.js';
 
 let dir: string;
@@ -23,7 +29,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
-function connect() {
+function connect(queries?: AsyncQueries) {
   const db = openDatabase(':memory:');
   const store = createStore(db);
   const collection = createCollection(db, {
@@ -38,7 +44,7 @@ function connect() {
   });
   const [coreEnd, storageEnd] = createLinkPair<StorageOutbound, StorageInbound>();
   serveStorage(store, storageEnd);
-  serveCollection(collection, storageEnd);
+  serveCollection(collection, storageEnd, queries);
   const received: StorageOutbound[] = [];
   coreEnd.onMessage((message) => received.push(message));
   const of = <K extends StorageOutbound['kind']>(kind: K) =>
@@ -108,6 +114,29 @@ describe('serveCollection', () => {
     coreEnd.send({ kind: 'remove-source', id: 3, source: id });
     await waitFor(() => expect(of('failed')).toHaveLength(1));
     expect(of('failed')[0]).toMatchObject({ id: 3 });
+  });
+
+  it('hands the queries each search as it was sent', async () => {
+    const searches: (string | null)[] = [];
+    const { coreEnd, of } = connect({
+      tree: async (_node, search) => {
+        searches.push(search);
+        return [];
+      },
+      rows: async (query) => {
+        searches.push(query.search);
+        return { total: 0, rows: [], partial: false };
+      },
+      subtunes: async () => [],
+    });
+    coreEnd.send({ kind: 'tree', id: 1, node: null, search: ' "Delta" -demo ' });
+    coreEnd.send({
+      kind: 'rows',
+      id: 2,
+      query: { node: ALL_NODE, search: 'hubb', sort: null, offset: 0, limit: 5 },
+    });
+    await waitFor(() => expect(of('rows-result')).toHaveLength(1));
+    expect(searches).toEqual([' "Delta" -demo ', 'hubb']);
   });
 
   it('leaves load and save to the settings handler on the same link, and ignores kinds it does not own', async () => {

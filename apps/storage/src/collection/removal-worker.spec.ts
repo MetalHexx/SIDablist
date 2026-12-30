@@ -185,7 +185,7 @@ describe('a collection removing on a thread', () => {
   it('answers and serves queries while it runs, and writes what waited once it ends', async () => {
     const { db, collection, coreEnd, playbackEnd, replies, errors, release } = await removing();
     expect(collection.sources()).toEqual([]);
-    expect(collection.tree(null).length).toBeGreaterThan(0);
+    expect(collection.tree(null, null).length).toBeGreaterThan(0);
     expect(collection.subtunes(hash)).toHaveLength(1);
 
     coreEnd.send({ kind: 'save', id: 1, patch: { layout } });
