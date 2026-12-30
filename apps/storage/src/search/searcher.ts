@@ -1,5 +1,11 @@
 import type { DatabaseSync, SQLInputValue, StatementSync } from 'node:sqlite';
-import { parseSearch, type RowSort, type SearchTerm, type SearchTerms } from '@live-sid/core';
+import {
+  parseSearch,
+  type NodeRef,
+  type RowSort,
+  type SearchTerm,
+  type SearchTerms,
+} from '@live-sid/core';
 import { MEMBER_KEY } from '../index/index-store.js';
 
 /** Thrown out of a search, or of a question asked of its result, once `abandoned` says so. */
@@ -20,13 +26,22 @@ export interface ColumnOrder {
 
 export interface SearcherOptions {
   readonly columnOrder: (sort: RowSort) => ColumnOrder;
-  /** Asked at least every 10 ms while a search is worked on; true abandons it. Default never. */
+  /**
+   * Asked between the steps of a search; true abandons it. Default never. No step is bounded: on
+   * HVSC's 61,722 tunes `bench-library.mjs` measured up to 18 ms, and 37 ms on a busy machine.
+   */
   readonly abandoned?: (() => boolean) | undefined;
   /**
    * At most this many tunes are looked up and sorted from their own rows; more are picked out of a
    * pass over every tune. Default 1000.
    */
   readonly smallResult?: number | undefined;
+  /**
+   * What a result belongs to: the result kept for a text is reused while this answers the same.
+   * Default the state of the collection on `db`, so that every change shows in the next answer. One
+   * that moves later lets an older result answer meanwhile.
+   */
+  readonly resultState?: (() => string | number) | undefined;
 }
 
 /** A node, as its matches are told apart. */
@@ -38,6 +53,8 @@ export type NodeFilter =
   | {
       readonly in: 'members';
       readonly node: number;
+      /** Which node `node` is the id of: the index gives a gone node's id to a new one. */
+      readonly ref: NodeRef;
       readonly count: number;
       readonly places: boolean;
     };
@@ -71,6 +88,9 @@ export interface Searcher {
   search(text: string): SearchResult | null;
 }
 
+/** Items gone through in JavaScript, with no statement to ask between, between two asks. */
+export const ITEMS_PER_ASK = 250;
+
 const DEFAULT_SMALL_RESULT = 1000;
 /** The columns of `search`, the best place to be found in first. */
 const COLUMNS = ['composer', 'title', 'covers', 'other'] as const;
@@ -81,7 +101,8 @@ const CHUNK = 500;
 const UNKNOWN_YEAR = 10_000;
 
 const MATCH = 'SELECT rowid FROM search WHERE search MATCH ?';
-const MEMBERS_OF_NODE = `SELECT t.rowid, m.place FROM index_members m
+/** The node's rows, each with its place and the `tune` columns of its tune. */
+const membersOfNode = (tune: string): string => `SELECT m.place, ${tune} FROM index_members m
   CROSS JOIN tunes t ON t.sid_hash = m.sid_hash WHERE m.node = ?`;
 /** The node's rows for the hashes of a JSON array, each with its hash's position in the array. */
 const MEMBERS_AMONG = `SELECT j.key, m.place FROM json_each(?) j
@@ -125,10 +146,10 @@ interface Matches {
 
 /**
  * Searches the collection on `db` in short steps, asking between them whether to go on, since SQLite
- * cannot be interrupted. It keeps the last result, that result's last ordering of a node, and the
- * title order of every tune, each only while the collection has not changed. Its many statements see
- * one state of the collection only if the caller keeps it still: a read transaction, or running on
- * the writer's own connection.
+ * cannot be interrupted. It keeps the title order of every tune while the collection has not changed,
+ * and the last result, with that result's last ordering of a node, while `resultState` answers the
+ * same. Its many statements see one state of the collection only if the caller keeps it still: a read
+ * transaction, or running on the writer's own connection.
  */
 export function createSearcher(db: DatabaseSync, options: SearcherOptions): Searcher {
   const { columnOrder } = options;
@@ -171,6 +192,7 @@ export function createSearcher(db: DatabaseSync, options: SearcherOptions): Sear
   /** `data_version` moves when another connection commits, `total_changes()` when this one writes. */
   const stateNow = (): string =>
     `${String(scalar('PRAGMA data_version'))}:${String(scalar('SELECT total_changes()'))}`;
+  const resultState = options.resultState ?? stateNow;
 
   function readTunes(size: number, sql: string, ...args: SQLInputValue[]): Tunes {
     const order: number[] = [];
@@ -311,7 +333,9 @@ export function createSearcher(db: DatabaseSync, options: SearcherOptions): Sear
     return Int32Array.from(buckets.flat());
   }
 
-  function resultOf(terms: SearchTerms, state: string): SearchResult {
+  function resultOf(terms: SearchTerms): SearchResult {
+    // The title order kept is of the collection as it is, whatever the result is kept by.
+    const state = stateNow();
     const size = Number(scalar('SELECT COALESCE(MAX(rowid), 0) FROM tunes')) + 1;
     const found = match(terms, state, size);
     const best = bestOrder(terms, found);
@@ -323,6 +347,16 @@ export function createSearcher(db: DatabaseSync, options: SearcherOptions): Sear
 
     const hashesOf = (from: number): string =>
       JSON.stringify(Array.from(best.subarray(from, from + CHUNK), (id) => tunes.hashes[id]));
+
+    /**
+     * What a tune is read back by. A kept result is asked about a collection that has moved on, where
+     * a removed tune's rowid may be another's, so then its hash is read for `isStill` to compare.
+     * While nothing was written it is left out: it costs a full pass several ms.
+     */
+    const tuneColumns = (): string => (stateNow() === state ? 't.rowid' : 't.rowid, t.sid_hash');
+    /** Whether `id` still names the tune it did when the result was made. */
+    const isStill = (id: number, hash: string | undefined): boolean =>
+      hash === undefined || tunes.hashes[id] === hash;
 
     /** The matches in `node`, in best-match order, and under Sources each one's places there. */
     function within(node: NodeFilter): {
@@ -344,9 +378,13 @@ export function createSearcher(db: DatabaseSync, options: SearcherOptions): Sear
       };
       // From whichever side is smaller: the node's rows, or a probe for each match.
       if (node.count <= best.length) {
-        eachRow<[number, number]>(MEMBERS_OF_NODE, [node.node], ([id, place]) => {
-          if (matched[id]) add(id, place);
-        });
+        eachRow<[number, number, string?]>(
+          membersOfNode(tuneColumns()),
+          [node.node],
+          ([place, id, hash]) => {
+            if (matched[id] && isStill(id, hash)) add(id, place);
+          },
+        );
       } else {
         for (let from = 0; from < best.length; from += CHUNK) {
           eachRow<[number, number]>(MEMBERS_AMONG, [hashesOf(from), node.node], ([at, place]) =>
@@ -364,17 +402,19 @@ export function createSearcher(db: DatabaseSync, options: SearcherOptions): Sear
       const { index, orderBy } = columnOrder(sort);
       const ordered: number[] = [];
       if (ids.length <= smallResult) {
-        eachRow<[number]>(
-          `SELECT t.rowid ${THESE_TUNES} ORDER BY ${orderBy}`,
+        eachRow<[number, string?]>(
+          `SELECT ${tuneColumns()} ${THESE_TUNES} ORDER BY ${orderBy}`,
           [JSON.stringify(Array.from(ids))],
-          ([id]) => ordered.push(id),
+          ([id, hash]) => {
+            if (isStill(id, hash)) ordered.push(id);
+          },
         );
       } else {
-        eachRow<[number]>(
-          `SELECT t.rowid FROM tunes t INDEXED BY ${index} ORDER BY ${orderBy}`,
+        eachRow<[number, string?]>(
+          `SELECT ${tuneColumns()} FROM tunes t INDEXED BY ${index} ORDER BY ${orderBy}`,
           [],
-          ([id]) => {
-            if (has(id)) ordered.push(id);
+          ([id, hash]) => {
+            if (has(id) && isStill(id, hash)) ordered.push(id);
           },
         );
       }
@@ -393,6 +433,7 @@ export function createSearcher(db: DatabaseSync, options: SearcherOptions): Sear
         for (const place of places!.get(id)!.sort((a, b) => a - b)) {
           tuneOfRow.push(id);
           placeOfRow.push(place);
+          if (tuneOfRow.length % ITEMS_PER_ASK === 0) check();
         }
       }
       return { ids: Int32Array.from(tuneOfRow), places: Int32Array.from(placeOfRow) };
@@ -455,15 +496,17 @@ export function createSearcher(db: DatabaseSync, options: SearcherOptions): Sear
   }
 
   let kept:
-    { readonly text: string; readonly state: string; readonly result: SearchResult } | undefined;
+    | { readonly text: string; readonly state: string | number; readonly result: SearchResult }
+    | undefined;
 
   return {
     search(text) {
       const terms = parseSearch(text);
       if (terms === null) return null;
-      const state = stateNow();
+      // Asked before anything is read: a state that moves meanwhile must not be kept by this result.
+      const state = resultState();
       if (kept?.text !== text || kept.state !== state) {
-        kept = { text, state, result: resultOf(terms, state) };
+        kept = { text, state, result: resultOf(terms) };
       }
       return kept.result;
     },

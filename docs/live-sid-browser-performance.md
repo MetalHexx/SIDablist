@@ -95,7 +95,10 @@ Worst ms per kind of query, over a link, so the structured clone is in the time:
 | `rows(jump)`  |   728 |     28.8 |
 | `subtunes`    |   511 |      1.6 |
 
-Every kind is under the 50 ms budget.
+In that run every kind is under the 50 ms budget. Run again in the second session of
+[Search and removal](#search-and-removal-on-all-of-hvsc), on a busy machine (read in 639 s), three kinds
+were over it: `tree(root)` 57.6 ms, `rows(last)` 51.3 ms and `rows(jump)` 50.8 ms. Those queries, timed
+in turn with the code from before that session's change, differed by at most 1.3 ms.
 
 ### The Browser, after the read (`--runs 5`), with the queries in the worker
 
@@ -165,16 +168,20 @@ listening check of [`live-sid-proof.md`](./live-sid-proof.md) were not part of t
 
 ## Search and removal on all of HVSC
 
-Measured 2026-12-30 on the machine above, with OBS and Ableton Live running and the disk full but for
-8 GB, on a copy of an installed library: one folder, 61,722 tunes, taken with `backup()` from a
-read-only connection. The app ran on that copy with a user-data folder of its own. The timings ran one
-at a time.
+Measured 2026-12-30 on the machine above, on copies of an installed library: one folder, 61,722 tunes.
+There were two sessions, both with OBS and Ableton Live running. The index, box and late-frame figures
+are from the first: the disk full but for 8 GB, a copy taken with `backup()` from a read-only
+connection, and the app run on it with a user-data folder of its own. The search, removal and reading
+figures are from the second, after the query worker began keeping a search's result until a change is
+announced: a copy of the database file with its `-wal` and `-shm`, migrated and its search index
+filled, while other builds and test runs were busy on the machine. The timings ran one at a time.
 
 ### How each figure is taken
 
 - **Storage:** `pnpm build`, then `node apps/storage/scripts/bench-library.mjs <copy> --only fill`,
   `search` or `removal`. For `fill` the copy is first taken back to a library from before search: drop
-  `search` and `search_tunes`, set `user_version` to 10 and `VACUUM`.
+  `search` and `search_tunes`, set `user_version` to 10 and `VACUUM`. For `removal` give it a copy
+  whose index is full: one from before the last migration starts with an empty one.
 - **The box, in the app:** `node apps/desktop/tooling/measure-browser.mjs --only search` types each text
   a key every 150 ms and times, in the page, from the last keystroke to the matching rows drawn and to
   All's count in the tree drawn. The box's 100 ms pause is in the time. Before each run another search is
@@ -183,10 +190,12 @@ at a time.
   is started afresh for each window, and `lateFrames` is read at the window's end, 30 s in. The windows
   are: nothing else; typing searches into the box, with a pause and Escape after each; and
   `removeSource` of the 61,722 tunes, beside the fixture's folder of one.
-- **Reading:** about 5,000 files (every twelfth of the collection, copied out) read into an empty
-  database by storage's `createCollection` in Node, no app, with this branch's build and with `main`'s
-  (`0dfc2c0`), five times each, turn about. Give copies a new modified time: a copy keeps the old one,
-  and Windows' temporary-file cleanup deleted them from the temp folder mid-run.
+- **Reading:** about 5,000 files (every twelfth of the collection by path, 5,144, copied out) read into
+  an empty database by storage's `createCollection` in Node, no app, with this branch's build and with
+  `main`'s (`0dfc2c0`), at least five times each, turn about, each in a process of its own, after one
+  read to warm the file cache. Time it from `addFolder` until every file is read. Give copies a new
+  modified time: a copy keeps the old one, and Windows' temporary-file cleanup deleted them from the
+  temp folder mid-run.
 
 ### The index, on a library that has none
 
@@ -196,7 +205,8 @@ at a time.
 | 2   |    15.2 s |                      44 ms |          23.4 MB |
 
 The wait is the longest a timer on the thread was held up: it is what a message to storage can wait
-while the index is filled.
+while the index is filled. In the second session, on a busier machine, a copy whose rows the last
+migration had emptied was filled in 38.8 s, with a longest wait of 199 ms.
 
 ### Search in storage (`bench-library.mjs --only search`)
 
@@ -206,24 +216,61 @@ nothing.
 
 | Search          | Matches | Page median ms | Page worst ms | Roots median ms | Longest step, worst ms |
 | --------------- | ------: | -------------: | ------------: | --------------: | ---------------------: |
-| `commando`      |      81 |           20.3 |          28.3 |             4.6 |                    5.6 |
-| `hubbard`       |     504 |           26.0 |          31.1 |            12.3 |                    6.1 |
-| `last ninja`    |      66 |           18.1 |          24.6 |             5.0 |                    3.8 |
-| `"last ninja"`  |      65 |           13.4 |          14.3 |             4.3 |                    6.7 |
-| `comm`          |     800 |           25.2 |          31.1 |            17.2 |                    5.3 |
-| `com`           |   3,792 |           24.6 |         105.2 |            56.0 |                   10.2 |
-| `co`            |   8,983 |           25.6 |          32.3 |           100.5 |                   13.0 |
-| `c`             |  23,180 |           42.2 |          43.2 |           234.8 |                   13.3 |
-| `s`             |  34,146 |           57.2 |          62.7 |           366.5 |                   14.3 |
-| `the`           |  14,366 |           38.0 |          44.5 |           166.8 |                   16.8 |
-| `monty depeche` |     290 |           22.8 |          28.2 |             6.3 |                    3.3 |
+| `commando`      |      81 |           17.0 |          33.2 |             5.5 |                    5.7 |
+| `hubbard`       |     505 |           29.5 |          39.5 |            12.6 |                    6.8 |
+| `last ninja`    |      66 |           17.1 |          19.1 |             3.7 |                    4.2 |
+| `"last ninja"`  |      65 |           13.6 |          19.5 |             4.1 |                    4.3 |
+| `comm`          |     804 |           29.6 |          34.2 |            19.1 |                    5.3 |
+| `com`           |   3,822 |           31.1 |         122.6 |            57.9 |                    9.9 |
+| `co`            |   9,013 |           37.2 |          50.1 |           126.0 |                   14.8 |
+| `c`             |  23,190 |           52.6 |          61.1 |           302.0 |                   13.7 |
+| `s`             |  34,152 |           76.3 |          88.5 |           408.0 |                   14.0 |
+| `the`           |  14,394 |           50.5 |          58.9 |           206.9 |                   12.9 |
+| `monty depeche` |     290 |           28.3 |          43.1 |             7.6 |                    4.5 |
 
 `monty depeche` has no tune with both words. A `commando` sent 20 ms behind a `c` was answered in
-11.7 ms (worst 15.0), and the `c` was given up all five times.
+13.8 ms (worst 14.7), and the `c` was given up all five times.
 
-**Fixed here: a page's rows were one step.** A search asked for the last time before it built the rows
-of its page, up to 200 of them. A run of the old code under the same load had worst steps of 9 to 23 ms
-across these searches, against 3 to 17 ms above. `queries.rows` now asks between each 20 rows.
+A search asks between its statements and their rows, between each 20 rows of a page, and every 250
+items as `tree` lists a node's children and as a Sources node's places are made into rows. Opening
+Composers with a search had a median longest step of 10 to 19 ms in two runs without the last two, and
+3 to 13 ms in three runs with them.
+
+### With a node chosen, a column sorted or Composers opened
+
+Median ms of one request, five times each: with the search's result already kept, as when a node or a
+column is clicked, and in brackets with nothing kept, as when the text is typed with it chosen.
+
+| Asked for                                 | `commando` |   `com` |       `c` |       `s` |
+| ----------------------------------------- | ---------: | ------: | --------: | --------: |
+| All by composer                           |    11 (15) | 67 (84) |   58 (81) |   58 (91) |
+| All by year, descending                   |    11 (18) | 69 (87) |   51 (80) |  58 (104) |
+| Chip > 8580 (26,372 tunes)                |     2 (11) | 13 (21) |   15 (42) |   19 (67) |
+| Composers > Richard Bayliss (1,296 tunes) |      1 (8) |  7 (15) |   15 (43) |   23 (66) |
+| The source folder (every tune)            |     9 (18) | 22 (32) |  79 (102) | 124 (183) |
+| The source folder by composer             |     9 (15) | 61 (69) | 124 (153) | 170 (211) |
+| Composers opened (`tree`)                 |    22 (32) | 52 (56) | 235 (263) | 334 (391) |
+
+**A broad search sorted by a column, or with a large node chosen, takes over the 50 ms browsing is held
+to,** as the first page of `c` and `s` by best match does. Search itself has no figure to pass. A
+column is a pass over every tune's sort index, a Sources node looks every match's places up, and opening Composers counts every node the matches are in. The code
+from before the result was kept, run in turn with this, gave the same times as both tables within the
+runs' spread.
+
+### While the writer commits
+
+The tree's roots and the first page of a search, timed together, with the copy's writer committing
+before each of the two requests, as it does all through a read. Median ms of five:
+
+| Search     | No commit | A commit before each | A commit, then announced | Before: every commit recomputed |
+| ---------- | --------: | -------------------: | -----------------------: | ------------------------------: |
+| `commando` |       8.9 |                 23.7 |                     29.8 |                              43 |
+| `com`      |      17.9 |                 34.3 |                      167 |                             304 |
+| `c`        |      14.8 |                 31.4 |                      386 |                             619 |
+| `s`        |      15.8 |                 29.1 |                      505 |                             759 |
+
+The query worker used to work a search out again for the first request after any commit. It keeps the
+result until the change is announced, every 2 s at most, and then works it out once for both.
 
 ### The box, in the app (`measure-browser.mjs --only search`, five runs each)
 
@@ -257,28 +304,35 @@ in one transaction on the removal worker; the longest wait of storage's main thr
 app, All went from 61,723 to 1 within 3 s of the call. Removing beside another folder used to take
 minutes.
 
+In the second session they went in **1.8 s**, with a longest wait of 126 ms. Removal now compares each
+shared tune's search content before and after, which this library does not exercise: it has one source,
+so no tune is shared.
+
 ### What the index costs a read
 
-| Build       | Five reads of 5,000 files, s | Median s | Database |
-| ----------- | ---------------------------- | -------: | -------: |
-| `main`      | 14.8, 19.2, 15.5, 13.8, 18.9 |     15.5 |  20.5 MB |
-| this branch | 21.4, 20.0, 20.6, 16.1, 17.9 |     20.0 |  22.0 MB |
+| Build       | Seven reads of 5,144 files, s            | Median s | Database |
+| ----------- | ---------------------------------------- | -------: | -------: |
+| `main`      | 28.1, 25.8, 26.9, 26.8, 27.9, 27.2, 32.2 |     27.2 |  21.1 MB |
+| this branch | 30.2, 30.2, 25.8, 33.1, 28.3, 28.9, 30.8 |     30.2 |  22.6 MB |
 
-On the medians the index makes a read about a third longer. The runs spread as far as the difference:
-read side by side, the pairs differed by -1.0 to +6.6 s.
+On the medians a read is 3 s, about a tenth, longer with the index. Pair by pair the difference was
+2.1, 4.4, -1.1, 6.3, 0.4, 1.7 and -1.4 s, a median of 1.7 s, so the runs still spread further than the
+difference. The search index was complete 0.3 to 0.6 s after the read. Five pairs in the first session
+had medians of 15.5 and 20.0 s, about a third longer, when both builds read faster: the index has a
+cost, and its size is not settled.
 
 ### What these figures do not show
 
 - **A broad search's counts take hundreds of ms.** Its steps are short, but the tree's roots of one
-  letter are 235 to 370 ms of work, about half of it for `c` in counting every node the matches are in,
+  letter are 300 to 410 ms of work, about half of it for `c` in counting every node the matches are in,
   which the source folders' counts come from. The rows wait for them.
-- **The worst steps left, 13 to 17 ms, were not traced.** A probe of the same searches found none over
-  11 ms.
+- **A step has no bound.** The longest in the run above was 18 ms (opening Composers with `c`). Other
+  runs of the same code gave 21 and 26 ms, and 37 ms in one that started right after a removal had
+  rewritten the database. None was traced.
 - **A loaded machine is far slower.** A first run of the search bench, made just after a build, was 2 to
-  5 times slower throughout, with steps up to 72 ms before the fix. The tables above are from a quieter
-  run.
-- **One library, one source, no duplicate tunes.** A search with a node chosen or a column sorted was
-  not timed.
+  5 times slower throughout, with steps up to 72 ms before the page's rows were cut into steps; the run
+  made after a removal was 2 to 4 times slower for its first searches.
+- **One library, one source, no duplicate tunes.**
 - **The reading figures are storage alone,** without HVSC's documents, the app or the page's queries.
 - **The typing is a script's,** at one speed, and paint is not timed. The late-frame windows are 30 s
   each, on a fake output.
@@ -330,7 +384,8 @@ read side by side, the pairs differed by -1.0 to +6.6 s.
 ## What these numbers do not show
 
 - **Mid-read some interactions take over 50 ms** (above), for the six minutes a read of HVSC takes and
-  only then. After the read every interaction is under 50 ms. This is accepted (R10).
+  only then. After the read every browsing interaction is under 50 ms. This is accepted (R10). A broad
+  search is not under it: see [Search and removal](#search-and-removal-on-all-of-hvsc).
 - **Late frames are only held off where the priority can be raised.** Linux and macOS normally refuse
   that without privileges, and the runs here were on Windows.
 - **A duplicate tune slows deep pages.** With one tune of the collection also in another source (the

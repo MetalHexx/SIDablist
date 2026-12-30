@@ -15,9 +15,12 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RSID_12345, sidBytes, withHeader } from '../__fixtures__/sids.js';
 import { createCollection } from '../collection/collection.js';
+import { createTables } from '../collection/tables.js';
 import { windows1252Bytes } from '../hvsc/__fixtures__/documents.js';
+import { createIndexStore } from '../index/index-store.js';
 import { createQueries, type Queries, type QueriesOptions } from '../index/queries.js';
 import { openDatabase } from '../store.js';
+import { createSearchIndex } from './search-index.js';
 import { SearchAbandoned } from './searcher.js';
 
 /** Path, title, author, released. File names are searched too, so most say nothing. */
@@ -450,4 +453,210 @@ describe('a change to the collection', () => {
     expect(rowsOf(queries, 'ninja').total).toBe(4);
     expect(queries.tree(null, 'ninja')[0]).toMatchObject({ count: 4 });
   }, 15_000);
+});
+
+/**
+ * A collection written through `Tables` alone, its index and search kept in step, in one source `s`.
+ * With no files to read, which tune, place and node take which id is known.
+ */
+function tablesWorld() {
+  const db = openDatabase(':memory:');
+  cleanups.push(() => db.close());
+  const tables = createTables(db);
+  const index = createIndexStore(db);
+  const search = createSearchIndex(db);
+  tables.onTunesChanged((hashes) => index.reindex(hashes));
+  tables.onTunesChanged((hashes, tx) => search.drop(hashes, tx));
+  tables.insertSource({
+    id: 's',
+    kind: 'folder',
+    path: 'unused',
+    name: 'Music',
+    status: 'watching',
+    lastCaughtUp: null,
+  });
+
+  /** A place at `path` read as the tune `hash`; returns the place's id. */
+  const add = (path: string, hash: string, title: string, composer = ''): number => {
+    tables.upsertFiles('s', [{ path, size: 1, modifiedMs: 1 }]);
+    const place = tables.place('s', path)!.id;
+    tables.commitReads([
+      {
+        place,
+        hash,
+        tune: {
+          readable: true,
+          format: 'PSID',
+          version: 2,
+          title,
+          composer,
+          released: '',
+          songs: 1,
+          startSong: 1,
+          clock: 'pal',
+          chipModel: 'mos6581',
+          sidCount: 1,
+          fm: false,
+        },
+        lengthsMs: [null],
+      },
+    ]);
+    return place;
+  };
+  const remove = (path: string): void => tables.removePlaces([tables.place('s', path)!.id]);
+  const fill = (): Promise<void> =>
+    search.fill({
+      turn: () => Promise.resolve(),
+      stopped: () => false,
+      onBatch: () => undefined,
+    });
+  const rowid = (hash: string): number =>
+    Number(db.prepare('SELECT rowid AS id FROM tunes WHERE sid_hash = ?').get(hash)?.['id']);
+  return { db, index, add, remove, fill, rowid };
+}
+
+const SOURCE: NodeRef = { grouping: 'sources', path: ['s'] };
+const composer = (name: string): NodeRef => ({ grouping: 'composers', path: [name] });
+const titlesOf = (page: RowsPage): string[] => page.rows.map((row) => row.title);
+
+describe.each<[string, QueriesOptions]>([
+  ['a small result read from its own rows', {}],
+  ['a result picked out of a pass over every tune', { smallResult: 0 }],
+])('a result kept while the collection changes, %s', (_how, options) => {
+  /** The result's state never moves, as in the query worker before a change is announced. */
+  const kept = { ...options, resultState: () => 'unannounced' };
+
+  it('lists no tune removed since it was made, under any node or order', async () => {
+    const { db, add, remove, fill } = tablesWorld();
+    add('a.sid', 'a', 'tune a', 'Ann');
+    add('b.sid', 'b', 'tune b', 'Ann');
+    await fill();
+    const queries = createQueries(db, kept);
+    const nodes = [ALL_NODE, SOURCE, composer('Ann')];
+    const sorts = [null, by('title'), by('title', 'descending'), by('composer')];
+    for (const node of nodes) {
+      for (const sort of sorts) expect(rowsOf(queries, 'tune', node, sort).total).toBe(2);
+    }
+
+    remove('a.sid');
+
+    for (const node of nodes) {
+      for (const sort of sorts) {
+        expect(titlesOf(rowsOf(queries, 'tune', node, sort))).toEqual(['tune b']);
+      }
+    }
+  });
+
+  it('never shows a tune where another now has the rowid it had', async () => {
+    const { db, add, remove, fill, rowid } = tablesWorld();
+    add('m.sid', 'm', 'tune m', 'Mo');
+    add('a.sid', 'a', 'tune a', 'Ann');
+    await fill();
+    const queries = createQueries(db, kept);
+    expect(rowsOf(queries, 'tune').total).toBe(2);
+    const had = rowid('a');
+
+    // As a rename does, with a new file read between the two.
+    remove('a.sid');
+    add('b.sid', 'b', 'other', 'Bo');
+    expect(rowid('b')).toBe(had);
+    add('a2.sid', 'a', 'tune a', 'Ann');
+
+    expect(titlesOf(rowsOf(queries, 'tune', composer('Bo')))).toEqual([]);
+    expect(titlesOf(rowsOf(queries, 'tune', ALL_NODE, by('composer')))).toEqual(['tune m']);
+  });
+
+  it('drops a row under Sources whose place now holds another tune', async () => {
+    const { db, add, remove, fill } = tablesWorld();
+    add('a.sid', 'a', 'tune a');
+    const second = add('again/a.sid', 'a', 'tune a');
+    await fill();
+    const queries = createQueries(db, kept);
+    const files = (): string[] => rowsOf(queries, 'tune', SOURCE).rows.map((row) => row.fileName);
+    expect(files()).toEqual(['a.sid', 'a.sid']);
+
+    remove('again/a.sid');
+    expect(add('b.sid', 'b', 'other')).toBe(second);
+
+    expect(files()).toEqual(['a.sid']);
+  });
+
+  it('never lists the tunes of one node under another that took its id', async () => {
+    const { db, index, add, fill } = tablesWorld();
+    add('z.sid', 'z', 'other', 'Zed');
+    add('a.sid', 'a', 'tune a');
+    add('b.sid', 'b', 'tune b');
+    const recompose = (hash: string, name: string): void => {
+      db.prepare('UPDATE tunes SET composer = ? WHERE sid_hash = ?').run(name, hash);
+      index.reindex([hash]);
+    };
+    const idOf = (name: string): number =>
+      Number(
+        db
+          .prepare("SELECT id FROM index_nodes WHERE grouping = 'composers' AND value = ?")
+          .get(name)?.['id'],
+      );
+    // The newest node, so the next one made takes its id.
+    recompose('a', 'Xa');
+    await fill();
+    const queries = createQueries(db, kept);
+    expect(titlesOf(rowsOf(queries, 'tune', composer('Xa')))).toEqual(['tune a']);
+    const had = idOf('Xa');
+
+    recompose('a', '');
+    recompose('b', 'Yb');
+    expect(idOf('Yb')).toBe(had);
+
+    expect(titlesOf(rowsOf(queries, 'tune', composer('Yb')))).toEqual(['tune b']);
+  });
+});
+
+describe('the long stretches of a search between two statements', () => {
+  /** More than are gone through between two asks. */
+  const MANY = 600;
+  let many: ReturnType<typeof tablesWorld>;
+  beforeAll(async () => {
+    many = tablesWorld();
+    for (let i = 0; i < MANY; i++) many.add(`f${i}/t.sid`, `h${i}`, `tune ${i}`, 'One');
+    await many.fill();
+  }, 30_000);
+
+  it('asks while it lists the children of a node, and lists them whole the next time', () => {
+    let replaced = false;
+    const queries = createQueries(many.db, { abandoned: () => replaced });
+    const whole = queries.tree(SOURCE, 'tune');
+    expect(whole).toHaveLength(MANY);
+
+    // Every count the children are given has been worked out, so only the listing is left.
+    replaced = true;
+    expect(() => queries.tree(SOURCE, 'tune')).toThrow(SearchAbandoned);
+    replaced = false;
+    expect(queries.tree(SOURCE, 'tune')).toEqual(whole);
+  });
+
+  it('asks while it gives each place under Sources its row, and keeps nothing half-made', () => {
+    let asks = 0;
+    let after = Infinity;
+    const queries = createQueries(many.db, { abandoned: () => ++asks > after });
+    const listed = (node: NodeRef, limit = 0): RowsPage =>
+      rowsOf(queries, 'tune', node, by('title'), 0, limit);
+    /** Asks for another order first, so the next listing by title is made anew. */
+    const forget = (node: NodeRef): void => {
+      rowsOf(queries, 'tune', node, null, 0, 0);
+      asks = 0;
+    };
+
+    // The same tunes under a node that lists each once: what reading its members alone asks.
+    forget(composer('One'));
+    listed(composer('One'));
+    const readingMembers = asks;
+
+    forget(SOURCE);
+    after = readingMembers;
+    expect(() => listed(SOURCE)).toThrow(SearchAbandoned);
+    after = Infinity;
+    expect(listed(SOURCE, MANY)).toEqual(
+      rowsOf(createQueries(many.db), 'tune', SOURCE, by('title'), 0, MANY),
+    );
+  });
 });

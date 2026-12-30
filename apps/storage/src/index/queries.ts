@@ -27,6 +27,7 @@ import {
 import { GROUPING_ROOT, MEMBER_KEY, TOP_LEVEL } from './index-store.js';
 import {
   createSearcher,
+  ITEMS_PER_ASK,
   SearchAbandoned,
   type NodeFilter,
   type SearchResult,
@@ -55,8 +56,13 @@ export interface QueriesOptions {
    * picked out of a pass over every tune. Default 1000.
    */
   readonly smallResult?: number;
-  /** Asked at least every 10 ms while a search is worked on; true throws `SearchAbandoned`. */
+  /**
+   * Asked between the steps of a search; true throws `SearchAbandoned`. No step is bounded: on HVSC's
+   * 61,722 tunes `bench-library.mjs` measured up to 18 ms, and 37 ms on a busy machine.
+   */
   readonly abandoned?: () => boolean;
+  /** What a search's result is kept by; see `SearcherOptions`. Default every change to `db`. */
+  readonly resultState?: () => string | number;
 }
 
 export interface Queries {
@@ -214,8 +220,10 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
 
   const selectTune = db.prepare('SELECT * FROM tunes WHERE sid_hash = ?');
   /**
-   * The row of each `Entry` of the JSON array it is given, in that order. The start subtune's length
-   * and scan record are looked up beside the tune.
+   * The row of each `Entry` of the JSON array it is given, in that order, leaving out one whose tune
+   * is gone, or whose place no longer holds it: a search's page may be of an older state than the one
+   * it is read in, and a place's id is given out again. The start subtune's length and scan record are
+   * looked up beside the tune.
    */
   const selectRows = db.prepare(
     `SELECT t.sid_hash AS hash, t.title, t.composer, t.released, t.songs, t.start_song, t.clock,
@@ -233,6 +241,7 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
      LEFT JOIN sources s ON s.id = p.source
      LEFT JOIN subtunes u ON u.sid_hash = t.sid_hash AND u.subtune = COALESCE(t.start_song, 1)
      LEFT JOIN scan_records r ON r.sid_hash = t.sid_hash AND r.subtune = COALESCE(t.start_song, 1)
+     WHERE json_extract(j.value, '$[1]') = 0 OR p.sid_hash = t.sid_hash
      ORDER BY j.key`,
   );
   /** Equal when no two places share a hash, in any source: then no node has a tune twice. */
@@ -252,6 +261,10 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
   const selectScans = db.prepare(
     'SELECT subtune, bpm, camelot FROM scan_records WHERE sid_hash = ?',
   );
+
+  function askWhetherReplaced(): void {
+    if (options.abandoned?.()) throw new SearchAbandoned();
+  }
 
   function notANode(ref: unknown): never {
     throw new Error(`no such node: ${JSON.stringify(ref)}`);
@@ -335,28 +348,36 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     const grouping = node.grouping as Grouping;
     const offline = grouping === 'sources' && sourceIsOffline(node.path[0]!);
     const flat = FLAT.has(grouping);
-    const rows = (flat ? selectChildren : selectChildrenWithChildren).all(grouping, parent);
-    return rows
-      .map((row) => {
-        const value = text(row['value']);
-        const path = [...node.path, value];
-        const id = Number(row['id']);
-        const count = found === null ? Number(row['count']) : matchesIn(found, grouping, path, id);
-        const hasChildren =
-          found === null ? Number(row['has_children']) === 1 : !flat && found.hasMatchBeneath(id);
-        return {
-          sort: childKey(grouping, value, text(row['label'])),
-          value,
-          info: {
-            ref: { grouping: node.grouping, path },
-            label: text(row['label']),
-            count,
-            hasChildren,
-            offline,
-          } satisfies TreeNodeInfo,
-        };
-      })
-      .filter((child) => found === null || child.info.count > 0)
+    const statement = flat ? selectChildren : selectChildrenWithChildren;
+    // A search reads them a row at a time, to ask between; `for…of` closes the statement if it throws.
+    const rows =
+      found === null ? statement.all(grouping, parent) : statement.iterate(grouping, parent);
+    const children: { sort: string | number; value: string; info: TreeNodeInfo }[] = [];
+    let listed = 0;
+    for (const row of rows) {
+      if (found !== null && ++listed % ITEMS_PER_ASK === 0) askWhetherReplaced();
+      const value = text(row['value']);
+      const path = [...node.path, value];
+      const id = Number(row['id']);
+      const count = found === null ? Number(row['count']) : matchesIn(found, grouping, path, id);
+      if (found !== null && count === 0) continue;
+      const hasChildren =
+        found === null ? Number(row['has_children']) === 1 : !flat && found.hasMatchBeneath(id);
+      children.push({
+        sort: childKey(grouping, value, text(row['label'])),
+        value,
+        info: {
+          ref: { grouping: node.grouping, path },
+          label: text(row['label']),
+          count,
+          hasChildren,
+          offline,
+        },
+      });
+    }
+    // The sort is one step.
+    if (found !== null) askWhetherReplaced();
+    return children
       .sort((a, b) => compare(a.sort, b.sort) || compare(a.value, b.value))
       .map((child) => child.info);
   }
@@ -432,6 +453,7 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
   const searcher = createSearcher(db, {
     abandoned: options.abandoned,
     smallResult: options.smallResult,
+    resultState: options.resultState,
     columnOrder: ({ column, direction }) => {
       const descending = direction === 'descending';
       return {
@@ -631,11 +653,13 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
   }
 
   /** How a search tells its matches in the node apart. */
-  function filterOf(node: Position, { grouping, path }: NodeRef): NodeFilter {
+  function filterOf(node: Position, ref: NodeRef): NodeFilter {
+    const { grouping, path } = ref;
     if (grouping === 'all') return { in: 'all' };
     const bit = memberBit(grouping, path);
     if (bit !== null) return { in: 'bit', bit };
-    return { in: 'members', node: node.id, count: node.count, places: grouping === 'sources' };
+    const places = grouping === 'sources';
+    return { in: 'members', node: node.id, ref, count: node.count, places };
   }
 
   function rows(query: RowsQuery): RowsPage {
@@ -664,7 +688,7 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
       const { total, entries } = found.page(filter, query.sort, query.offset, query.limit);
       const built: FileRow[] = [];
       for (let from = 0; from < entries.length; from += ROWS_PER_STEP) {
-        if (options.abandoned?.()) throw new SearchAbandoned();
+        askWhetherReplaced();
         const step = entries.slice(from, from + ROWS_PER_STEP);
         built.push(...fileRows(step.map(([hash, place]) => [hash, place, 0])));
       }

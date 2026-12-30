@@ -59,7 +59,8 @@ owns no opinion about what a valid settings record is.
   fill due when `drop` notes tunes, at `resume()` and after an at-once removal.
   `searcher.ts` (`createSearcher`, used by `createQueries`): the matching tunes of a text in best-match
   order, a node's matches paged by best match or a column, and the tree's counts. It keeps the last
-  result until the text or the collection changes.
+  result until the text or the collection changes; in the query worker, until the text changes or a
+  change is announced (see Hazards).
 - `scripts/bench-collection.mjs` — times those queries over a real folder; see Commands.
 - `scripts/bench-library.mjs` — times storage's slow paths over a copy of a real library; see Commands.
 - `src/__fixtures__/sids.ts` — the HVSC files storage's specs use, `withTitle` and `withHeader`.
@@ -101,6 +102,8 @@ owns no opinion about what a valid settings record is.
   Under Sources a member is a place, not a tune, so a duplicate counts once per place. Every grouping
   but Sources also has a root node (parent `-1`, value `''`) that each of its tunes is a member of once:
   its count is the grouping's tunes, and `rows` pages it like any node. Top-level nodes have parent `0`.
+  All has no `index_nodes` row: it counts from `tunes` (`SELECT COUNT(*)`, or with a search its matches),
+  and a page of it is a scan of the sort index with nothing filtered out.
 - **`rows` is ordered by the database, in one fixed order:** a missing key last (NULL, a blank text key, and
   a chip or clock of `unknown`), then the key, then title, then `sid_hash` (then place under Sources),
   with title and hash ascending in both directions. The title key is the header's title, else (when it
@@ -191,20 +194,33 @@ owns no opinion about what a valid settings record is.
   a query waits for neither a read of the collection nor a checkpoint. It sees what the writer has committed
   when the query starts, which is every change `collection-changed` has announced. `Collection.tree`, `rows`
   and `subtunes` stay synchronous on the writer's connection for `:memory:` databases, the specs and
-  `serveCollection`'s default; a database file in the process goes through the worker. The worker's `cache_size`
-  and `mmap_size` are the writer's; a change to `useLargeCache`'s pragmas in `store.ts` is a change to
-  `query.worker.ts` too.
+  `serveCollection`'s default; a database file in the process goes through the worker. The worker takes the
+  writer's `cache_size` and `mmap_size` from `useLargeCache` (`store.ts`).
 - **One request, one state.** A query is several statements, a search many, and the writer commits every few
   milliseconds during a read or a fill: counts would disagree with rows, and a reused `rowid` could name another
   tune between two steps. The worker answers each `tree` and `rows` request inside one `BEGIN` … `COMMIT`, ended
   in a `finally`. In-thread needs none: it is synchronous on the writer's connection. Step a statement's rows with
   `for…of`, which closes it when a step throws; an iterator stepped by hand and left open goes on reading the old
   state after `COMMIT`, with no error.
-- **SQLite cannot be interrupted, so a search is cut into steps.** The searcher asks `abandoned` at least every
-  10 ms and throws `SearchAbandoned`, keeping nothing half-made, and `queries.rows` asks between the rows of a
-  search's page; keep new work in either to that (`bench-library.mjs` reports the longest step). The client numbers
-  the searches in a `SharedArrayBuffer`, raised before it posts a request with a different text, and the worker
-  fails a `tree` or `rows` request with an old number. `subtunes` is never abandoned, nor is anything in-thread.
+- **In the query worker a search's result is kept until a change is announced,** not until the next commit: a read
+  commits many times a second, and each question would work a broad search out again, hundreds of ms of it.
+  `createQueryWorker`'s `announce()` raises a counter in shared memory, and `process.ts` calls it from
+  `onCollectionChanged`, subscribed before any link is served, so it is raised before a page hears of the change.
+  Matches and totals are then as old as the last announcement (one every 2 s at most), and a count worked out later
+  is kept too. **Every write that changes which tunes match must end in `dataChanged()` (`collection.ts`),** or the
+  old result lasts until the text changes. `tunes.rowid`, `places.id` and `index_nodes.id` are all given out again,
+  so what a kept result reads later is checked: a `rowid` counts only while it has the hash it had, a row under
+  Sources only while its place holds the tune, and a node's listing is kept by its ref as well as its id. Rows are
+  joined by hash, so a removed tune is never listed. A node's count is kept by id alone: a node that took a gone
+  one's id can show its count in the tree until the announcement.
+- **SQLite cannot be interrupted, so a search is cut into steps.** The searcher asks `abandoned` between
+  statements, between a statement's rows and every `ITEMS_PER_ASK` items of a long loop of its own, and throws
+  `SearchAbandoned`, keeping nothing half-made; `queries.ts` does the same as `tree` lists a node's children and
+  between the rows of a search's page. No step is bounded: on all of HVSC (61,722 tunes) the longest measured was
+  18 ms (opening Composers with `c`), and 37 ms on a busy machine. Ask as often in new work (`bench-library.mjs`
+  reports the longest step). The client numbers the searches in a `SharedArrayBuffer`, raised before it posts a
+  request with a different text, and the worker fails a `tree` or `rows` request with an old number. `subtunes` is
+  never abandoned, nor is anything in-thread.
 - **A tune with two places is a row for each under Sources, and the sort index has one entry for it.** A page is read
   by tune and its place looked up after, which is right only if no tune has two places in the node. `sk_folder_id`
   is the folder of the first place, so it answers for a node only while no two places share a hash anywhere

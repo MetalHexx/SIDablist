@@ -145,8 +145,9 @@ describe('createWorkerAnswers', () => {
     );
     const reader = new DatabaseSync(dbPath, { readOnly: true });
     cleanups.push(() => reader.close());
-    const newest = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
-    return { writerDb, reader, newest };
+    const counter = (): Int32Array =>
+      new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+    return { writerDb, reader, newest: counter(), announced: counter() };
   }
 
   const search = (searchNumber: number): QueryRequest => ({
@@ -162,9 +163,9 @@ describe('createWorkerAnswers', () => {
   const all = ['delta 0', 'delta 1', 'delta 2', 'delta 3', 'delta 4'];
 
   it('fails a tree or rows request with an old number without starting it, and never subtunes', async () => {
-    const { reader, newest } = await library();
+    const { reader, newest, announced } = await library();
     let asked = 0;
-    const answer = createWorkerAnswers(reader, newest, {
+    const answer = createWorkerAnswers(reader, newest, announced, {
       abandoned: () => {
         asked++;
         return false;
@@ -192,10 +193,10 @@ describe('createWorkerAnswers', () => {
   }, 15_000);
 
   it('stops a search whose number is passed while it runs, and leaves nothing open', async () => {
-    const { writerDb, reader, newest } = await library();
+    const { writerDb, reader, newest, announced } = await library();
     let raiseAt = 0;
     let asked = 0;
-    const answer = createWorkerAnswers(reader, newest, {
+    const answer = createWorkerAnswers(reader, newest, announced, {
       abandoned: () => {
         if (++asked === raiseAt) Atomics.add(newest, 0, 1);
         return false;
@@ -205,7 +206,8 @@ describe('createWorkerAnswers', () => {
     let title = 4;
     // Every step in turn, those part way through a statement's rows among them.
     for (let step = 1; ; step++) {
-      writerDb.prepare('UPDATE sources SET name = ?').run(`at ${step}`);
+      // Announced, so the search is worked out again.
+      Atomics.add(announced, 0, 1);
       number = Atomics.load(newest, 0);
       raiseAt = step;
       asked = 0;
@@ -221,6 +223,7 @@ describe('createWorkerAnswers', () => {
         .prepare("UPDATE tunes SET sk_title = ? WHERE sk_title LIKE '%4' OR sk_title = 'a'")
         .run(title === 4 ? 'a' : 'delta 4');
       title = title === 4 ? 0 : 4;
+      Atomics.add(announced, 0, 1);
       raiseAt = 0;
       expect(titlesIn(answer(search(Atomics.load(newest, 0))))[0]).toBe(
         title === 4 ? 'delta 0' : 'delta 4',
@@ -229,10 +232,10 @@ describe('createWorkerAnswers', () => {
   }, 30_000);
 
   it('answers from one state however the writer commits between its steps', async () => {
-    const { writerDb, reader, newest } = await library();
+    const { writerDb, reader, newest, announced } = await library();
     let commitAt = 0;
     let asked = 0;
-    const answer = createWorkerAnswers(reader, newest, {
+    const answer = createWorkerAnswers(reader, newest, announced, {
       abandoned: () => {
         if (++asked === commitAt) writerDb.exec('DELETE FROM search');
         return false;
@@ -243,7 +246,31 @@ describe('createWorkerAnswers', () => {
     commitAt = 2;
     expect(titlesIn(answer(search(0)))).toEqual(all);
     expect(asked).toBeGreaterThan(commitAt);
-    // The next answer to the same text sees it.
+    // Once announced, the next answer to the same text sees it.
+    Atomics.add(announced, 0, 1);
+    expect(titlesIn(answer(search(0)))).toEqual([]);
+  }, 15_000);
+
+  it('works a search out again only once a change is announced, whatever is committed', async () => {
+    const { writerDb, reader, newest, announced } = await library();
+    let asked = 0;
+    const answer = createWorkerAnswers(reader, newest, announced, {
+      abandoned: () => {
+        asked++;
+        return false;
+      },
+    });
+    expect(titlesIn(answer(search(0)))).toEqual(all);
+    const whole = asked;
+
+    // A search worked out from here on finds nothing.
+    writerDb.exec('DELETE FROM search');
+    asked = 0;
+    expect(titlesIn(answer(search(0)))).toEqual(all);
+    // Only the rows of the page are built again.
+    expect(asked).toBeLessThan(whole / 2);
+
+    Atomics.add(announced, 0, 1);
     expect(titlesIn(answer(search(0)))).toEqual([]);
   }, 15_000);
 });
@@ -310,6 +337,23 @@ describe('createQueryWorker', () => {
     // Clearing the box is a change too.
     await expect(worker.tree(null, null)).resolves.toEqual([3, 3]);
     await expect(rows('delta')).resolves.toEqual([4, 4]);
+  });
+
+  it('raises the announced revision in a buffer the worker shares', async () => {
+    const revision = dataUrl(`
+      import { parentPort, workerData } from 'node:worker_threads';
+      const announced = new Int32Array(workerData.announced);
+      parentPort.on('message', (request) => {
+        const result = [Atomics.load(announced, 0)];
+        parentPort.postMessage({ kind: 'result', id: request.id, result });
+      });
+    `);
+    const worker = createQueryWorker({ workerUrl: revision, dbPath: 'the-db' });
+    cleanups.push(() => worker.dispose());
+
+    await expect(worker.tree(null, null)).resolves.toEqual([0]);
+    worker.announce();
+    await expect(worker.tree(null, null)).resolves.toEqual([1]);
   });
 
   it('rejects after dispose', async () => {

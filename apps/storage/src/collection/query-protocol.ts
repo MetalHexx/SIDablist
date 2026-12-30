@@ -67,10 +67,15 @@ export function answerQuery(queries: Queries, request: QueryRequest): QueryReply
  * number is `failed` without being started, and a search already running is abandoned. Each of the
  * two is answered inside one read transaction on `db`, so its many statements see one state of the
  * collection however the writer commits meanwhile.
+ *
+ * `announced[0]` is the announced revision, which the client raises once a change is committed. A
+ * search's result is worked out again only when its text or that revision moves, not at each commit:
+ * until then its matches and counts may be older than the state a request is answered from.
  */
 export function createWorkerAnswers(
   db: DatabaseSync,
   newestSearch: Int32Array,
+  announced: Int32Array,
   options: QueriesOptions = {},
 ): (request: QueryRequest) => QueryReply {
   /** The number of the request being answered. */
@@ -78,6 +83,7 @@ export function createWorkerAnswers(
   const replaced = (): boolean => Atomics.load(newestSearch, 0) !== running;
   const queries = createQueries(db, {
     ...options,
+    resultState: () => Atomics.load(announced, 0),
     abandoned: () => replaced() || (options.abandoned?.() ?? false),
   });
   return (request) => {

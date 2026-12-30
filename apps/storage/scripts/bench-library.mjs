@@ -13,7 +13,10 @@
 // with the result kept from the last one out of the way. It reports the median and worst ms of each, the
 // matches, the longest step of each (the longest the search went without asking whether a newer one had
 // replaced it, on a connection that has kept nothing), and how long a "commando" sent right behind a
-// "c" takes. It passes or fails nothing.
+// "c" takes. Then, for each of `BROAD`: the same with a node chosen, a column sorted or Composers
+// opened, both with nothing kept and with the search's result kept; and the tree's roots and a page
+// with the copy's writer committing before each, the commits unannounced and then announced. It passes
+// or fails nothing.
 // It is not run in CI.
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,9 +30,9 @@ import { createQueryWorker } from '../dist/collection/query-worker.js';
 import { createRemovalWorker } from '../dist/collection/removal-worker.js';
 import { createWriteTurns } from '../dist/collection/slices.js';
 import { createSearchIndex } from '../dist/search/search-index.js';
-import { openDatabase } from '../dist/store.js';
+import { openDatabase, useLargeCache } from '../dist/store.js';
 
-/** A section that runs this long is given up on: it is meant to take about a minute. */
+/** A removal or a fill still going after this long is given up on: each is meant to take well under it. */
 const LIMIT_MS = 120_000;
 const POLL_MS = 20;
 const TICK_MS = 5;
@@ -47,6 +50,8 @@ const SEARCHES = [
   'monty depeche',
 ];
 const REPEATS = 5;
+/** The broad searches also timed with a node chosen, a column sorted and a writer committing. */
+const BROAD = ['commando', 'com', 'c', 's'];
 /** A search with no match, asked before each timed one so that none is answered from a kept result. */
 const OTHER_SEARCH = 'qzxqzx';
 /** The first page the bench asks for. */
@@ -184,14 +189,12 @@ async function timed(ask) {
 }
 
 /**
- * The longest stretch `text` is worked on without asking whether it has been replaced: its first page
- * and the tree's roots, answered here as the worker answers them, on a connection that has kept nothing.
+ * The longest stretch `requests` are worked on without asking whether they have been replaced,
+ * answered here as the worker answers them, on a connection that has kept nothing.
  */
-function longestStep(dbPath, text) {
+function longestStep(dbPath, requests) {
   const db = new DatabaseSync(dbPath, { readOnly: true });
-  // The query worker's cache and map.
-  db.exec('PRAGMA cache_size = -65536');
-  db.exec('PRAGMA mmap_size = 1073741824');
+  useLargeCache(db);
   let last = 0;
   let worst = 0;
   const step = () => {
@@ -201,14 +204,12 @@ function longestStep(dbPath, text) {
     return false;
   };
   try {
-    const answer = createWorkerAnswers(db, new Int32Array(1), { abandoned: step });
-    const query = { node: ALL_NODE, search: text, sort: null, offset: 0, limit: PAGE };
-    for (const request of [
-      { kind: 'rows', id: 1, query, searchNumber: 0 },
-      { kind: 'tree', id: 2, node: null, search: text, searchNumber: 0 },
-    ]) {
+    const answer = createWorkerAnswers(db, new Int32Array(1), new Int32Array(1), {
+      abandoned: step,
+    });
+    for (const request of requests) {
       last = performance.now();
-      const reply = answer(request);
+      const reply = answer({ ...request, id: 1, searchNumber: 0 });
       step();
       if (reply.kind === 'failed') throw new Error(reply.reason);
     }
@@ -216,6 +217,71 @@ function longestStep(dbPath, text) {
     db.close();
   }
   return worst;
+}
+
+const steps = (dbPath, requests) =>
+  spread(Array.from({ length: REPEATS }, () => longestStep(dbPath, requests)));
+
+const rowsRequest = (text, node = ALL_NODE, sort = null) => ({
+  kind: 'rows',
+  query: { node, search: text, sort, offset: 0, limit: PAGE },
+});
+const treeRequest = (text, node = null) => ({ kind: 'tree', node, search: text });
+const ask = (worker, request) =>
+  request.kind === 'tree' ? worker.tree(request.node, request.search) : worker.rows(request.query);
+
+/** What a broad search is also asked with: a node of each kind, a column, both, and a grouping opened. */
+async function choicesOf(worker) {
+  const largestUnder = async (grouping) => {
+    const children = await worker.tree({ grouping, path: [] }, null);
+    return children.reduce((a, b) => (b.count > a.count ? b : a));
+  };
+  const source = (await worker.tree(null, null)).find((node) => node.ref.grouping === 'sources');
+  const composer = await largestUnder('composers');
+  const chip = await largestUnder('chip');
+  const byComposer = { column: 'composer', direction: 'ascending' };
+  const byYear = { column: 'year', direction: 'descending' };
+  const composers = { grouping: 'composers', path: [] };
+  return [
+    ['All by composer', (text) => rowsRequest(text, ALL_NODE, byComposer)],
+    ['All by year, descending', (text) => rowsRequest(text, ALL_NODE, byYear)],
+    [`Chip > ${chip.label} (${chip.count})`, (text) => rowsRequest(text, chip.ref)],
+    [
+      `Composers > ${composer.label} (${composer.count})`,
+      (text) => rowsRequest(text, composer.ref),
+    ],
+    [`source folder (${source.count})`, (text) => rowsRequest(text, source.ref)],
+    ['source folder by composer', (text) => rowsRequest(text, source.ref, byComposer)],
+    ['Composers opened', (text) => treeRequest(text, composers)],
+  ];
+}
+
+/** The tree's roots and a page of `text`, timed together, with the writer committing before each. */
+async function whileWriting(db, worker, text) {
+  const commit = db.prepare('UPDATE sources SET last_caught_up = ?');
+  let commits = 0;
+  const pair = async ({ writing, announced }) => {
+    let ms = 0;
+    for (const request of [treeRequest(text), rowsRequest(text)]) {
+      if (writing) commit.run(++commits);
+      // Once for the two, as the page asks both after one `collection-changed`.
+      if (announced && request.kind === 'tree') worker.announce();
+      ms += (await timed(() => ask(worker, request))).ms;
+    }
+    return ms;
+  };
+  const times = async (how) => {
+    const all = [];
+    for (let i = 0; i < REPEATS; i++) all.push(await pair(how));
+    return spread(all);
+  };
+  await pair({ writing: false, announced: false });
+  return {
+    search: text,
+    noCommit: await times({ writing: false, announced: false }),
+    commitBetween: await times({ writing: true, announced: false }),
+    commitAndAnnounce: await times({ writing: true, announced: true }),
+  };
 }
 
 async function search(dbPath) {
@@ -250,16 +316,47 @@ async function search(dbPath) {
         pages.push(first.ms);
         roots.push((await timed(() => worker.tree(null, text))).ms);
       }
-      const steps = Array.from({ length: REPEATS }, () => longestStep(dbPath, text));
+      const longest = steps(dbPath, [rowsRequest(text), treeRequest(text)]);
       searches.push({
         search: text,
         matches: found.total,
         partial: found.partial,
         page: spread(pages),
         roots: spread(roots),
-        longestStep: spread(steps),
+        longestStep: longest,
       });
     }
+
+    const choices = await choicesOf(worker);
+    const chosen = [];
+    for (const text of BROAD) {
+      for (const [name, requestOf] of choices) {
+        const request = requestOf(text);
+        const first = [];
+        const kept = [];
+        let reply;
+        for (let i = 0; i < REPEATS; i++) {
+          await forget();
+          first.push((await timed(() => ask(worker, request))).ms);
+          await forget();
+          await page(text);
+          const again = await timed(() => ask(worker, request));
+          reply = again.reply;
+          kept.push(again.ms);
+        }
+        chosen.push({
+          search: text,
+          chosen: name,
+          total: reply.total ?? reply.length,
+          nothingKept: spread(first),
+          resultKept: spread(kept),
+          longestStep: steps(dbPath, [request]),
+        });
+      }
+    }
+
+    const writing = [];
+    for (const text of BROAD) writing.push(await whileWriting(db, worker, text));
 
     const behind = [];
     let abandoned = 0;
@@ -277,6 +374,8 @@ async function search(dbPath) {
       tunes: count('tunes'),
       indexed: count('search_tunes'),
       searches,
+      chosen,
+      whileWriting: writing,
       commandoBehindC: { sentAfterMs: BEHIND_MS, ...spread(behind), cAbandoned: abandoned },
     };
   } finally {

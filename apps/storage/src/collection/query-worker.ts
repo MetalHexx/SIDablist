@@ -11,6 +11,11 @@ export interface QueryWorkerOptions {
 
 /** The Browser's queries, answered by a worker thread that reads the database on a connection of its own. */
 export interface QueryWorker extends AsyncQueries {
+  /**
+   * Says that the collection has changed, so a search's kept result is no longer used: call it once
+   * the change is committed, and before anyone who would ask again is told of it.
+   */
+  announce(): void;
   /** Ends the worker. What is waiting on it is failed. */
   dispose(): void;
 }
@@ -32,6 +37,8 @@ export function createQueryWorker(options: QueryWorkerOptions): QueryWorker {
   const calls = new Map<number, Call>();
   /** The number of the newest search, shared with the worker so a running one can see it move. */
   const newestSearch = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+  /** The announced revision, shared the same way. */
+  const announced = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
   let lastSearch: string | null = null;
 
   /** The number a `tree` or `rows` request goes with, raised first when its text is a new one. */
@@ -55,7 +62,7 @@ export function createQueryWorker(options: QueryWorkerOptions): QueryWorker {
 
   function start(): Worker {
     const started = new Worker(workerUrl, {
-      workerData: { dbPath, newestSearch: newestSearch.buffer },
+      workerData: { dbPath, newestSearch: newestSearch.buffer, announced: announced.buffer },
     });
     started.on('message', (reply: QueryReply) => {
       const call = calls.get(reply.id);
@@ -94,6 +101,9 @@ export function createQueryWorker(options: QueryWorkerOptions): QueryWorker {
       ask<RowsPage>((id) => ({ kind: 'rows', id, query, searchNumber: numberOf(query.search) })),
     subtunes: (sidHash: string) =>
       ask<readonly SubtuneRow[]>((id) => ({ kind: 'subtunes', id, sidHash })),
+    announce(): void {
+      Atomics.add(announced, 0, 1);
+    },
     dispose(): void {
       disposed = true;
       if (worker !== null) retire(worker, 'the query worker was disposed');

@@ -76,6 +76,9 @@ const queries = createQueryWorker({
   workerUrl: new URL('./query.worker.js', import.meta.url),
   dbPath,
 });
+// Subscribed before any link is served: listeners run in the order they subscribed, so the worker has
+// the new revision before a page is sent `collection-changed` and asks again.
+collection.onCollectionChanged(() => queries.announce());
 const closeAll = (): void => {
   // The removal first, so that what waits for it can be written. One it had not committed left
   // nothing behind: the source is still marked removing, and the next start finishes it.
