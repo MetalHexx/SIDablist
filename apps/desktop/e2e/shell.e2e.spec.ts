@@ -19,8 +19,8 @@ async function ready(page: Page): Promise<void> {
 
 async function currentView(page: Page): Promise<string | undefined> {
   for (const label of VIEW_LABELS) {
-    const checked = await page.getByRole('radio', { name: label }).getAttribute('aria-checked');
-    if (checked === 'true') return label;
+    const radio = page.getByRole('radio', { name: label, exact: true });
+    if ((await radio.getAttribute('aria-checked')) === 'true') return label;
   }
   return undefined;
 }
@@ -111,6 +111,15 @@ describe('shell', () => {
   afterEach(async () => {
     await launched.close();
     rmSync(music, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  });
+
+  it('names the views on the switch Session, Arrangement and DJ', async () => {
+    const radios = launched.page.getByRole('radiogroup', { name: 'View' }).getByRole('radio');
+    expect(await radios.count()).toBe(VIEW_LABELS.length);
+    for (const [index, name] of VIEW_LABELS.entries()) {
+      const named = launched.page.getByRole('radio', { name, exact: true });
+      expect(await radios.nth(index).and(named).count()).toBe(1);
+    }
   });
 
   it('opens on Session and steps through the views with Tab and Shift+Tab', async () => {
