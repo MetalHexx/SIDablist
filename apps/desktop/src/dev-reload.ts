@@ -1,12 +1,16 @@
 import { watch } from 'node:fs';
 import { mainError, mainLog } from './log.js';
 import type { Utility } from './processes.js';
+import { STORAGE_STOP_TIMEOUT_MS } from './timeouts.js';
 
 /** Build output lands as a burst of files: restart once it has been quiet this long. */
 export const RELOAD_DEBOUNCE_MS = 300;
 
-/** How long the old process gets to shut down before it is killed. */
-const SHUTDOWN_TIMEOUT_MS = 1000;
+/**
+ * How long the old playback process gets to shut down before it is killed. Storage gets the limit
+ * main gives it, so a rebuild during a removal cannot cut off the saves it holds.
+ */
+export const SHUTDOWN_TIMEOUT_MS = 1000;
 
 /**
  * Development only. Re-forks `utility` when its build output changes. `restart` runs the fork
@@ -28,8 +32,9 @@ export function watchForReload(
     }
     restarting = true;
     mainLog(`${utility.name} changed on disk`);
+    const timeoutMs = utility.name === 'storage' ? STORAGE_STOP_TIMEOUT_MS : SHUTDOWN_TIMEOUT_MS;
     utility
-      .restart(SHUTDOWN_TIMEOUT_MS)
+      .restart(timeoutMs)
       .catch((error: unknown) => mainError(`could not restart ${utility.name}: ${String(error)}`))
       .finally(() => {
         restarting = false;

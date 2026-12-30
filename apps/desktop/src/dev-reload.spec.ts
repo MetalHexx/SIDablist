@@ -2,7 +2,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RELOAD_DEBOUNCE_MS, watchForReload } from './dev-reload.js';
+import { RELOAD_DEBOUNCE_MS, SHUTDOWN_TIMEOUT_MS, watchForReload } from './dev-reload.js';
+import type { UtilityName } from './mode.js';
+import { STORAGE_STOP_TIMEOUT_MS } from './timeouts.js';
 
 const settle = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
@@ -21,16 +23,27 @@ describe('watchForReload', () => {
   });
 
   /** A utility whose restart stays pending until the test lets it finish. */
-  function fakeUtility() {
+  function fakeUtility(name: UtilityName = 'playback') {
     const finishers: (() => void)[] = [];
-    const restart = vi.fn(
+    const restart = vi.fn<(timeoutMs: number) => Promise<void>>(
       () =>
         new Promise<void>((done) => {
           finishers.push(done);
         }),
     );
-    return { utility: { name: 'playback' as const, restart }, restart, finishers };
+    return { utility: { name, restart }, restart, finishers };
   }
+
+  it.each([
+    ['storage', STORAGE_STOP_TIMEOUT_MS],
+    ['playback', SHUTDOWN_TIMEOUT_MS],
+  ] as const)('gives %s a shutdown limit of %i ms', async (name, limitMs) => {
+    const { utility, restart } = fakeUtility(name);
+    stop = watchForReload(utility, dir);
+    writeFileSync(join(dir, 'a.js'), '1');
+    await vi.waitFor(() => expect(restart).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    expect(restart).toHaveBeenCalledWith(limitMs);
+  });
 
   it('restarts once for a burst of writes', async () => {
     const { utility, restart, finishers } = fakeUtility();

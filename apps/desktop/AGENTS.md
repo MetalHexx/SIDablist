@@ -20,6 +20,7 @@ process talk directly.
   Main keeps neither end and relays nothing.
 - `src/dev-reload.ts` — development only, under `pnpm dev`: re-forks playback or storage when its build
   output changes, through `Utility.restart`; the fork listeners hand the page a new channel.
+- `src/timeouts.ts` — how long storage gets to stop, shared by the quit sequence and the dev reload.
 - `src/storage-client.ts` — main's own link to storage: the first load (2 s, then defaults) and the
   window-bounds saves. Reopened with `connect()` at startup and after every storage fork.
 - `src/window.ts`, `src/bounds.ts` — the window, and the pure placement and tolerance rules.
