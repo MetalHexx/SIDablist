@@ -322,6 +322,15 @@ const MIGRATIONS: readonly string[] = [
      WHERE sid_hash = tunes.sid_hash AND sort_text(artist) NOT IN ('', '<?>')
      ORDER BY (subtune = COALESCE(tunes.start_song, 1)) DESC, subtune, position LIMIT 1), ''))
    WHERE sk_artist = '<?>';`,
+  // The search index (`search/search-index.ts`), created empty: filling it here would take seconds at
+  // start. `search` holds no text, only the words of each tune; its rowid, `search_tunes.id` and
+  // `tunes.rowid` are one number. FTS5 merging by itself makes some commits slow, so it is switched
+  // off and the fill merges.
+  `CREATE TABLE search_tunes (id INTEGER PRIMARY KEY, sid_hash TEXT NOT NULL UNIQUE, title_key TEXT NOT NULL);
+   CREATE INDEX search_tunes_by_title ON search_tunes (title_key);
+   CREATE VIRTUAL TABLE search USING fts5(composer, title, covers, other,
+     content='', contentless_delete=1, prefix='1 2 3', tokenize='unicode61 remove_diacritics 0');
+   INSERT INTO search (search, rank) VALUES ('automerge', 0);`,
 ];
 
 const RECORD_KEYS = ['settings', 'layout', 'window'] as const;

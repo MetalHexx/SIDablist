@@ -67,7 +67,7 @@ export interface SourceCounts {
  * from, and removed. `tx` is the connection itself, so SQL run on it commits or rolls back with the
  * change. Do not begin or commit; a throw rolls the change back. The one exception is removing a
  * source in one transaction (`remove-at-once.ts`), which drops tunes without naming them and runs
- * the join and the index itself on the tunes that other sources share.
+ * the join, the index and the search drop itself on the tunes that other sources share.
  */
 export type TunesChangedHook = (hashes: readonly string[], tx: DatabaseSync) => void;
 

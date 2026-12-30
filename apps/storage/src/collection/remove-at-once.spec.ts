@@ -138,7 +138,11 @@ async function buildLibrary(dbPath: string): Promise<void> {
   close();
 }
 
-/** Every table and index, comparable between two databases: index nodes by their path, not their id. */
+/**
+ * Every table and index, comparable between two databases: index nodes by their path, not their id.
+ * The search index is left out: it fills on its own clock and FTS5's blocks record the order of
+ * writes. `search-index.spec.ts` checks it after a removal.
+ */
 function dump(db: DatabaseSync): Record<string, unknown> {
   const nodes = new Map(
     all(db, 'SELECT * FROM index_nodes').map((node) => [Number(node['id']), node]),
@@ -155,9 +159,9 @@ function dump(db: DatabaseSync): Record<string, unknown> {
     sources: 'SELECT id, kind, path, name, status FROM sources',
     tunes: 'SELECT rowid AS rowid, * FROM tunes',
   };
-  const tables = all(db, "SELECT name FROM sqlite_master WHERE type = 'table'").map((row) =>
-    String(row['name']),
-  );
+  const tables = all(db, "SELECT name FROM sqlite_master WHERE type = 'table'")
+    .map((row) => String(row['name']))
+    .filter((name) => !name.startsWith('search'));
   return {
     ...Object.fromEntries(
       tables.map((table) => [

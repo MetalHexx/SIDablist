@@ -48,6 +48,11 @@ owns no opinion about what a valid settings record is.
   `scan-records.ts` (`putScanRecord`, `getScanRecord` and the BPM/key derivation) and `queries.ts`
   (`createQueries`: `tree`, `rows` and `subtunes`, which `Collection` exposes and `serveCollection`
   answers over the link).
+- `src/search/` — `search-index.ts` (`createSearchIndex`): the full-text index of the tunes. `search`
+  (FTS5, holding words and no text) has each tune's composers, titles and file names, covers, and
+  release and STIL text, folded by core's `searchReadings`; `search_tunes` has its hash and title
+  key. `drop` runs from an `onTunesChanged` hook after `reindex`; `fill` writes the missing rows.
+  `collection.ts` makes a fill due when `drop` notes tunes, at `resume()` and after an at-once removal.
 - `scripts/bench-collection.mjs` — times those queries over a real folder; see Commands.
 - `scripts/bench-library.mjs` — times storage's slow paths over a copy of a real library; see Commands.
 - `src/__fixtures__/sids.ts` — the HVSC files storage's specs use, `withTitle` and `withHeader`.
@@ -66,8 +71,14 @@ owns no opinion about what a valid settings record is.
 - **A new table derived from tunes must be added to `remove-at-once.ts`, or its rows outlive their
   tunes.** It does not go tune by tune: it carries out the rows that stay from each table in
   `TUNE_TABLES` (keyed by `sid_hash`), empties the tables, puts the rows back, sets the node counts from
-  the members, and runs `documents.join` and `index.reindex` itself on the tunes other sources share.
-  A new `onTunesChanged` hook goes there too. `scan_records` stays.
+  the members, and runs `documents.join`, `index.reindex` and the search index's `drop` itself on the
+  tunes other sources share.
+  A new `onTunesChanged` hook goes there too. `scan_records` stays. `search` and `search_tunes` are not
+  in `TUNE_TABLES`: the rows of the tunes that go are deleted by id.
+- **The search index's invariant: a tune's row is there exactly when it is current.** `drop` deletes it
+  in the transaction that changed the tune, and only `fill` writes rows, so a folder being read, a
+  library from before search and a fill cut short are one case: a tune with no row. A change to what a
+  row is made of goes through `drop` too.
 - **Every write on the main thread takes its turn (`WriteTurns`),** because while a removal's thread
   writes, nothing else may. A job awaits `turn()` before each transaction and looks at `stopped()`
   again after it; work that cannot wait part way (`catchUp`'s listing) runs inside `during()`, and
@@ -141,6 +152,14 @@ owns no opinion about what a valid settings record is.
   queries are not behind it, because they run in the query worker (next item). A checkpoint in a
   worker was tried and fails: the log never restarts under continuous writes and grew to 8 GB in
   three minutes.
+- **Nothing may `VACUUM` the database.** A tune's `tunes.rowid` is its `search_tunes.id` and its
+  `search` rowid. `tunes` has no integer key, so a `VACUUM` could renumber it and leave every search
+  row on another tune.
+- **FTS5's own merging is off,** because it made some commits 70 ms. `fill` merges in small steps between
+  its batches; without them a search by the start of a word is some fifty times slower. A writer of
+  `search` rows other than `fill` must be followed by one.
+- **A fill's transaction is sized by time, at most 64 tunes,** to about 20 ms with its commit, where
+  FTS5 does its work. It is not part of the reader's transactions: that cost the reader about 3 ms each.
 - **A count of places is a read of `place_counts`, not a scan.** Triggers on `places` keep it by
   source and read state; `counts` scanned the whole table before, 20 to 30 ms on HVSC, four times a
   second while reading.
@@ -238,6 +257,9 @@ owns no opinion about what a valid settings record is.
 - **Changed a key expression in `index/queries.ts`, or a `tunes_by_*` index?** The two are one thing: the
   index is only used when its expressions are the query's. Change them together, in a new migration that
   drops and recreates the indexes, and run the bench.
+- **Changed what a search row is made of (`search-index.ts`, or core's `searchReadings` or
+  `searchKey`)?** Rows already stored keep their old words until their tune is touched: add a migration
+  that empties `search` and `search_tunes`, which the fill at the next start writes again.
 - **Changed what `sortKeysOf` stores?** The indexes stand, but rows already stored keep their old key until
   something touches them: add a migration that updates the rows it affects.
 - **Changed a bucket id, or added a bucket or a grouping, in `index/groupings.ts`?** `BUCKET_ORDER` is both the
@@ -259,7 +281,7 @@ pnpm --filter @live-sid/storage build
 pnpm --filter @live-sid/storage test
 pnpm --filter @live-sid/storage typecheck
 node apps/storage/scripts/bench-collection.mjs <C64Music>   # after build; reads the folder (minutes), prints a JSON report, exits 1 over 50 ms
-node apps/storage/scripts/bench-library.mjs <live-sid.db> [--only removal]   # after build; times a copy of the library, prints JSON
+node apps/storage/scripts/bench-library.mjs <live-sid.db> [--only removal|fill]   # after build; times a copy of the library, prints JSON
 ```
 
 ## Further reading

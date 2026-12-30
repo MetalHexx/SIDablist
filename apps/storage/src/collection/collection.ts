@@ -17,6 +17,7 @@ import { createDocuments } from '../hvsc/documents.js';
 import { createIndexStore } from '../index/index-store.js';
 import { createQueries } from '../index/queries.js';
 import { createScanRecords } from '../index/scan-records.js';
+import { createSearchIndex } from '../search/search-index.js';
 import { createFolderSource, type FolderSourceOptions } from '../sources/folder-source.js';
 import { isSidPath, type Source, type SourceChange, type SourceFile } from '../sources/source.js';
 import type { StoreLog } from '../store.js';
@@ -76,7 +77,8 @@ export interface Collection {
   /**
    * Runs inside the transaction of every change to places, tunes or subtunes that names its tunes,
    * so what is kept in step with them commits or rolls back together. A removal in one transaction
-   * names none and runs only the collection's own join and index. See `TunesChangedHook`.
+   * names none and runs only the collection's own join, index and search drop. See
+   * `TunesChangedHook`.
    */
   onTunesChanged(hook: TunesChangedHook): () => void;
   /**
@@ -110,6 +112,10 @@ const DEFAULT_CHANGED_INTERVAL_MS = 2000;
 const DEFAULT_PROGRESS_INTERVAL_MS = 250;
 /** Watcher changes statted at once. */
 const CHANGE_BATCH = 200;
+/** The search index is filled once this many tunes wait for a row, */
+const FILL_AT = 64;
+/** or this long after the first of them. */
+const FILL_DELAY_MS = 500;
 
 interface Runtime {
   readonly row: SourceRow;
@@ -181,6 +187,11 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
   // After the join: the index reads the covers, authors and lengths the join writes.
   const index = createIndexStore(db);
   tables.onTunesChanged((hashes) => index.reindex(hashes));
+  const search = createSearchIndex(db);
+  tables.onTunesChanged((hashes, tx) => {
+    search.drop(hashes, tx);
+    fillSoon(hashes.length);
+  });
   const scanRecords = createScanRecords(db, index, dataChanged);
   const queries = createQueries(db);
   const runtimes = new Map<SourceId, Runtime>();
@@ -188,6 +199,10 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
   const changeListeners = new Set<(revision: number) => void>();
   let revision = 0;
   let closed = false;
+  /** Tunes dropped from the search index since the last fill began. */
+  let unfilled = 0;
+  let filling = false;
+  let fillTimer: NodeJS.Timeout | undefined;
 
   const progress = createThrottle(() => {
     const sources = collection.sources();
@@ -204,6 +219,36 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
     revision++;
     changed.call();
     progress.call();
+  }
+
+  /**
+   * Makes a fill of the search index due for `tunes` more: at once when `FILL_AT` wait, else
+   * `FILL_DELAY_MS` after the first. A running fill makes the next one due when it ends. Safe to
+   * call inside a transaction: the fill starts from a timer.
+   */
+  function fillSoon(tunes: number): void {
+    const before = unfilled;
+    unfilled += tunes;
+    if (closed || filling || unfilled === 0) return;
+    const full = unfilled >= FILL_AT;
+    if (fillTimer && (!full || before >= FILL_AT)) return;
+    clearTimeout(fillTimer);
+    fillTimer = setTimeout(() => void fillSearch(), full ? 0 : FILL_DELAY_MS);
+    fillTimer.unref();
+  }
+
+  async function fillSearch(): Promise<void> {
+    fillTimer = undefined;
+    if (closed) return;
+    filling = true;
+    unfilled = 0;
+    try {
+      await search.fill({ turn: () => turns.turn(), stopped: () => closed, onBatch: dataChanged });
+    } catch (error) {
+      log.error(`search index: ${reasonOf(error)}`);
+    }
+    filling = false;
+    fillSoon(0);
   }
 
   const alive = (rt: Runtime): boolean => !closed && !rt.removed;
@@ -374,6 +419,8 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
             if (!closed) await removeInOne(id);
           });
           dataChanged();
+          // It dropped the shared tunes' rows without noting them here.
+          fillSoon(FILL_AT);
         } catch (error) {
           if (!closed) {
             log.error(
@@ -574,6 +621,8 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
           void begin(register(row));
         }
       }
+      // A library from before search, or a fill cut short, has tunes without a row.
+      fillSoon(FILL_AT);
     },
 
     onSourcesChanged(listener) {
@@ -646,6 +695,7 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
       }
       progress.cancel();
       changed.cancel();
+      clearTimeout(fillTimer);
       sourceListeners.clear();
       changeListeners.clear();
     },

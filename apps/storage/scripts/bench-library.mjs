@@ -1,10 +1,13 @@
 // Times storage's slow paths over a copy of a real library: `node apps/storage/scripts/bench-library.mjs
-// <live-sid.db> [--only removal]` after `pnpm --filter @live-sid/storage build`. The library is opened
+// <live-sid.db> [--only removal|fill]` after `pnpm --filter @live-sid/storage build`. The library is opened
 // read-only and never written: each section works on a copy of its own, made with `backup()` in a temp
 // folder and deleted at the end. It prints one JSON report and exits 0 once every section has run.
 //
 // removal: removes every source of the library through the built removal worker, beside a folder of one
 // file that stays, and reports how long it took and the longest the main thread's event loop waited.
+// fill: opens the copy, which migrates it, and fills the search index of the tunes that have no row,
+// reading no folder. It reports how long that took, the longest the event loop waited and the
+// megabytes the database grew by, from before it was opened.
 // It is not run in CI.
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,6 +17,7 @@ import { RSID_12345, sidBytes, withTitle } from '../dist/__fixtures__/sids.js';
 import { createCollection } from '../dist/collection/collection.js';
 import { createRemovalWorker } from '../dist/collection/removal-worker.js';
 import { createWriteTurns } from '../dist/collection/slices.js';
+import { createSearchIndex } from '../dist/search/search-index.js';
 import { openDatabase } from '../dist/store.js';
 
 /** A section that runs this long is given up on: it is meant to take about a minute. */
@@ -104,7 +108,39 @@ async function removal(dbPath, dir) {
   }
 }
 
-const SECTIONS = { removal };
+async function fill(dbPath) {
+  const megabytes = () => statSync(dbPath).size / 2 ** 20;
+  const before = megabytes();
+  const db = openDatabase(dbPath);
+  const count = (table) => Number(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n);
+  try {
+    const stopWatching = watchEventLoop();
+    const started = performance.now();
+    await createSearchIndex(db).fill({
+      turn: () => Promise.resolve(),
+      stopped: () => performance.now() - started > LIMIT_MS,
+      onBatch: () => undefined,
+    });
+    const took = performance.now() - started;
+    const longestWaitMs = stopWatching();
+    const tunes = count('tunes');
+    const indexed = count('search_tunes');
+    // What the log holds goes into the file, so its size says what was added.
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    return {
+      tunes,
+      indexed,
+      finished: indexed === tunes && took <= LIMIT_MS,
+      seconds: seconds(took),
+      longestWaitMs,
+      megabytesAdded: Math.round((megabytes() - before) * 10) / 10,
+    };
+  } finally {
+    db.close();
+  }
+}
+
+const SECTIONS = { removal, fill };
 
 const args = process.argv.slice(2);
 const only = args.indexOf('--only');

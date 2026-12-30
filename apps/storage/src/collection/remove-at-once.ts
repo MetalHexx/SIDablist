@@ -2,13 +2,14 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { SourceId } from '@live-sid/core';
 import { createDocuments } from '../hvsc/documents.js';
 import { createIndexStore } from '../index/index-store.js';
+import { createSearchIndex } from '../search/search-index.js';
 import type { StoreLog } from '../store.js';
 import { createTables } from './tables.js';
 
 /**
  * The tables whose rows are derived from a tune, each naming it in `sid_hash`. **A new one must be
  * added here, or its rows outlive their tunes.** `scan_records` is not one: a record outlives its
- * tune.
+ * tune. `search` and `search_tunes` are not carried out: their rows are deleted by id.
  */
 const TUNE_TABLES = ['tunes', 'subtunes', 'subtune_covers', 'tune_hvsc', 'index_members'] as const;
 type TuneTable = (typeof TUNE_TABLES)[number];
@@ -88,6 +89,7 @@ export function removeAtOnce(db: DatabaseSync, source: SourceId, log: StoreLog):
   const tables = createTables(db);
   const documents = createDocuments({ db, tables, log, onBatch: () => undefined });
   const indexStore = createIndexStore(db);
+  const search = createSearchIndex(db);
 
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -124,10 +126,17 @@ export function removeAtOnce(db: DatabaseSync, source: SourceId, log: StoreLog):
       'UPDATE index_nodes SET count = (SELECT COUNT(*) FROM index_members m WHERE m.node = index_nodes.id)',
     );
 
-    // What the hooks run, on the shared tunes: their first place, folder and Sources membership may
-    // have gone with the source.
+    // The search rows of the tunes that go. A tune's row is under its `tunes.rowid`.
+    db.exec(
+      'DELETE FROM search WHERE rowid IN (SELECT id FROM search_tunes WHERE id NOT IN (SELECT tune FROM temp.staying))',
+    );
+    db.exec('DELETE FROM search_tunes WHERE id NOT IN (SELECT tune FROM temp.staying)');
+
+    // What the hooks run, on the shared tunes: their first place, folder, Sources membership and
+    // file names may have gone with the source.
     documents.join(shared, db);
     indexStore.reindex(shared);
+    search.drop(shared, db);
 
     for (const index of indexes) if (index.table === 'tunes') db.exec(index.sql);
     db.exec('DROP TABLE temp.staying');
