@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { AppCore, ShellBridge } from '@live-sid/core';
-  import { VIEWS, browserShowing, keyLabel, stripShowing } from '@live-sid/core';
+  import { SEARCH_MAX_CHARS, VIEWS, browserShowing, keyLabel, stripShowing } from '@live-sid/core';
   import { SearchField } from '@live-sid/design-system';
   import { onMount, tick } from 'svelte';
   import BrowserPanel from '../browser/BrowserPanel.svelte';
@@ -150,6 +150,7 @@
               trail={collection.trail}
               count={collection.count}
               found={collection.found}
+              searchFailed={collection.searchFailed}
               columns={snapshot.settings.library.columns}
               rowCount={collection.rowCount}
               rowAt={collection.rowAt}
@@ -175,6 +176,7 @@
             label="Search the library"
             placeholder="Search"
             hint={keyLabel('search.focus', bridge?.platform ?? 'windows')}
+            maxlength={SEARCH_MAX_CHARS}
             onvalue={collection.search}
             ondown={() => void enterTable()}
           />

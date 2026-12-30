@@ -61,7 +61,7 @@
     component: BrowseTree,
     args: {
       items: ROOTS.map((root) => item(root)),
-      selected: null,
+      selected: nodeKey(ALL.ref),
       onselect: fn(),
       onexpand: fn(),
     },
@@ -92,7 +92,6 @@
 
 <Story
   name="All at the top"
-  args={{ selected: nodeKey(ALL.ref) }}
   template={stage}
   play={async ({ canvas, args }) => {
     const all = canvas.getByRole('treeitem', { name: 'All, 61,722' });

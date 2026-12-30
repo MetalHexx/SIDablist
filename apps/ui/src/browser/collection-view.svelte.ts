@@ -74,7 +74,7 @@ export interface CollectionView {
   /** The tree as displayed, in order, with the opened nodes' children in place. */
   readonly treeItems: readonly TreeItem[];
   /** All when nothing else is chosen. */
-  readonly selectedKey: string | null;
+  readonly selectedKey: string;
   /** The grouping's label, then each node's label from the grouping down to the selection. */
   readonly trail: readonly string[];
   /** The number of files in the table: matches in the chosen node, or the node's own count. */
@@ -87,6 +87,8 @@ export interface CollectionView {
     readonly total: number;
     readonly partial: boolean;
   } | null;
+  /** The last search asked for could not be run, and no other attempt has started since. */
+  readonly searchFailed: boolean;
   /** Rows to show: the node's total plus every open file's subtunes. */
   readonly rowCount: number;
   /** Null is best match, which only a search has. */
@@ -103,7 +105,6 @@ export interface CollectionView {
   sortBy(column: ColumnId): void;
   /** Takes each edit of the box. */
   search(text: string): void;
-  clearSearch(): void;
   /**
    * Resolves true when the table shows what is typed, or could not be asked for it; a waiting pause
    * is cut short. Resolves false as soon as the box is edited again.
@@ -198,6 +199,7 @@ export function createCollectionView(options: CollectionViewOptions): Collection
   let query: string | null = null;
   /** The search the table shows. */
   let shown = $state.raw<{ readonly text: string; readonly partial: boolean } | null>(null);
+  let searchFailed = $state(false);
   /** The table being asked for, while the one on screen is of another search. */
   let pending: Target | null = null;
   /** Whether `pending` is on its way: not once it failed, or an edit dropped it. */
@@ -613,8 +615,9 @@ export function createCollectionView(options: CollectionViewOptions): Collection
 
   // ---- asking for another search
 
-  /** Ignores every tree and table reply still on its way. */
+  /** Ignores every tree and table reply still on its way, and forgets that a search failed. */
   function dropReplies() {
+    searchFailed = false;
     turn++;
     dataGen++;
     asking = false;
@@ -674,6 +677,7 @@ export function createCollectionView(options: CollectionViewOptions): Collection
     } catch (error) {
       if (gen !== turn) return;
       asking = false;
+      searchFailed = search !== null;
       report(error);
     }
     release();
@@ -738,13 +742,6 @@ export function createCollectionView(options: CollectionViewOptions): Collection
     if (query !== null) dropReplies();
     stopPause();
     pause = setTimeout(askTyped, SEARCH_PAUSE_MS);
-  }
-
-  function clearSearch() {
-    answerWaiting(false);
-    searchText = '';
-    terms = NO_TERMS;
-    browse();
   }
 
   function answerWaiting(unedited: boolean) {
@@ -878,6 +875,9 @@ export function createCollectionView(options: CollectionViewOptions): Collection
     get found() {
       return found;
     },
+    get searchFailed() {
+      return searchFailed;
+    },
     get rowCount() {
       return rowCount;
     },
@@ -896,7 +896,6 @@ export function createCollectionView(options: CollectionViewOptions): Collection
     range,
     sortBy,
     search,
-    clearSearch,
     settled,
     toggleRow: (id, open) => void toggleRow(id, open),
     selectRow,

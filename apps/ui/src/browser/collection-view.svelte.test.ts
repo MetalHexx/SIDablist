@@ -895,6 +895,7 @@ describe('search', () => {
       // Still within the pause: dropped by the edit, not by the question that follows it.
       expect(top(t)).toBe('h0');
       expect(t.view.found).toBeNull();
+      expect(t.view.searchFailed).toBe(false);
       await pause();
       expect(top(t)).toBe('rob0');
       expect(t.view.found?.text).toBe('rob');
@@ -978,10 +979,7 @@ describe('search', () => {
     t.done();
   });
 
-  it.each([
-    ['clearSearch', (view: CollectionView) => view.clearSearch()],
-    ['emptying the box', (view: CollectionView) => view.search('')],
-  ])('puts back the node, open nodes and sort at once on %s', async (_, clear) => {
+  it('puts back the node, open nodes and sort at once on emptying the box', async () => {
     const t = await loaded();
     await open(t, COVERS);
     await select(t, DEPECHE);
@@ -997,7 +995,7 @@ describe('search', () => {
 
     t.rows.mockClear();
     t.tree.mockClear();
-    clear(t.view);
+    t.view.search('');
     expect(t.view.searchText).toBe('');
     // No pause, and the matches stay until what was left is here.
     expect(searches(t)).toEqual([null]);
@@ -1020,7 +1018,7 @@ describe('search', () => {
     await select(t, SONGS);
     t.view.toggleNode(key(COVERS), false);
     await type(t, 'rob');
-    t.view.clearSearch();
+    t.view.search('');
     await settle();
     expect(t.view.selectedKey).toBe(key(SONGS));
     expect(t.view.trail).toEqual(['Covers', 'Depeche Mode', 'Songs']);
@@ -1034,7 +1032,7 @@ describe('search', () => {
     await select(t, SOURCE);
     await type(t, 'rob');
     t.remove(SOURCE);
-    t.view.clearSearch();
+    t.view.search('');
     await settle();
     expect(t.view.found).toBeNull();
     expect(t.view.selectedKey).toBe(ALL_KEY);
@@ -1063,11 +1061,13 @@ describe('search', () => {
     await type(t, 'ro');
     await select(t, COMPOSERS);
     t.rows.mockRejectedValueOnce(new Error('storage did not answer'));
-    t.view.clearSearch();
+    t.view.search('');
     await settle();
     expect(t.onerror).toHaveBeenCalledWith(new Error('storage did not answer'));
     expect(t.view.found?.text).toBe('ro');
     expect(top(t)).toBe('ro0');
+    // It was browsing that could not be had, not a search.
+    expect(t.view.searchFailed).toBe(false);
     t.done();
   });
 
@@ -1101,7 +1101,7 @@ describe('search', () => {
     const reply = deferred<RowsPage>();
     t.rows.mockImplementationOnce(() => reply.promise);
     await type(t, 'ro');
-    t.view.clearSearch();
+    t.view.search('');
     reply.resolve({ total: 9, rows: [file(0, 'ro')], partial: false });
     await settle();
     expect(t.view.found).toBeNull();
@@ -1199,7 +1199,7 @@ describe('search', () => {
     await settle();
     expect(t.view.selectedKey).toBe(ALL_KEY);
     expect(t.view.rowCount).toBe(40);
-    t.view.clearSearch();
+    t.view.search('');
     await settle();
     expect(t.view.selectedKey).toBe(ALL_KEY);
     expect(t.view.rowCount).toBe(6000);
@@ -1216,7 +1216,7 @@ describe('search', () => {
     t.configure(library({ columns: ['bpm'] }));
     await settle();
     expect(t.view.sort).toBeNull();
-    t.view.clearSearch();
+    t.view.search('');
     await settle();
     expect(t.view.sort).toEqual({ column: 'title', direction: 'ascending' });
     t.done();
@@ -1260,7 +1260,7 @@ describe('search', () => {
 
   it.each([
     ['typed in', (view: CollectionView) => view.search('rob')],
-    ['cleared', (view: CollectionView) => view.clearSearch()],
+    ['cleared', (view: CollectionView) => view.search('')],
   ])('gives up a wait once the box is %s', async (_, edit) => {
     const t = await loaded();
     t.rows.mockImplementationOnce(() => deferred<RowsPage>().promise);
@@ -1281,6 +1281,38 @@ describe('search', () => {
     t.bump();
     await settle();
     expect(top(t)).toBe('ro0');
+    t.done();
+  });
+
+  it('says a search failed until another attempt starts or the search is cleared', async () => {
+    const t = await loaded();
+    const refuse = () => t.rows.mockRejectedValueOnce(new Error('storage did not answer'));
+    expect(t.view.searchFailed).toBe(false);
+    refuse();
+    await type(t, 'ro');
+    expect(t.view.searchFailed).toBe(true);
+
+    // New text, from the edit on.
+    refuse();
+    t.view.search('rob');
+    expect(t.view.searchFailed).toBe(false);
+    await pause();
+    expect(t.view.searchFailed).toBe(true);
+
+    // The retry that a change to the collection brings.
+    const retry = deferred<RowsPage>();
+    t.rows.mockImplementationOnce(() => retry.promise);
+    t.bump();
+    await settle();
+    expect(t.view.searchFailed).toBe(false);
+    retry.reject(new Error('storage did not answer'));
+    await settle();
+    expect(t.view.searchFailed).toBe(true);
+
+    t.view.search('');
+    expect(t.view.searchFailed).toBe(false);
+    await settle();
+    expect(t.view.searchFailed).toBe(false);
     t.done();
   });
 

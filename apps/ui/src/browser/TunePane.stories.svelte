@@ -53,6 +53,7 @@
       trail: ['All'],
       count: 3,
       found: null,
+      searchFailed: false,
       ...table(['Commando', 'Monty on the Run', 'Wizball']),
       columns: COLUMNS_ON,
       sort: { column: 'title', direction: 'ascending' },
@@ -93,10 +94,10 @@
     await expect(canvas.getByRole('navigation', { name: 'Selection' })).toHaveTextContent('All');
     await expect(canvas.getByText('3 tunes')).toBeInTheDocument();
     await expect(canvas.getByRole('treegrid', { name: 'Tunes' })).toBeInTheDocument();
-    // The notice line and the count of matches are there before they have anything to say.
-    const [notice, matches] = canvas.getAllByRole('status');
-    await expect(notice.textContent?.trim()).toBe('');
-    await expect(matches.textContent?.trim()).toBe('');
+    // Both notice lines and the count of matches are there before they have anything to say.
+    const lines = canvas.getAllByRole('status');
+    await expect(lines).toHaveLength(3);
+    for (const line of lines) await expect(line.textContent?.trim()).toBe('');
   }}
 />
 
@@ -111,7 +112,7 @@
   template={stage}
   play={async ({ canvas }) => {
     await expect(canvas.getByRole('treegrid', { name: 'Tunes' })).toBeInTheDocument();
-    await expect(canvas.getAllByRole('status')[1]).toHaveTextContent('2 tunes match');
+    await expect(canvas.getAllByRole('status')[2]).toHaveTextContent('2 tunes match');
     await expect(canvas.queryByText(/No tune has every word/)).toBeNull();
   }}
 />
@@ -128,7 +129,7 @@
   template={stage}
   play={async ({ canvas }) => {
     await expect(canvas.getByText('1 tune')).toBeInTheDocument();
-    await expect(canvas.getAllByRole('status')[1]).toHaveTextContent('2 tunes match');
+    await expect(canvas.getAllByRole('status')[2]).toHaveTextContent('2 tunes match');
   }}
 />
 
@@ -142,13 +143,36 @@
   }}
   template={stage}
   play={async ({ canvas }) => {
-    const [notice] = canvas.getAllByRole('status');
+    const [, notice] = canvas.getAllByRole('status');
     await expect(notice).toHaveTextContent(
       'No tune has every word. Showing tunes with some of them.',
     );
     await expect(notice).toBeVisible();
     await expect(canvas.getByRole('treegrid', { name: 'Tunes' })).toBeInTheDocument();
     await expect(canvas.getByText('1 tune matches')).toBeInTheDocument();
+  }}
+/>
+
+<Story
+  name="Search failed"
+  args={{
+    ...table(['Commando']),
+    count: 1,
+    sort: null,
+    found: { text: 'commando zzz', total: 1, partial: true },
+    searchFailed: true,
+  }}
+  template={stage}
+  play={async ({ canvas, args }) => {
+    const [failed] = canvas.getAllByRole('status');
+    await expect(failed).toHaveTextContent(
+      'The search could not be run. Change the text to try again.',
+    );
+    await expect(failed).toBeVisible();
+    // The rows on screen are of the older search, and so is what would be said about them.
+    await expect(canvas.queryByText(/No tune has every word/)).toBeNull();
+    await userEvent.click(canvas.getByRole('row', { name: /^Commando/ }));
+    await expect(args.onselect).toHaveBeenLastCalledWith('Commando');
   }}
 />
 
@@ -164,7 +188,7 @@
   play={async ({ canvas }) => {
     await expect(canvas.getByText('Nothing matches “<b>commmando</b>”')).toBeVisible();
     await expect(canvas.queryByRole('treegrid')).toBeNull();
-    await expect(canvas.getAllByRole('status')[1]).toHaveTextContent('0 tunes match');
+    await expect(canvas.getAllByRole('status')[2]).toHaveTextContent('0 tunes match');
   }}
 />
 

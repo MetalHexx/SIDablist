@@ -10,13 +10,23 @@
     placeholder?: string | undefined;
     /** A shortcut shown at the end while the field is empty, e.g. 'Ctrl+F'. */
     hint?: string | undefined;
+    /** The most characters the field takes. */
+    maxlength?: number | undefined;
     /** Each edit, and '' when the field is cleared. */
     onvalue?: ((text: string) => void) | undefined;
     /** Arrow Down: leave for what is below. */
     ondown?: (() => void) | undefined;
   }
 
-  let { value = $bindable(''), label, placeholder, hint, onvalue, ondown }: Props = $props();
+  let {
+    value = $bindable(''),
+    label,
+    placeholder,
+    hint,
+    maxlength,
+    onvalue,
+    ondown,
+  }: Props = $props();
 
   let field: ReturnType<typeof TextField> | undefined;
 
@@ -56,6 +66,7 @@
       bind:value
       type="search"
       aria-label={label}
+      {maxlength}
       {...placeholder === undefined ? {} : { placeholder }}
       oninput={(event) => onvalue?.(event.currentTarget.value)}
       {onkeydown}

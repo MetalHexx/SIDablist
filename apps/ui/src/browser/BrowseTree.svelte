@@ -12,8 +12,8 @@
   interface Props {
     /** The tree in display order, as the collection view lists it. */
     items: readonly TreeItem[];
-    /** The key of the selected node, or null. */
-    selected: string | null;
+    /** The key of the selected node. */
+    selected: string;
     onselect: (key: string) => void;
     onexpand: (key: string, expanded: boolean) => void;
   }

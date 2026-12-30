@@ -12,9 +12,11 @@
     count: number | null;
     /** The search the table shows, or null while browsing. */
     found: CollectionView['found'];
+    /** The search typed last could not be run, so the table is still the one from before it. */
+    searchFailed: boolean;
   }
 
-  let { trail, count, found, ...tableProps }: Props = $props();
+  let { trail, count, found, searchFailed, ...tableProps }: Props = $props();
 
   let table = $state<ReturnType<typeof TuneTable>>();
 
@@ -36,7 +38,8 @@
     labels={trail}
     meta={count === null ? undefined : formatTunes(count)}
   />
-  <Notice open={found?.partial === true}>
+  <Notice open={searchFailed}>The search could not be run. Change the text to try again.</Notice>
+  <Notice open={!searchFailed && found?.partial === true}>
     No tune has every word. Showing tunes with some of them.
   </Notice>
   <div class="body">

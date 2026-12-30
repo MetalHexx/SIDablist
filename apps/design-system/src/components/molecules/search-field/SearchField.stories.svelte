@@ -102,6 +102,17 @@
 />
 
 <Story
+  name="Length capped"
+  args={{ maxlength: 5 }}
+  play={async ({ canvas, args }) => {
+    const input = canvas.getByRole('searchbox');
+    await userEvent.type(input, 'commando');
+    await expect(input).toHaveValue('comma');
+    await expect(args.onvalue).toHaveBeenLastCalledWith('comma');
+  }}
+/>
+
+<Story
   name="Arrow Down"
   args={{ value: 'commando' }}
   play={async ({ canvas, args }) => {
