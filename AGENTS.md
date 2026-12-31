@@ -41,11 +41,15 @@ moved, and moving the boundary is a decision rather than an import.
 
 ### `libs/core` and `libs/clock` touch no browser global
 
-No `window`, `document`, `navigator`, `localStorage`, and no `performance`, `console` or
-`new Worker(...)` in `libs/core/src`, `libs/clock/src`, `libs/asid/src` or `libs/dj/src` outside
-specs: time, the log and the worker come from the host. Everything environmental arrives through an
-injected port. Lint enforces it; the no-dependency CI build catches what lint misses. A library that
-quietly assumes a browser cannot run under Node, under Electron, or in a test without one.
+No `window`, `document`, `navigator`, `localStorage`, and no `performance`, `Date`, `console`,
+timers (`setTimeout`, `setInterval`, `setImmediate`, `requestAnimationFrame`), `process`, `globalThis`,
+`self`, `fetch`, `Buffer`, `new Worker(...)`, or `node:*` import in `libs/core/src`,
+`libs/clock/src`, `libs/asid/src` or `libs/dj/src` outside specs and the three files that are
+outside the main path by design (`allocation-harness.ts`, `measure-allocation.ts`,
+`replay.worker.ts`): time, timers, the log, the platform and the worker come from the host. Everything
+environmental arrives through an injected port. Lint enforces it; the no-dependency CI build catches
+what lint misses. A library that quietly assumes a browser or Node cannot run under Node, under
+Electron, or in a test without one.
 `libs/node-midi` holds to the four browser names (`window`, `document`, `navigator`, `localStorage`)
 only, because it is a host adapter that reads `performance` and builds a `Worker` by design.
 

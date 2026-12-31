@@ -92,11 +92,12 @@ export default tseslint.config(
     },
   },
   {
-    // Core, the musical clock, the ASID sink and the DJ main path read no time source, write to no
-    // console and build no worker: the host supplies a `TimeSource`, an `EngineLog` and a worker
-    // factory. `Worker` the type stays usable (the factory's signature), so only its construction is
-    // banned. Flat config replaces a rule's options in a later matching block, so the four browser
-    // names are repeated here.
+    // Core, the musical clock, the ASID sink and the DJ main path read no time source, wake on no
+    // timer, write to no console, build no worker and reach no platform: the host supplies a
+    // `TimeSource`, an `EngineLog`, a wake-up and a worker factory. `Worker` the type stays usable
+    // (the factory's signature), so only its construction is banned. Flat config replaces a rule's
+    // options in a later matching block, so the browser names are repeated here, and the `node:`
+    // ban below repeats the `@live-sid` pattern for the same reason.
     files: [
       'libs/core/src/**/*.ts',
       'libs/clock/src/**/*.ts',
@@ -110,6 +111,9 @@ export default tseslint.config(
       'libs/asid/src/web-midi/**',
       'libs/dj/src/testing/**',
       'libs/dj/src/browser/**',
+      'libs/core/src/player/allocation-harness.ts',
+      'libs/asid/src/sink/measure-allocation.ts',
+      'libs/core/src/replay/replay.worker.ts',
     ],
     rules: {
       'no-restricted-globals': [
@@ -123,6 +127,19 @@ export default tseslint.config(
         },
         { name: 'console', message: 'report through the injected EngineLog' },
         { name: 'performance', message: 'read time through the injected TimeSource' },
+        { name: 'Date', message: 'read time through the injected TimeSource' },
+        { name: 'setTimeout', message: 'the host wakes the library: no timer here' },
+        { name: 'setInterval', message: 'the host wakes the library: no timer here' },
+        { name: 'setImmediate', message: 'the host wakes the library: no timer here' },
+        {
+          name: 'requestAnimationFrame',
+          message: 'the host wakes the library: no animation frame here',
+        },
+        { name: 'process', message: 'the platform belongs to the host' },
+        { name: 'globalThis', message: 'the platform belongs to the host' },
+        { name: 'self', message: 'the platform belongs to the host' },
+        { name: 'fetch', message: 'the platform belongs to the host' },
+        { name: 'Buffer', message: 'the platform belongs to the host' },
       ],
       'no-restricted-syntax': [
         'error',
@@ -147,8 +164,43 @@ export default tseslint.config(
     },
   },
   {
+    // Replaces the `@live-sid` options above for the same files, so that pattern is repeated beside
+    // the ban on `node:` modules: a library reads the platform through its host, not by importing it.
+    files: [
+      'libs/core/src/**/*.ts',
+      'libs/clock/src/**/*.ts',
+      'libs/asid/src/**/*.ts',
+      'libs/dj/src/**/*.ts',
+    ],
+    ignores: [
+      '**/*.spec.ts',
+      'libs/core/src/testing/**',
+      'libs/clock/src/testing/**',
+      'libs/asid/src/web-midi/**',
+      'libs/dj/src/testing/**',
+      'libs/dj/src/browser/**',
+      'libs/core/src/player/allocation-harness.ts',
+      'libs/asid/src/sink/measure-allocation.ts',
+      'libs/core/src/replay/replay.worker.ts',
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { group: ['@live-sid/*'], message: 'the library never knows the app' },
+            {
+              group: ['node:*', 'node:*/**'],
+              message: 'the library reads the platform through its host',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // An app reaches a library only through the package's public exports.
-    files: ['apps/**/*.ts'],
+    files: ['apps/**/*.ts', 'apps/**/*.svelte'],
     rules: {
       'no-restricted-imports': [
         'error',

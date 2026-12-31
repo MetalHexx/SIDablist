@@ -32,9 +32,10 @@ DOM type.
   I/O belong in `sink/`.
 - Anything that touches a browser global belongs only under `web-midi/`, exported through the
   `./web-midi` subpath — never re-exported from the package root.
-- The sink reads no clock and writes no console: time comes from the `TimeSource` and the two
-  schedule-ahead warnings go to the `EngineLog` passed to `createAsidSink`, silent when absent.
-  `eslint.config.mjs` restricts `performance` and `console` here, except under `web-midi/`.
+- The sink reads no clock, wakes on no timer and writes no console: time comes from the `TimeSource`
+  and the two schedule-ahead warnings go to the `EngineLog` passed to `createAsidSink`, silent when
+  absent. `eslint.config.mjs` restricts `performance`, `Date`, timers and `console` here, and bans
+  `node:*` imports, except `measure-allocation.ts` and under `web-midi/`.
 - `deliver` allocates nothing. It packs into a preallocated ring slot with `writeSidDataPacket` and
   never builds a packet, a record or an array; `asid-sink.allocation.spec.ts` measures it. Anything
   that grows the ring runs off the tick (`setScheduleAhead`, `retime`). The ring is sized for the
