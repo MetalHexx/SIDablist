@@ -47,7 +47,8 @@ export interface RestoreSlot {
  * Making a ring allocates every slot, so it is built off the frame path and rebuilt when what
  * sizes it changes (the lookahead, the tune's rate); saving into a slot allocates nothing. A new
  * grid changes none of it: the engine's crossing pool keeps its shape, so a slot saved before stays
- * good and the ring is not made again.
+ * good and the ring is not made again. A slot is good for any tune the same player saves into it, so
+ * a ring can be kept for the next one (`forget`).
  */
 export class RestoreRing {
   private readonly slots: RestoreSlot[];
@@ -79,6 +80,13 @@ export class RestoreRing {
   /** The memory the ring holds, an estimate: every slot and the one before the run's first frame. */
   get bytes(): number {
     return (this.capacity + 1) * (SLOT_BYTES + this.crossingImages * CROSSING_IMAGE_BYTES);
+  }
+
+  /** Forgets every point saved, so the slots can be used for another tune. */
+  forget(): void {
+    for (const slot of this.slots) slot.frame = NO_FRAME;
+    this.start.frame = NO_FRAME;
+    this.runStart = -1;
   }
 
   /**

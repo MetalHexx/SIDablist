@@ -30,6 +30,10 @@ supplies everything environmental.
   on it; `loops.ts` and `hand.ts` tell it where a departure begins and ends) and `live-loop.ts`
   (`DeckLiveLoop`: the grid's crossing lines, the live loop's start, resizing and end back into the
   loop underneath; `loops.ts` adopts it as the running loop and ends it when a loop lands over it).
+- `src/open-tune.ts` — `openTune`, pure: a tune parsed and initialised away from the thread that
+  plays, with images across its first beat. A deck takes one with `putOpened` (no init, no register
+  record), moves it with `placeAt` and starts it at a named moment with `startAt`; those are the
+  package's own, not messages.
 - `src/heavy-work/inline.ts` — `createInlineHeavyWork`, replay and scan on the calling thread, for Node,
   tests and the bench.
 - `src/index.ts` — the main path's public surface. Browser-only files live under `src/browser/` and
@@ -185,7 +189,13 @@ supplies everything environmental.
   lines, `CROSSING_RESERVE`, keeping 2 crossings each, and a free one), whether or not the deck has a
   grid. A 120 ms deck holds about 14 slots, so a few MB over the 136 KB a slot's machine and loop-entry
   images take. A ring is made off the frame path and rebuilt (a new lookahead, the tune's own rate
-  changing), not grown.
+  changing), not grown. Two exceptions: a deck that has used `putOpened` keeps its ring from tune to
+  tune and replaces it only to grow, and a deck made with `loops: false` declares no pool.
+- **An opened tune's end is the deck's, not the engine's.** The engine is told of a track loop only:
+  its own end resets the sink and drops the frames still held. The deck stops rendering at the end
+  frame, so nothing ticks there and whatever a tick would notice is looked at in `drain`
+  (`fixLandingAtEnd`). `putOpened` never calls `stop()`, which runs the outgoing tune's init;
+  `loadTune` halts the sink itself, so it drops held frames as a load does.
 - **A new grid keeps the ring; the crossing pool keeps its shape.** The grid and the kept live-loop
   size decide which lines the engine saves images at (`setCrossingCaptures`), and a state saved for
   the pool is only good for the shape it was made at, which used to be the lines, so every new grid

@@ -29,8 +29,8 @@ export const ANSWER_YES = 2;
  * One command a deck took, kept outside the deck's saved state so a rewind cannot lose it. The
  * entries are preallocated and reused: nothing here is built per command.
  *
- * A host command carries its `command`. The register record, which lands through the same path as
- * a command, carries `record` instead and makes no `landed` event.
+ * A host command carries its `command`. The register record and the deck's own mute, which land
+ * through the same path as a command, carry `record` or `muted` instead and make no `landed` event.
  */
 export interface LogEntry {
   /** Where the entry lives in the log's storage; stable while the entry is. */
@@ -39,6 +39,8 @@ export interface LogEntry {
   seq: number;
   command: DeckCommand | null;
   record: RegisterRecord | null;
+  /** Whether the deck's output is muted from here; null on an entry that says nothing about it. */
+  muted: boolean | null;
   /** Host time the press happened, or NaN when the command carried none. */
   pressedAtMs: number;
   passEnd: boolean;
@@ -93,6 +95,7 @@ export class CommandLog {
       seq: 0,
       command: null,
       record: null,
+      muted: null,
       pressedAtMs: Number.NaN,
       passEnd: false,
       from: 0,
@@ -133,6 +136,7 @@ export class CommandLog {
     entry.seq = this.nextSeq++;
     entry.command = command;
     entry.record = record;
+    entry.muted = null;
     entry.pressedAtMs = Number.NaN;
     entry.passEnd = false;
     entry.from = 0;

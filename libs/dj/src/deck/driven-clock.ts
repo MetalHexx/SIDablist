@@ -24,6 +24,8 @@ export class DrivenClock implements FrameClock {
   private running = false;
   /** The interval the last tick advanced by: a double kept in a typed array, which never boxes. */
   private readonly lastStep = new Float64Array(1);
+  /** When the next `start`'s first frame is due, or NaN for as it starts. That one start uses it. */
+  private firstDueMs = Number.NaN;
 
   constructor(
     private readonly time: TimeSource,
@@ -45,12 +47,18 @@ export class DrivenClock implements FrameClock {
     return this.lastStep[0];
   }
 
-  /** Keeps `onFrame` and the interval, and makes the first frame due now. */
+  /** Makes the first frame of the next `start` due at `ms` instead of as it starts. */
+  dueFirstAt(ms: number): void {
+    this.firstDueMs = ms;
+  }
+
+  /** Keeps `onFrame` and the interval, and makes the first frame due now, or when `dueFirstAt` said. */
   start(intervalUs: Microseconds, onFrame: OnFrame): Promise<void> {
     this.onFrame = onFrame;
     this.running = true;
     this.cells[CLOCK_INTERVAL_US] = intervalUs;
-    this.cells[CLOCK_DUE_MS] = this.time.now();
+    this.cells[CLOCK_DUE_MS] = Number.isNaN(this.firstDueMs) ? this.time.now() : this.firstDueMs;
+    this.firstDueMs = Number.NaN;
     return Promise.resolve();
   }
 
