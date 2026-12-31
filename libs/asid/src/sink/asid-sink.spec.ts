@@ -541,3 +541,197 @@ describe('createAsidSink', () => {
     });
   });
 });
+
+describe('a holding ASID sink', () => {
+  const HOLD_MS = 100;
+  const AHEAD_MS = 10;
+  const START_MS = 10_000;
+  const FRAME_MS = 20;
+  const FRAME_COUNT = 5;
+
+  let port: FakeMidiOutputPort;
+  let sink: AsidSink;
+
+  beforeEach(() => {
+    nowMs = START_MS;
+    warnings = [];
+    port = new FakeMidiOutputPort();
+    port.supportsCancel = true;
+    port.cancelPendingReturns = true;
+    sink = createHolding();
+  });
+
+  function createHolding(holdMs = HOLD_MS): AsidSink {
+    return createAsidSink(port, {
+      time,
+      log: recordingLog,
+      scheduleAheadMs: milliseconds(AHEAD_MS),
+      holdMs: milliseconds(holdMs),
+    });
+  }
+
+  const tagged = (tag: number): SidFrame => frame([0], [tag]);
+
+  /** The delivery time of the frame at `position`: its due time plus the schedule-ahead. */
+  const stampOf = (position: number): number => START_MS + FRAME_MS * (position + 1) + AHEAD_MS;
+
+  function deliver(position: number, tag = position): void {
+    const dueAtMs = milliseconds(stampOf(position) - AHEAD_MS);
+    sink.deliver(tagged(tag), frames(position), dueAtMs, false);
+  }
+
+  function deliverAll(): void {
+    for (let position = 0; position < FRAME_COUNT; position++) deliver(position);
+  }
+
+  const packetOf = (position: number, tag = position): SentPacket => ({
+    bytes: buildSidDataPacket(tagged(tag)),
+    timestampMs: stampOf(position),
+  });
+
+  it('counts a frame as passed once its delivery time, not its due time, has come', () => {
+    deliverAll();
+    expect(sink.passedCount()).toBe(0);
+
+    nowMs = stampOf(1) - 1;
+    expect(sink.passedCount()).toBe(1);
+
+    nowMs = stampOf(1);
+    expect(sink.passedCount()).toBe(2);
+  });
+
+  it.each([
+    ['some', 3, 3],
+    ['none', 0, 1],
+  ])(
+    'keeping %s of the held frames, cancels and sends the kept ones again at their own times',
+    (_label, fromCount, resume) => {
+      deliverAll();
+      nowMs = stampOf(0);
+      const sentBefore = port.sent.length;
+      const statsBefore = sink.stats;
+
+      expect(sink.replaceFrom(fromCount)).toBe(resume);
+
+      expect(port.cancelPendingCallCount).toBe(1);
+      const resent = port.sent.slice(sentBefore);
+      expect(resent).toEqual([1, 2].slice(0, resume - 1).map((position) => packetOf(position)));
+      expect(sink.stats.packetsSent).toBe(statsBefore.packetsSent + resent.length);
+      expect(sink.stats.inFlight).toBe(resent.length);
+      expect(sink.passedCount()).toBe(1);
+      expect(sink.replaceFrom(Number.MAX_SAFE_INTEGER)).toBe(resume);
+    },
+  );
+
+  it.each([FRAME_COUNT, Number.MAX_SAFE_INTEGER])(
+    'keeping all of them (from %i), answers with the delivery count and touches nothing',
+    (fromCount) => {
+      deliverAll();
+      const sentBefore = port.sent.length;
+
+      expect(sink.replaceFrom(fromCount)).toBe(FRAME_COUNT);
+
+      expect(port.cancelPendingCallCount).toBe(0);
+      expect(port.sent.length).toBe(sentBefore);
+      expect(sink.stats.inFlight).toBe(FRAME_COUNT);
+    },
+  );
+
+  it('counts the replacements from where they began, and takes them back in turn', () => {
+    deliverAll();
+    sink.replaceFrom(2);
+    deliver(2, 0x42);
+    deliver(3, 0x43);
+    const sentBefore = port.sent.length;
+
+    expect(sink.replaceFrom(3)).toBe(3);
+
+    expect(port.sent.slice(sentBefore)).toEqual([packetOf(0), packetOf(1), packetOf(2, 0x42)]);
+  });
+
+  it('sends nothing again and counts everything as passed when the cancel finds nothing', () => {
+    deliverAll();
+    port.cancelPendingReturns = false;
+    const sentBefore = port.sent.length;
+
+    expect(sink.replaceFrom(1)).toBe(FRAME_COUNT);
+
+    expect(port.sent.length).toBe(sentBefore);
+    expect(sink.passedCount()).toBe(FRAME_COUNT);
+    expect(sink.stats.inFlight).toBe(0);
+  });
+
+  it('behaves as with no hold on a port that cannot cancel', () => {
+    port.supportsCancel = false;
+    deliverAll();
+    const sentBefore = port.sent.length;
+
+    expect(sink.passedCount()).toBe(FRAME_COUNT);
+    expect(sink.replaceFrom(0)).toBe(FRAME_COUNT);
+    expect(port.cancelPendingCallCount).toBe(0);
+    expect(port.sent.length).toBe(sentBefore);
+  });
+
+  it('never lets the passed count go back when the port gets cancel support again', () => {
+    deliverAll();
+    port.supportsCancel = false;
+    expect(sink.passedCount()).toBe(FRAME_COUNT);
+
+    port.supportsCancel = true;
+
+    expect(sink.passedCount()).toBe(FRAME_COUNT);
+    expect(sink.replaceFrom(0)).toBe(FRAME_COUNT);
+  });
+
+  it('keeps sending what an earlier run left in the port, without counting it in the new one', () => {
+    deliver(0);
+    sink.begin({ chipModel: 'mos6581' });
+    expect(sink.passedCount()).toBe(0);
+    deliver(1);
+    const sentBefore = port.sent.length;
+
+    expect(sink.replaceFrom(0)).toBe(0);
+
+    expect(port.sent.slice(sentBefore)).toEqual([packetOf(0)]);
+  });
+
+  it('miscounts none of a stream of frames 1.25 ms apart, delivered 60 ms ahead', () => {
+    const intervalMs = 1.25;
+    const leadMs = 60;
+    const total = 400;
+    sink = createHolding(leadMs);
+    for (let index = 0; index < total; index++) {
+      nowMs = START_MS + index * intervalMs;
+      sink.deliver(tagged(index & 0x7f), frames(index), milliseconds(nowMs + leadMs), false);
+      const released = Math.max(0, Math.floor(index - (leadMs + AHEAD_MS) / intervalMs) + 1);
+      expect(sink.passedCount()).toBe(released);
+    }
+    expect(warnings).toEqual([]);
+  });
+
+  it('cancels nothing while the port may hold a send the full ring gave up', () => {
+    sink = createHolding(1);
+    const total = 40;
+    for (let position = 0; position < total; position++) deliver(position);
+    expect(warnings).toHaveLength(1);
+    expect(sink.passedCount()).toBeGreaterThan(0);
+
+    expect(sink.replaceFrom(sink.passedCount())).toBe(total);
+    expect(port.cancelPendingCallCount).toBe(0);
+
+    nowMs = stampOf(total - sink.stats.inFlight - 1);
+    expect(sink.replaceFrom(total - 1)).toBe(total - 1);
+    expect(port.cancelPendingCallCount).toBe(1);
+  });
+
+  it.each([-1, Number.NaN, Number.POSITIVE_INFINITY])(
+    'ignores a hold of %s ms and says so',
+    (holdMs) => {
+      sink = createHolding(holdMs);
+      deliverAll();
+
+      expect(sink.passedCount()).toBe(FRAME_COUNT);
+      expect(warnings).toEqual([`ASID sink: ignoring a hold of ${holdMs} ms.`]);
+    },
+  );
+});

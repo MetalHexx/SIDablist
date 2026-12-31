@@ -168,9 +168,9 @@ supplies everything environmental.
 - **`play()` settles asynchronously, so await it.** It sets the transport only after its clock start
   resolves; a `pause()` any earlier does nothing. Every engine call that returns a promise is awaited,
   and the deck renders nothing and holds later commands until it settles.
-- **A sink that holds nothing never rewinds a frame.** The real ASID sink's `passedCount()` is its
-  deliveries and `replaceFrom` returns it, so a command lands on the next frame to render and nothing
-  is redone. A sink that reports fewer frames passed than it was handed makes the deck re-render
+- **A sink that holds nothing never rewinds a frame.** The real ASID sink with no `holdMs` is one:
+  its `passedCount()` is its deliveries and `replaceFrom` returns it, so a command lands on the next
+  frame to render and nothing is redone. A sink that reports fewer frames passed than it was handed makes the deck re-render
   frames the far end already has: duplicated on the wire, with no error. `proof/asid-sink.spec.ts`
   catches it.
 - **A replay is exact from `fixed`, and from nothing else.** A `landed` event's `fixed` is

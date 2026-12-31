@@ -75,9 +75,13 @@ const MIN_RING_SLOTS = 8;
  *  it needs a bound of its own; past it, the overflow rule applies. */
 const MAX_RING_SLOTS = 256;
 
+/** The `delivery` of a send no count includes. Below every real one, so `replaceFrom` always keeps it. */
+const EARLIER_RUN = -1;
+
 /** One packet already handed to the port with a future delivery time — pruned as its delivery time
  *  passes. What a tempo change can still catch: `retime()` cancels the port's queue and re-sends
- *  exactly these, at the new spacing, rather than losing whatever they were carrying.
+ *  exactly these, at the new spacing, rather than losing whatever they were carrying. It is also what a
+ *  holding sink can still give back: `replaceFrom()` cancels and re-sends the ones that stay.
  *
  *  Each slot owns its `buffer` until it is pruned, because `retime()` re-sends those very bytes.
  *  `views[n - SID_DATA_PACKET_MIN_LENGTH]` is `buffer.subarray(0, n)`: `MidiOutputPort.send` takes no
@@ -88,6 +92,9 @@ interface CommittedSlot {
   readonly views: readonly Uint8Array[];
   length: number;
   scheduledAtMs: number;
+  /** Which `deliver` since the last `begin` or `reset` this send carried, from 0; `EARLIER_RUN` for a
+   *  send still outstanding when `begin` restarted the counts. */
+  delivery: number;
 }
 
 function createSlot(): CommittedSlot {
@@ -96,7 +103,7 @@ function createSlot(): CommittedSlot {
   for (let length = SID_DATA_PACKET_MIN_LENGTH; length <= SID_DATA_PACKET_MAX_LENGTH; length++) {
     views.push(buffer.subarray(0, length));
   }
-  return { buffer, views, length: 0, scheduledAtMs: 0 };
+  return { buffer, views, length: 0, scheduledAtMs: 0, delivery: 0 };
 }
 
 class AsidSinkImpl implements AsidSink {
@@ -115,8 +122,14 @@ class AsidSinkImpl implements AsidSink {
   /** Where an untracked send — one already due when it arrives — is packed. */
   private readonly stagingSlot = createSlot();
   private shortestFrameIntervalMs = DEFAULT_SHORTEST_FRAME_INTERVAL_MS;
-  /** `deliver` calls since the last `begin` or `reset`. This sink sends each at once, so all have passed. */
+  /** `deliver` calls since the last `begin` or `reset`, less those `replaceFrom` dropped. */
   private deliveredCount = 0;
+  /** The most deliveries counted as passed since the last `begin` or `reset` while holding, so that the
+   *  count never goes back when the port loses cancel support and then has it again. */
+  private passedFloor = 0;
+  /** The latest delivery time among the sends the full ring gave up. Until it has passed, the port may
+   *  hold a send a cancel would withdraw and this sink could not send again. */
+  private recycledUntilMs = 0;
   private readonly liveCapabilities: SinkCapabilities;
   /** The latest delivery time handed to the port. Unlike the committed ring it survives `reset()`
    *  and `end()`: a port that cannot cancel still delivers everything up to here, whatever this
@@ -128,6 +141,7 @@ class AsidSinkImpl implements AsidSink {
     private readonly time: TimeSource,
     private readonly log: EngineLog | undefined,
     scheduleAheadMs: Milliseconds,
+    private readonly holdMs: Milliseconds,
   ) {
     this.scheduleAheadMsValue = scheduleAheadMs;
     this.growRing();
@@ -170,8 +184,11 @@ class AsidSinkImpl implements AsidSink {
   begin(tune: { readonly chipModel: SidModel }): void {
     // The header already told us the model; this sink forwards it as its own packet, immediately
     // before the start packet — the order the engine used pre-extraction.
-    this.deliveredCount = 0;
-    this.ringOverflowReported = false;
+    this.restartCounts();
+    // Whatever an earlier run left in the port stays there, outside the new counts.
+    for (let index = 0; index < this.committedCount; index++) {
+      this.slots[index].delivery = EARLIER_RUN;
+    }
     this.sendControl(buildSidTypePacket(CHIP_INDEX, tune.chipModel === 'mos8580'));
     this.sendControl(buildStartPacket());
   }
@@ -205,6 +222,7 @@ class AsidSinkImpl implements AsidSink {
     const length = writeSidDataPacket(frame, slot.buffer);
     slot.length = length;
     slot.scheduledAtMs = scheduledAtMs;
+    slot.delivery = this.deliveredCount;
     this.port.send(slot.views[length - SID_DATA_PACKET_MIN_LENGTH], scheduledAtMs);
     if (tracked) {
       this.committedCount++;
@@ -287,21 +305,62 @@ class AsidSinkImpl implements AsidSink {
   reset(): void {
     if (this.port.supportsCancel) {
       this.port.cancelPending();
+      this.recycledUntilMs = 0;
     }
     this.committedCount = 0;
-    this.deliveredCount = 0;
-    this.ringOverflowReported = false;
+    this.restartCounts();
   }
 
-  /** Every frame went to the port as it arrived, stamped ahead, so all of them have passed. */
+  /** While holding, the deliveries before the oldest one whose delivery time is still to come.
+   *  Otherwise every frame went to the port for good as it arrived, so all of them have passed. */
   passedCount(): number {
-    return this.deliveredCount;
+    if (!this.holding()) {
+      this.passedFloor = this.deliveredCount;
+      return this.deliveredCount;
+    }
+    return this.passedAt(this.time.now());
   }
 
-  /** Holds nothing to drop: a frame already handed to the port cannot be taken back, so replacements
-   *  begin after the last delivery. */
-  replaceFrom(): number {
-    return this.deliveredCount;
+  /**
+   * While holding, withdraws the port's queue and sends again, at their own delivery times, the
+   * frames before `fromCount` that had not passed; the rest are dropped. A frame the port releases
+   * between the clock reading and the cancel goes out twice, which is harmless, where losing one is
+   * not: a frame carries only what changed.
+   *
+   * Drops nothing, and answers with the delivery count, when not holding, or while the port may still
+   * have a send the ring gave up, which a cancel would lose.
+   */
+  replaceFrom(fromCount: number): number {
+    if (fromCount >= this.deliveredCount || !this.holding()) {
+      return this.deliveredCount;
+    }
+    const nowMs = this.time.now();
+    const resume = Math.max(fromCount, this.passedAt(nowMs));
+    if (resume >= this.deliveredCount || this.recycledUntilMs > nowMs) {
+      return this.deliveredCount;
+    }
+    if (!this.port.cancelPending()) {
+      // Everything went out between the reading and the cancel.
+      this.committedCount = 0;
+      this.passedFloor = this.deliveredCount;
+      return this.deliveredCount;
+    }
+
+    let kept = 0;
+    for (let index = 0; index < this.committedCount; index++) {
+      const slot = this.slots[index];
+      if (slot.delivery < resume) {
+        this.slots[index] = this.slots[kept];
+        this.slots[kept] = slot;
+        kept++;
+        this.port.send(slot.views[slot.length - SID_DATA_PACKET_MIN_LENGTH], slot.scheduledAtMs);
+        this.packetsSent++;
+        this.bytesSent += slot.length;
+      }
+    }
+    this.committedCount = kept;
+    this.deliveredCount = resume;
+    return resume;
   }
 
   readAt(): FarEndConsumption {
@@ -344,6 +403,35 @@ class AsidSinkImpl implements AsidSink {
       : milliseconds(Math.min(this.scheduleAheadMsValue, UNCANCELLABLE_SCHEDULE_AHEAD_CEILING_MS));
   }
 
+  /** Whether frames can be taken back now: the host asked for it and the port can cancel. */
+  private holding(): boolean {
+    return this.holdMs > 0 && this.port.supportsCancel;
+  }
+
+  private restartCounts(): void {
+    this.deliveredCount = 0;
+    this.passedFloor = 0;
+    this.ringOverflowReported = false;
+  }
+
+  /** The passed count while holding, at `nowMs`. The ring keeps delivery order, so the oldest send
+   *  still to come is the first one in it that the counts include. */
+  private passedAt(nowMs: number): number {
+    this.pruneCommittedHostSends(nowMs);
+    let passed = this.deliveredCount;
+    for (let index = 0; index < this.committedCount; index++) {
+      const { delivery } = this.slots[index];
+      if (delivery !== EARLIER_RUN) {
+        passed = delivery;
+        break;
+      }
+    }
+    if (passed > this.passedFloor) {
+      this.passedFloor = passed;
+    }
+    return this.passedFloor;
+  }
+
   private sendControl(packet: Uint8Array): void {
     this.sendUnscheduled(packet);
     this.packetsSent++;
@@ -372,7 +460,7 @@ class AsidSinkImpl implements AsidSink {
   }
 
   /** Drops whatever has already reached its scheduled delivery time, so the ring never holds more
-   *  than a tempo change could actually still catch. Compacts in place, keeping the order of what
+   *  than a tempo change or a replacement could actually still catch. Compacts in place, keeping the order of what
    *  stays; the slots that leave the live range are swapped, not discarded, so each is reused. */
   private pruneCommittedHostSends(nowMs: number): void {
     let kept = 0;
@@ -389,7 +477,7 @@ class AsidSinkImpl implements AsidSink {
 
   /** The slot the next tracked send is packed into, once the ring has been pruned. A full ring gives
    *  up its oldest live slot: that send stops being tracked, so a later `retime()` does not re-send
-   *  it. It is the soonest due, so it is the one least worth keeping. The caller counts the slot in
+   *  it and a holding sink counts it as passed. It is the soonest due, so it is the one least worth keeping. The caller counts the slot in
    *  with `committedCount++` after the send. The first recycle after `begin()` or `reset()` is
    *  reported to the log, once: the one string built is off the steady state, which never recycles. */
   private acquireSlot(): CommittedSlot {
@@ -397,10 +485,11 @@ class AsidSinkImpl implements AsidSink {
       if (!this.ringOverflowReported) {
         this.ringOverflowReported = true;
         this.log?.warn(
-          `ASID sink: more sends are outstanding than the ${this.slots.length}-slot ring holds; a tempo change will not re-send the oldest.`,
+          `ASID sink: more sends are outstanding than the ${this.slots.length}-slot ring holds; the oldest can no longer be re-timed or replaced.`,
         );
       }
       const oldest = this.slots[0];
+      this.recycledUntilMs = Math.max(this.recycledUntilMs, oldest.scheduledAtMs);
       this.slots.copyWithin(0, 1);
       this.slots[this.slots.length - 1] = oldest;
       this.committedCount--;
@@ -408,10 +497,12 @@ class AsidSinkImpl implements AsidSink {
     return this.slots[this.committedCount];
   }
 
-  /** Adds slots until the ring can hold every send that can be outstanding: the schedule-ahead over
-   *  the shortest frame interval seen, plus a little. Never shrinks, and never runs on the tick. */
+  /** Adds slots until the ring can hold every send that can be outstanding: the schedule-ahead and
+   *  the hold over the shortest frame interval seen, plus a little. Never shrinks, and never runs on
+   *  the tick. */
   private growRing(): void {
-    const outstanding = Math.ceil(this.scheduleAheadMsValue / this.shortestFrameIntervalMs) + 2;
+    const aheadMs = this.scheduleAheadMsValue + this.holdMs;
+    const outstanding = Math.ceil(aheadMs / this.shortestFrameIntervalMs) + 2;
     const wanted = Math.min(MAX_RING_SLOTS, Math.max(MIN_RING_SLOTS, outstanding));
     while (this.slots.length < wanted) {
       this.slots.push(createSlot());
@@ -429,21 +520,34 @@ class AsidSinkImpl implements AsidSink {
   }
 }
 
-/** Builds an ASID sink over an injected `MidiOutputPort`, reading time from the host's
- *  `TimeSource` and reporting rejected input to `log` (silent when absent). The class itself is not
- *  exported — `AsidSink` is the contract a consumer builds against. */
+/**
+ * Builds an ASID sink over an injected `MidiOutputPort`, reading time from the host's
+ * `TimeSource` and reporting rejected input to `log` (silent when absent). The class itself is not
+ * exported — `AsidSink` is the contract a consumer builds against.
+ *
+ * `holdMs` is how far ahead of its due time the host delivers a frame it may want back. Above 0, on
+ * a port that can cancel, `passedCount` and `replaceFrom` work on what the port has yet to release.
+ * At 0, the default, every delivered frame counts as passed.
+ */
 export function createAsidSink(
   port: MidiOutputPort,
   options: {
     readonly time: TimeSource;
     readonly scheduleAheadMs?: Milliseconds;
     readonly log?: EngineLog;
+    readonly holdMs?: Milliseconds;
   },
 ): AsidSink {
+  let holdMs = options.holdMs ?? milliseconds(0);
+  if (!Number.isFinite(holdMs) || holdMs < 0) {
+    options.log?.warn(`ASID sink: ignoring a hold of ${holdMs} ms.`);
+    holdMs = milliseconds(0);
+  }
   return new AsidSinkImpl(
     port,
     options.time,
     options.log,
     options.scheduleAheadMs ?? milliseconds(0),
+    holdMs,
   );
 }
