@@ -49,9 +49,11 @@
     onselect?: ((id: string) => void) | undefined;
     /** Asks the app to open or close an expandable item. */
     onexpand?: ((id: string, expanded: boolean) => void) | undefined;
+    /** Set when a pane sits to the right: Right leaves for it, and Enter opens or closes. */
+    onleave?: (() => void) | undefined;
   }
 
-  let { rows, label, selected = $bindable(null), onselect, onexpand }: Props = $props();
+  let { rows, label, selected = $bindable(null), onselect, onexpand, onleave }: Props = $props();
 
   const OVERSCAN = 6;
 
@@ -177,17 +179,28 @@
     scrollTop = viewport.scrollTop;
   }
 
-  /** Moves focus to an item, scrolling it in, and selects it: selection follows focus. */
-  async function moveTo(index: number) {
+  /**
+   * Moves focus to an item, scrolling it in, and selects it, as selection follows focus, unless told
+   * not to.
+   */
+  async function moveTo(index: number, choose = true) {
     const row = rows[index];
     if (row?.kind !== 'item') return;
     activeId = row.id;
     reveal(index);
-    select(row.id);
+    if (choose) select(row.id);
     await tick();
     viewport?.querySelector<HTMLElement>(`[data-id="${CSS.escape(row.id)}"]`)?.focus({
       preventScroll: true,
     });
+  }
+
+  /** The way back from another pane: focuses the selected item, else the tab stop, as it stands. */
+  export function focus(): void {
+    // A hidden tree takes no focus, and has no height to scroll in.
+    if (!viewport?.clientHeight) return;
+    const chosen = itemIndex(selected);
+    void moveTo(chosen >= 0 ? chosen : tabStopIndex, false);
   }
 
   function nextItem(from: number, direction: 1 | -1): number {
@@ -225,6 +238,10 @@
         target = nextItem(rows.length, -1);
         break;
       case 'ArrowRight': {
+        if (onleave) {
+          onleave();
+          break;
+        }
         if (!row.expandable) break;
         if (!row.expanded) onexpand?.(row.id, true);
         else {
@@ -241,6 +258,7 @@
       case 'Enter':
       case ' ':
         select(row.id);
+        if (onleave && row.expandable) onexpand?.(row.id, !row.expanded);
         break;
       default:
         if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return;

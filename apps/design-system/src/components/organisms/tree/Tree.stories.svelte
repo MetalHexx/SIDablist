@@ -126,6 +126,7 @@
     'scrolled',
     'stuck',
     'stuckKeys',
+    'pane',
   ] as const;
   type Key = (typeof KEYS)[number];
 
@@ -146,6 +147,7 @@
     scrolled: ['big'],
     stuck: ['big'],
     stuckKeys: ['big'],
+    pane: [],
   });
   let chosen = $state<Record<Key, string | null>>({
     closed: null,
@@ -164,6 +166,7 @@
     scrolled: null,
     stuck: 'all',
     stuckKeys: null,
+    pane: null,
   });
 
   function toggle(key: Key, id: string, expanded: boolean) {
@@ -177,6 +180,7 @@
     label: string;
     onselect?: ((id: string) => void) | undefined;
     onexpand?: ((id: string, expanded: boolean) => void) | undefined;
+    onleave?: (() => void) | undefined;
   },
   nodes: Node[] = LIBRARY,
 )}
@@ -190,6 +194,7 @@
         toggle(key, id, expanded);
         args.onexpand?.(id, expanded);
       }}
+      onleave={args.onleave}
     />
   </div>
 {/snippet}
@@ -417,6 +422,26 @@
 >
   {#snippet template(args)}
     {@render harness('branches', args)}
+  {/snippet}
+</Story>
+
+<Story
+  name="Beside another pane"
+  args={{ onleave: fn() }}
+  play={async ({ canvas, args }) => {
+    const root = () => canvas.getByRole('treeitem', { name: 'Artists, 3,402' });
+    await userEvent.tab();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(root()).toHaveAttribute('aria-expanded', 'true'));
+    await userEvent.keyboard('{ArrowRight}');
+    await expect(args.onleave).toHaveBeenCalledTimes(1);
+    await expect(root()).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(root()).toHaveAttribute('aria-expanded', 'false'));
+  }}
+>
+  {#snippet template(args)}
+    {@render harness('pane', args)}
   {/snippet}
 </Story>
 

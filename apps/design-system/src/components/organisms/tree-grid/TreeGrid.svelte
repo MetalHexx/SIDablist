@@ -70,6 +70,8 @@
     label: string;
     /** When this changes the grid scrolls back to the top: a new set of rows, or a new order. */
     resetKey?: string | undefined;
+    /** Set when a pane sits to the left: Left leaves for it, and Enter opens or closes. */
+    onleave?: (() => void) | undefined;
   }
 
   let {
@@ -84,6 +86,7 @@
     onexpand,
     label,
     resetKey,
+    onleave,
   }: Props = $props();
 
   const OVERSCAN = 6;
@@ -290,6 +293,11 @@
     if (rowCount > 0) void moveTo(0);
   }
 
+  /** The way back from another pane: focuses and selects the row the Tab stop is on. */
+  export function resume(): void {
+    if (tabStopIndex >= 0) void moveTo(tabStopIndex);
+  }
+
   function onkeydown(event: KeyboardEvent, index: number) {
     if (event.target !== event.currentTarget) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -322,12 +330,15 @@
         else if (rowAt(index + 1)?.level === 2) target = index + 1;
         break;
       case 'ArrowLeft':
-        if (row?.expandable && row.expanded) onexpand?.(row.id, false);
+        if (onleave) onleave();
+        else if (row?.expandable && row.expanded) onexpand?.(row.id, false);
         else if (row?.level === 2) target = parentIndex(index);
         break;
       case 'Enter':
       case ' ':
-        if (row) select(row.id);
+        if (!row) break;
+        select(row.id);
+        if (onleave && row.expandable) onexpand?.(row.id, !row.expanded);
         break;
       default:
         return;

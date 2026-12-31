@@ -25,6 +25,11 @@
     table?.enter();
   }
 
+  /** Focuses the row the table was last on, when there is one. */
+  export function resume(): void {
+    table?.resume();
+  }
+
   const landed = $derived(found?.text ?? null);
   // Read once for each search: a long read moves the total on, and that is not said again.
   const announcement = $derived.by(() =>

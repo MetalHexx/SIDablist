@@ -36,6 +36,8 @@
     onsort: (column: ColumnId) => void;
     onselect: (id: string) => void;
     onexpand: (id: string, expanded: boolean) => void;
+    /** Left arrow leaves the table for what is beside it; Enter then opens and closes a file. */
+    onleave?: (() => void) | undefined;
   }
 
   let {
@@ -52,6 +54,7 @@
     onsort,
     onselect,
     onexpand,
+    onleave,
   }: Props = $props();
 
   let grid: ReturnType<typeof TreeGrid> | undefined;
@@ -59,6 +62,11 @@
   /** Focuses and selects the first row; with no rows, focus stays where it is. */
   export function enter(): void {
     grid?.enter();
+  }
+
+  /** Focuses the row the table was last on, or its first. */
+  export function resume(): void {
+    grid?.resume();
   }
 
   /** The mockup's proportions: a column's share of the row, so fewer columns means wider ones. */
@@ -176,6 +184,7 @@
     {selected}
     {onselect}
     {onexpand}
+    {onleave}
   />
 </div>
 

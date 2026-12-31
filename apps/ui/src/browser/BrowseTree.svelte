@@ -16,9 +16,18 @@
     selected: string;
     onselect: (key: string) => void;
     onexpand: (key: string, expanded: boolean) => void;
+    /** Right arrow leaves the tree for what is beside it; Enter then opens and closes. */
+    onleave?: (() => void) | undefined;
   }
 
-  let { items, selected, onselect, onexpand }: Props = $props();
+  let { items, selected, onselect, onexpand, onleave }: Props = $props();
+
+  let tree: ReturnType<typeof Tree> | undefined;
+
+  /** Focuses the selected node. */
+  export function focus(): void {
+    tree?.focus();
+  }
 
   const ICONS: Readonly<Record<Exclude<GroupingId, 'sources'>, IconName>> = {
     composers: 'user',
@@ -86,4 +95,4 @@
   });
 </script>
 
-<Tree {rows} label="Collection" {selected} {onselect} {onexpand} />
+<Tree bind:this={tree} {rows} label="Collection" {selected} {onselect} {onexpand} {onleave} />

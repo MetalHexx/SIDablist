@@ -56,6 +56,7 @@
 
   let searchBox = $state<ReturnType<typeof SearchField>>();
   let tunePane = $state<ReturnType<typeof TunePane>>();
+  let browseTree = $state<ReturnType<typeof BrowseTree>>();
 
   // Core moves this number to ask for the box. A panel it has just opened has to render before
   // the box is there.
@@ -138,10 +139,12 @@
         >
           {#snippet tree()}
             <BrowseTree
+              bind:this={browseTree}
               items={collection.treeItems}
               selected={collection.selectedKey}
               onselect={collection.selectNode}
               onexpand={collection.toggleNode}
+              onleave={() => tunePane?.resume()}
             />
           {/snippet}
           {#snippet table()}
@@ -164,6 +167,7 @@
               onsort={collection.sortBy}
               onselect={collection.selectRow}
               onexpand={collection.toggleRow}
+              onleave={() => browseTree?.focus()}
             />
           {/snippet}
         </BrowserPanel>

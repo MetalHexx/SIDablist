@@ -102,9 +102,9 @@ describe('searching the library', () => {
 
   it('answers as it is typed, narrows, sorts, and goes back to where browsing was', async () => {
     const { page } = launched;
-    await treeNode(page, 'Composers, 13').press('ArrowRight');
+    await treeNode(page, 'Composers, 13').press('Enter');
     await treeNode(page, 'Martin Galway, 2').waitFor();
-    await treeNode(page, 'Years, 13').press('ArrowRight');
+    await treeNode(page, 'Years, 13').press('Enter');
     await treeNode(page, '1987, 3').click();
     await header(page, 'Composer').getByRole('button').click();
     const browsed = [
@@ -190,6 +190,21 @@ describe('searching the library', () => {
       .poll(async () => (await tableRows(page))[0], PATIENT)
       .toBe('Arcade Nights | Delta | 1992');
     await treeNode(page, 'All, 13').waitFor();
+  });
+
+  it('moves between the tree and the table with Right and Left, and opens with Enter', async () => {
+    const { page } = launched;
+    const composers = treeNode(page, 'Composers, 13');
+    await composers.press('Enter');
+    await treeNode(page, 'Martin Galway, 2').waitFor();
+    await composers.press('Enter');
+    await expect.poll(() => composers.getAttribute('aria-expanded')).toBe('false');
+
+    const first = tuneTable(page).locator('[role="row"][data-index="0"]');
+    await composers.press('ArrowRight');
+    await expect.poll(() => isFocused(first), PATIENT).toBe(true);
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(() => isFocused(composers)).toBe(true);
   });
 
   it('leaves Ctrl+F alone while settings are open', async () => {

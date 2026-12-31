@@ -92,7 +92,7 @@ describe('removing a large folder that sits beside another', () => {
     await treeNode(page, 'Crate, 60').waitFor();
     await treeNode(page, 'Keepers, 3').waitFor();
     await treeNode(page, 'All, 62').waitFor();
-    await treeNode(page, 'Composers, 62').press('ArrowRight');
+    await treeNode(page, 'Composers, 62').press('Enter');
     await treeNode(page, 'Crate Digger, 59').waitFor();
     await searchBox(page).fill('rig');
     await treeNode(page, 'All, 60').waitFor();

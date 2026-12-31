@@ -33,6 +33,9 @@ holds no model of its own: core is the authority, and persistence is a process b
 - **The search box sits in the Library's header; `TunePane` is everything beside the tree.** Ctrl+F
   goes through core: it opens a folded Library and moves `AppSnapshot.searchFocus`, and `App.svelte`
   focuses the box when that number changes.
+- **In the Library, Right and Left move between the tree and the table, and Enter opens and closes.**
+  Tab switches views, so these are the keyboard's way across: `App.svelte` wires each side's `onleave`
+  to the other's way in.
 - **Every tree and table question on its way carries the same search.** Storage gives a search up as
   soon as a question with another text arrives, so a new question must use the controller's current
   search and drop the replies to the old one.

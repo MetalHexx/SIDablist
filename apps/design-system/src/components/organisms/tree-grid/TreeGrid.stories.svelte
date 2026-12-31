@@ -27,6 +27,7 @@
     onexpand?: ((id: string, expanded: boolean) => void) | undefined;
     onsort?: ((column: string) => void) | undefined;
     onrange?: ((start: number, end: number) => void) | undefined;
+    onleave?: (() => void) | undefined;
   }
 
   const KEYS = [
@@ -53,6 +54,7 @@
     'empty',
     'entered',
     'enteredEmpty',
+    'pane',
   ] as const;
   type Key = (typeof KEYS)[number];
 
@@ -280,6 +282,7 @@
         args.onexpand?.(id, expanded);
       }}
       {onrange}
+      onleave={args.onleave}
     />
   </div>
 {/snippet}
@@ -565,6 +568,29 @@
 >
   {#snippet template(args)}
     {@render harness('branches', args, listOf(tuneRows(TUNES, open.branches)))}
+  {/snippet}
+</Story>
+
+<Story
+  name="Beside another pane"
+  args={{ onleave: fn() }}
+  play={async ({ canvas, args }) => {
+    const parent = () => canvas.getByRole('row', { name: /^Commando/ });
+    parent().focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(parent()).toHaveAttribute('aria-expanded', 'true'));
+    await userEvent.keyboard('{ArrowRight}');
+    await waitFor(() => expect(canvas.getByRole('row', { name: /Part 1/ })).toHaveFocus());
+    await userEvent.keyboard('{ArrowLeft}');
+    await expect(args.onleave).toHaveBeenCalledTimes(1);
+    await expect(parent()).toHaveAttribute('aria-expanded', 'true');
+    parent().focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(parent()).toHaveAttribute('aria-expanded', 'false'));
+  }}
+>
+  {#snippet template(args)}
+    {@render harness('pane', args, listOf(tuneRows(TUNES, open.pane)))}
   {/snippet}
 </Story>
 
