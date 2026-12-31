@@ -36,6 +36,7 @@ import {
   type PlaybackSmokeReply,
 } from './smoke.js';
 import { createStorageClient } from './storage-client.js';
+import { STORAGE_STOP_TIMEOUT_MS } from './timeouts.js';
 import { barHeightAt, windowColorsFor } from './theme.js';
 import { APP_NAME, createMainWindow, trackWindowState } from './window.js';
 
@@ -211,9 +212,10 @@ async function run(): Promise<void> {
       window: windowLoaded,
       deadlineMs: SMOKE_DEADLINE_MS,
       exit: (code) => {
-        void Promise.all([playback.stop(STEP_TIMEOUT_MS), storage.stop(STEP_TIMEOUT_MS)]).finally(
-          () => app.exit(code),
-        );
+        void Promise.all([
+          playback.stop(STEP_TIMEOUT_MS),
+          storage.stop(STORAGE_STOP_TIMEOUT_MS),
+        ]).finally(() => app.exit(code));
       },
     });
   }
@@ -282,7 +284,7 @@ async function run(): Promise<void> {
     const state = open === null ? null : tracker.read();
     if (open !== null) await flushRenderer(open);
     if (state !== null) await storageClient.save({ window: state }, STEP_TIMEOUT_MS);
-    await Promise.all([playback.stop(STEP_TIMEOUT_MS), storage.stop(STEP_TIMEOUT_MS)]);
+    await Promise.all([playback.stop(STEP_TIMEOUT_MS), storage.stop(STORAGE_STOP_TIMEOUT_MS)]);
   }
 
   /** Asks the page to flush its pending saves and waits for its answer. */

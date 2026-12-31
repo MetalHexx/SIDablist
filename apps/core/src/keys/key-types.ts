@@ -5,6 +5,7 @@ export type ActionId =
   | 'settings.close'
   | 'panel.browser.toggle'
   | 'panel.strip.toggle'
+  | 'search.focus'
   | 'zoom.in'
   | 'zoom.out'
   | 'zoom.reset';

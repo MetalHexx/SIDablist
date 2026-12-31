@@ -1,7 +1,7 @@
 // Bundles the app for electron-builder: `pnpm --filter @live-sid/desktop bundle`. Builds main, the
-// preload, the playback and storage processes, the MIDI release thread, the analysis worker and the query worker into
-// `bundle/` with esbuild, and copies the built UI beside them. Run `pnpm build` first: everything is bundled from
-// the packages' compiled output, resolved by package name.
+// preload, the playback and storage processes, the MIDI release thread, the analysis worker and storage's query
+// and removal workers into `bundle/` with esbuild, and copies the built UI beside them. Run `pnpm build` first:
+// everything is bundled from the packages' compiled output, resolved by package name.
 import { build } from 'esbuild';
 import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { findPackageJSON } from 'node:module';
@@ -50,6 +50,10 @@ const analysisWorkerEntry = join(dirname(playbackEntry), 'analysis.worker.js');
 // emitted as the entry `query.worker`, from the compiled file beside storage's own.
 const queryWorkerEntry = join(dirname(storageEntry), 'query.worker.js');
 
+// The removal worker is another of storage's, started with `new URL('./removal.worker.js', import.meta.url)`
+// and emitted the same way, as the entry `removal.worker`.
+const removalWorkerEntry = join(dirname(storageEntry), 'removal.worker.js');
+
 for (const file of [
   mainEntry,
   preloadEntry,
@@ -58,6 +62,7 @@ for (const file of [
   workerEntry,
   analysisWorkerEntry,
   queryWorkerEntry,
+  removalWorkerEntry,
 ]) {
   if (!existsSync(file)) fail(`${file} is missing: run pnpm build first`);
 }
@@ -89,6 +94,7 @@ await build({
     'release/release.worker': workerEntry,
     'analysis.worker': analysisWorkerEntry,
     'query.worker': queryWorkerEntry,
+    'removal.worker': removalWorkerEntry,
   },
 });
 

@@ -540,6 +540,7 @@ const SOURCE = {
 const ROOT = { grouping: 'composers', path: [] } as const;
 const QUERY = {
   node: ROOT,
+  search: null,
   sort: { column: 'title', direction: 'ascending' },
   offset: 0,
   limit: 50,
@@ -556,11 +557,13 @@ describe('collection queries', () => {
   it('resolves each query from the reply carrying its id', async () => {
     const { core, storage } = await loaded();
     const nodes = [{ ref: ROOT, label: 'Composers', count: 2, hasChildren: true, offline: false }];
-    const tree = core.tree(null);
-    storage.end.send({ kind: 'tree-result', id: (await lastRequest(storage)).id, nodes });
+    const tree = core.tree(null, 'delta');
+    const asked = await lastRequest(storage);
+    expect(asked).toMatchObject({ kind: 'tree', node: null, search: 'delta' });
+    storage.end.send({ kind: 'tree-result', id: asked.id, nodes });
     await expect(tree).resolves.toEqual(nodes);
 
-    const page = { total: 0, rows: [] };
+    const page = { total: 0, rows: [], partial: false };
     const rows = core.rows(QUERY);
     const request = await lastRequest(storage);
     expect(request).toMatchObject({ kind: 'rows', query: QUERY });
@@ -593,8 +596,16 @@ describe('collection queries', () => {
     await drain();
     const [a, b] = storage.received;
     if (a?.kind !== 'rows' || b?.kind !== 'rows') throw new Error('expected two rows requests');
-    storage.end.send({ kind: 'rows-result', id: b.id, page: { total: 2, rows: [] } });
-    storage.end.send({ kind: 'rows-result', id: a.id, page: { total: 1, rows: [] } });
+    storage.end.send({
+      kind: 'rows-result',
+      id: b.id,
+      page: { total: 2, rows: [], partial: false },
+    });
+    storage.end.send({
+      kind: 'rows-result',
+      id: a.id,
+      page: { total: 1, rows: [], partial: false },
+    });
     expect((await first).total).toBe(1);
     expect((await second).total).toBe(2);
   });
@@ -631,14 +642,14 @@ describe('collection queries', () => {
 
   it('rejects at once with no storage link', async () => {
     const { core } = setup();
-    await expect(core.tree(null)).rejects.toThrow('not connected');
+    await expect(core.tree(null, null)).rejects.toThrow('not connected');
     await expect(core.addFolder('/x')).rejects.toThrow('not connected');
   });
 
   it('rejects every pending query when storage re-attaches', async () => {
     const { core, storage } = await loaded();
     const rows = core.rows(QUERY);
-    const tree = core.tree(null);
+    const tree = core.tree(null, null);
     await drain();
     const settled = Promise.all([
       expect(rows).rejects.toThrow('re-attached'),
@@ -648,7 +659,7 @@ describe('collection queries', () => {
     void core.attachStorage(next.coreEnd);
     await settled;
     // A late reply on the old link finds nothing waiting.
-    storage.end.send({ kind: 'rows-result', id: 1, page: { total: 0, rows: [] } });
+    storage.end.send({ kind: 'rows-result', id: 1, page: { total: 0, rows: [], partial: false } });
     await drain();
   });
 });
@@ -672,6 +683,42 @@ describe('collection broadcasts', () => {
     storage.end.send({ kind: 'collection-changed', revision: 'x' } as unknown as StorageOutbound);
     storage.end.send({ kind: 'sources', sources: null } as unknown as StorageOutbound);
     await drain();
+    expect(core.getSnapshot()).toBe(before);
+  });
+});
+
+describe('search focus', () => {
+  async function withSource() {
+    const ctx = await loaded();
+    ctx.storage.end.send({ kind: 'sources', sources: [SOURCE] });
+    await drain();
+    return ctx;
+  }
+
+  it('opens a folded Browser of the current view and asks for the box', async () => {
+    const { core } = await withSource();
+    core.dispatch('view.next');
+    core.togglePanel('browser');
+    const { browser } = core.getSnapshot().layout;
+    core.dispatch('search.focus');
+    expect(core.getSnapshot().layout.browser).toEqual({ ...browser, arrangement: true });
+    expect(core.getSnapshot().searchFocus).toBe(1);
+  });
+
+  it('leaves an open Browser as it is, and asks again each time', async () => {
+    const { core } = await withSource();
+    if (!core.getSnapshot().layout.browser.session) core.togglePanel('browser');
+    const { layout } = core.getSnapshot();
+    core.dispatch('search.focus');
+    core.dispatch('search.focus');
+    expect(core.getSnapshot().layout).toBe(layout);
+    expect(core.getSnapshot().searchFocus).toBe(2);
+  });
+
+  it('does nothing without a source', async () => {
+    const { core } = await loaded();
+    const before = core.getSnapshot();
+    core.dispatch('search.focus');
     expect(core.getSnapshot()).toBe(before);
   });
 });

@@ -1,5 +1,5 @@
 # CI. Two required checks gate every pull request:
-#   - verify: install, lint, typecheck, test, the end-to-end suite, build, then publint and attw --pack per library
+#   - verify: install, build, bundle, lint, typecheck, test, the end-to-end suite, then publint and attw --pack per library
 #     (libs/* only: app packages are private and not published).
 #   - core-isolated: builds and tests libs/core from a copy outside the workspace, with npm and
 #     nothing else installed — the executable form of core's zero-runtime-dependency rule.
@@ -41,6 +41,11 @@ jobs:
       # core always builds before asid regardless of package.json listing order.
       - name: Build
         run: pnpm run build
+
+      # The bundle is the only build that lays the worker files out beside their processes as shipped. The
+      # end-to-end suite runs the unbundled build, so nothing else in CI would notice a broken layout.
+      - name: Bundle the app
+        run: pnpm --filter @live-sid/desktop bundle
 
       - name: Lint
         run: pnpm run lint

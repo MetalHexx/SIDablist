@@ -27,12 +27,22 @@ holds no model of its own: core is the authority, and persistence is a process b
 - **The Browser is titled "Library" on screen.** The code keeps `browser` (`browserOpen`, the
   `browser/` folder); the panel nested inside it is "Browse".
 - **The Browser's collection state is one controller**, `src/browser/collection-view.svelte.ts`
-  (tree, table pages, sort, open files). `App.svelte` hands it `AppCore`'s queries as callbacks, so
-  neither it nor the compositions import core's state.
+  (search, table pages, sort, open files, with the tree it holds in `collection-tree.svelte.ts`).
+  `App.svelte` hands it `AppCore`'s queries as callbacks, so neither it nor the compositions import
+  core's state.
+- **The search box sits in the Library's header; `TunePane` is everything beside the tree.** Ctrl+F
+  goes through core: it opens a folded Library and moves `AppSnapshot.searchFocus`, and `App.svelte`
+  focuses the box when that number changes.
+- **In the Library, Right and Left move between the tree and the table, and Enter opens and closes.**
+  Tab switches views, so these are the keyboard's way across: `App.svelte` wires each side's `onleave`
+  to the other's way in.
+- **Every tree and table question on its way carries the same search.** Storage gives a search up as
+  soon as a question with another text arrives, so a new question must use the controller's current
+  search and drop the replies to the old one.
 - **The renderer persists nothing.** `localStorage`, `sessionStorage` and `indexedDB` are lint errors.
 - **Escape belongs to the settings dialog.** `keyboard.ts` removes every Escape binding from the key map
   it resolves against; the dialog's native `cancel` closes settings. A picker or tooltip open inside
-  consumes its own Escape first.
+  consumes its own Escape first, as the search box does while it holds text.
 - **Svelte 5 runes, and nothing older**, and the design system's component conventions: callback
   props, snippets, no inline `style` attribute, every rule in `@layer components`, semantic tokens only.
   The `design-system` skill holds the rules; `svelte-autofixer` must report nothing on every `.svelte`
@@ -69,6 +79,9 @@ holds no model of its own: core is the authority, and persistence is a process b
   (`timing()`), the end-to-end specs in `apps/desktop/e2e/` and
   [`docs/live-sid-browser-performance.md`](../../docs/live-sid-browser-performance.md) call them on the
   running page, and break with no compile error.
+- **Changed the search box, `SEARCH_PAUSE_MS`, `TunePane`'s status or `.pane`, or the tree's or
+  table's markup?** `apps/desktop/tooling/measure-browser.mjs` reads them off the running page (the
+  pause off the source) and runs only by hand, so it breaks unnoticed. Run it, with `--only search` too.
 - **Changed the top bar's height, or the theme's `window` colors?** Main reads the same data for the
   first paint; `chrome.ts` must keep sending the same values. Detail:
   [`apps/design-system/AGENTS.md`](../design-system/AGENTS.md).

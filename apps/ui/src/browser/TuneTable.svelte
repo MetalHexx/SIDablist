@@ -22,7 +22,8 @@
     rowCount: number;
     /** The row at a visible index, or null while its page loads. Read reactively. */
     rowAt: (index: number) => TableEntry | null;
-    sort: RowSort;
+    /** Null is best match: no column is marked. */
+    sort: RowSort | null;
     /** The id of the selected row, or null. */
     selected: string | null;
     /** What decides which tunes are dimmed, and which row carries the playing marker. */
@@ -35,6 +36,8 @@
     onsort: (column: ColumnId) => void;
     onselect: (id: string) => void;
     onexpand: (id: string, expanded: boolean) => void;
+    /** Left arrow leaves the table for what is beside it; Enter then opens and closes a file. */
+    onleave?: (() => void) | undefined;
   }
 
   let {
@@ -51,7 +54,20 @@
     onsort,
     onselect,
     onexpand,
+    onleave,
   }: Props = $props();
+
+  let grid: ReturnType<typeof TreeGrid> | undefined;
+
+  /** Focuses and selects the first row; with no rows, focus stays where it is. */
+  export function enter(): void {
+    grid?.enter();
+  }
+
+  /** Focuses the row the table was last on, or its first. */
+  export function resume(): void {
+    grid?.resume();
+  }
 
   /** The mockup's proportions: a column's share of the row, so fewer columns means wider ones. */
   const WIDTHS: Readonly<Record<ColumnId, string>> = {
@@ -154,6 +170,7 @@
 
 <div class="table">
   <TreeGrid
+    bind:this={grid}
     label="Tunes"
     columns={gridColumns}
     {rowCount}
@@ -167,6 +184,7 @@
     {selected}
     {onselect}
     {onexpand}
+    {onleave}
   />
 </div>
 

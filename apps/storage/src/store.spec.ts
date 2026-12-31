@@ -33,13 +33,15 @@ function logs() {
 /** Takes the place counts back out, to stand in for a database from before they existed. */
 const DROP_PLACE_COUNTS =
   'DROP TRIGGER places_counted_on_insert; DROP TRIGGER places_counted_on_delete; DROP TRIGGER places_counted_on_update; DROP TABLE place_counts';
+/** The same for the search index. */
+const DROP_SEARCH = 'DROP TABLE search; DROP TABLE search_tunes';
 
 describe('openStore', () => {
   it('creates the full schema and loads nothing from an empty file', () => {
     const path = join(dir, 'a.db');
     openStore(path).close();
     const db = new DatabaseSync(path);
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 10 });
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 13 });
     db.close();
     const store = openStore(path);
     expect(store.load()).toEqual({ settings: null, devices: [], layout: null, window: null });
@@ -80,6 +82,7 @@ describe('openStore', () => {
     expect(counts()).toEqual([['b', 'read', 1]]);
 
     db.exec(DROP_PLACE_COUNTS);
+    db.exec(DROP_SEARCH);
     db.exec('PRAGMA user_version = 7');
     db.close();
     openStore(path).close();
@@ -134,7 +137,7 @@ describe('openStore', () => {
     expect(tables).toEqual(
       expect.arrayContaining(['sources', 'folders', 'places', 'tunes', 'subtunes']),
     );
-    expect(migrated.prepare('PRAGMA user_version').get()).toEqual({ user_version: 10 });
+    expect(migrated.prepare('PRAGMA user_version').get()).toEqual({ user_version: 13 });
     migrated.close();
   });
 
@@ -201,6 +204,7 @@ describe('openStore', () => {
     place(6, 'h1', 12, 'read');
     place(7, 'h2', 13, 'pending');
     db.exec(DROP_PLACE_COUNTS);
+    db.exec(DROP_SEARCH);
     db.exec('PRAGMA user_version = 5');
     db.close();
 
@@ -256,6 +260,7 @@ describe('openStore', () => {
     place.run('later.sid', '2', 'blank', 'read');
     place.run('other.sid', '3', 'titled', 'read');
     place.run('Kept.sid', '4', 'broken', 'read');
+    db.exec(DROP_SEARCH);
     db.exec('PRAGMA user_version = 8');
     db.close();
 
@@ -301,6 +306,7 @@ describe('openStore', () => {
     place.run('Unread.sid', '0', 'pending');
     place.run('Über.SID', '1', 'read');
     place.run('later.sid', '2', 'read');
+    db.exec(DROP_SEARCH);
     db.exec('PRAGMA user_version = 9');
     db.close();
 
@@ -320,6 +326,23 @@ describe('openStore', () => {
       ['title', 'über.sid', 'c', ''],
       ['unplaced', '', 'c', ''],
     ]);
+    check.close();
+  });
+
+  it('adds the search tables empty to a library from before search', () => {
+    const path = join(dir, 'a.db');
+    openStore(path).close();
+    const db = new DatabaseSync(path);
+    db.exec(`INSERT INTO tunes (sid_hash, readable, title, composer, released) VALUES
+      ('h', 1, 't', 'c', 'r')`);
+    db.exec(DROP_SEARCH);
+    db.exec('PRAGMA user_version = 10');
+    db.close();
+
+    openStore(path).close();
+    const check = new DatabaseSync(path);
+    expect(check.prepare('SELECT COUNT(*) AS n FROM search_tunes').get()).toEqual({ n: 0 });
+    expect(check.prepare("SELECT rowid FROM search WHERE search MATCH 't'").all()).toEqual([]);
     check.close();
   });
 

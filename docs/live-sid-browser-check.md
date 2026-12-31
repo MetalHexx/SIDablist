@@ -1,9 +1,9 @@
 # The Browser against its mockups
 
-A recorded, manual comparison of the running app with the three wireframes of the Browser work
-(`BROWSER`, `SETTINGS-LIBRARY` and `DEVELOPER-PLAYER`). Nothing here runs in CI and nothing is
-compared by pixel. Repeat it when a change moves the Browser, the Library settings page or the
-Developer panel.
+A recorded, manual comparison of the running app with the wireframes of the Browser work
+(`BROWSER`, `SETTINGS-LIBRARY`, `DEVELOPER-PLAYER` and `SEARCH`). Nothing here runs in CI and nothing
+is compared by pixel. Repeat it when a change moves the Browser, its search, the Library settings page
+or the Developer panel.
 
 ## How the states were reached
 
@@ -55,8 +55,8 @@ Screenshots are under `.dev-app/screenshots/p07/`, which is not committed.
 - **Panel headers.** The fold button ends every header, as the wireframes draw the Browser's and
   Browse's, whichever edge the panel is docked to.
 - **Top bar.** The app mark at the start (not on macOS, where the traffic lights are); the view switch
-  at the end, before the output light and Settings; the views named `Session View`, `Arrangement View`
-  and `DJ View`, which is also the name each view shows; the output light with its `OUT` caption and a
+  at the end, before the output light and Settings; the views named `Session`, `Arrangement` and
+  `DJ`, which is also the name each view shows; the output light with its `OUT` caption and a
   tinted warning state (a `warning-tint` token in both themes).
 - **Segmented control.** A tray in the muted colour with the chosen option raised on its own tint and
   edge, as the wireframes' tabs are, in place of the outlined group.
@@ -78,3 +78,32 @@ which this pass did not touch.
 - **Data, not design:** every node shows its count of tunes, so groupings the wireframe leaves bare
   have one; songs under an artist are in name order; the figures are HVSC's.
 - **The rule between the tree's blocks** is a full row high, because the tree draws rows of one height.
+
+## Search
+
+The five states of the search wireframe, at 1440 by 900 with the Library 600 px high, on a copy of an
+installed library of 61,722 tunes plus a folder of one. Screenshots are under
+`.dev-app/screenshots/search/`, which is not committed.
+
+| Wireframe state                                   | Screenshot     | Verdict |
+| ------------------------------------------------- | -------------- | ------- |
+| Not searching, beside a folder being read         | `search-1.png` | Matches |
+| Typing `commando`: counts, best match, no sorting | `search-2.png` | Matches |
+| Narrowed by Covers > Rob Hubbard, All held on top | `search-3.png` | Matches |
+| `monty depeche`: no tune has every word           | `search-4.png` | Matches |
+| Nothing matches                                   | `search-5.png` | Matches |
+
+Nothing was changed for them. Left as they are:
+
+- **The shortcut reads `Ctrl+F`,** as the app writes every key, where the wireframe has `Ctrl F`.
+- **The focused box has the design system's focus ring,** as every field does, outside the one border
+  the wireframe draws.
+- **The Key and Length icons differ:** the wireframe draws Key as a clock and Length as a slanted
+  ruler; the app draws a key and a flat ruler.
+- **The rule under `SOURCES` sits beside the heading,** where the wireframe puts it on the row below.
+- **An unknown chip or clock is blank,** not the wireframe's dash: decided after the first comparison
+  above.
+- **Chip's children are in the app's order,** with `2 SIDs` last.
+- **Data, not design:** lengths differ by a second, matches with the same title can swap places (the
+  two "Bionic Commando" tunes by Tim Follin, 1988, and Kent Patfield, 2020, are in opposite order), and
+  the fixture's folder is listed, at 0 while searching.

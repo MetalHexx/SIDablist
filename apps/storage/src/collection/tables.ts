@@ -63,10 +63,12 @@ export interface SourceCounts {
 
 /**
  * Called inside the open transaction of every change to `places`, `tunes` or `subtunes` that
- * involves a hash, with the distinct hashes the change touched: those read, re-read, moved away
- * from, and removed. `tx` is the connection itself, so SQL run on it commits or rolls back with the
- * change. Do not begin or commit; a throw rolls the change back. The one exception is
- * `removeAllIfAlone`, which drops every tune without naming them.
+ * involves a hash, with the distinct hashes the change touched: those read, re-read, failed to
+ * re-read, moved away from, and removed. `tx` is the connection itself, so SQL run on it commits or
+ * rolls back with the change. Do not begin or commit; a throw rolls the change back. The one
+ * exception is removing a source in one transaction (`remove-at-once.ts`), which drops tunes without
+ * naming them and runs the join, the index and the search drop itself on the tunes that other
+ * sources share, the drop only on those whose row would differ.
  */
 export type TunesChangedHook = (hashes: readonly string[], tx: DatabaseSync) => void;
 
@@ -79,7 +81,9 @@ export interface Tables {
   setSourceStatus(id: SourceId, status: SourceRow['status']): void;
   setCaughtUp(id: SourceId, ms: number): void;
   counts(id: SourceId): SourceCounts;
-  /** Drops the `sources` row; the source's folders and places go first, in chunks. */
+  /** Places listed by every source but this one. */
+  placesElsewhere(id: SourceId): number;
+  /** Drops the `sources` row, with the source's folders and counts; its places go first. */
   deleteSource(id: SourceId): void;
 
   /** Creates the folder, and any ancestors, that are missing. The root is the empty path. */
@@ -110,13 +114,6 @@ export interface Tables {
   removePlaces(ids: readonly number[]): void;
   /** Removes up to `limit` of the source's places; returns how many went. */
   removeSourcePlaces(source: SourceId, limit: number): number;
-  /**
-   * When no other source has a place, drops the source's places and folders and every tune and
-   * subtune, in one transaction. `alongside` runs inside it, to drop what is derived from the
-   * tunes: the `onTunesChanged` hooks are not called, as going tune by tune is what makes a removal
-   * slow. False, with nothing done, when another source has places.
-   */
-  removeAllIfAlone(source: SourceId, alongside: () => void): boolean;
 
   /** Hashes of tunes above `afterHash`, in hash order. */
   tuneHashesAfter(afterHash: string, limit: number): readonly string[];
@@ -132,7 +129,7 @@ export function createTables(db: DatabaseSync): Tables {
 
   function write<T>(change: (touch: (hash: string | null | undefined) => void) => T): T {
     const touched = new Set<string>();
-    db.exec('BEGIN');
+    db.exec('BEGIN IMMEDIATE');
     try {
       const result = change((hash) => {
         if (hash) touched.add(hash);
@@ -154,6 +151,9 @@ export function createTables(db: DatabaseSync): Tables {
   const updateCaughtUp = db.prepare('UPDATE sources SET last_caught_up = ? WHERE id = ?');
   const countStates = db.prepare(
     'SELECT read_state AS state, n FROM place_counts WHERE source = ? AND n > 0',
+  );
+  const countElsewhere = db.prepare(
+    'SELECT COALESCE(SUM(n), 0) AS n FROM place_counts WHERE source <> ?',
   );
   const sourceName = db.prepare('SELECT name FROM sources WHERE id = ?');
   const deleteSourceFolders = db.prepare('DELETE FROM folders WHERE source = ?');
@@ -219,13 +219,6 @@ export function createTables(db: DatabaseSync): Tables {
   );
   const deleteSubtunes = db.prepare('DELETE FROM subtunes WHERE sid_hash = ?');
   const deleteTune = db.prepare('DELETE FROM tunes WHERE sid_hash = ?');
-  const otherSourceWithPlaces = db.prepare(
-    'SELECT 1 AS found FROM place_counts WHERE source <> ? AND n > 0 LIMIT 1',
-  );
-  const deleteSourcePlaces = db.prepare('DELETE FROM places WHERE source = ?');
-  // With no WHERE and no trigger, SQLite empties a table and its indexes without visiting each row.
-  const deleteAllSubtunes = db.prepare('DELETE FROM subtunes');
-  const deleteAllTunes = db.prepare('DELETE FROM tunes');
 
   const toPlace = (row: Record<string, unknown>): PlaceRow => ({
     id: Number(row['id']),
@@ -313,6 +306,10 @@ export function createTables(db: DatabaseSync): Tables {
         if (row['state'] === 'read') tunes += n;
       }
       return { total, read, tunes };
+    },
+
+    placesElsewhere(id) {
+      return Number(countElsewhere.get(id)?.['n'] ?? 0);
     },
 
     deleteSource(id) {
@@ -407,8 +404,11 @@ export function createTables(db: DatabaseSync): Tables {
         for (const result of results) {
           const row = selectPlaceById.get(result.place);
           if (row === undefined) continue;
+          const before = row['sid_hash'] === null ? null : String(row['sid_hash']);
           if (result.failed) {
             markFailed.run(result.place);
+            // Its tune has one read place fewer.
+            touch(before);
             continue;
           }
           const { hash, tune } = result;
@@ -436,7 +436,6 @@ export function createTables(db: DatabaseSync): Tables {
           }
           markRead.run(hash, result.place);
           touch(hash);
-          const before = row['sid_hash'] === null ? null : String(row['sid_hash']);
           if (before !== null && before !== hash) {
             touch(before);
             replaced.add(before);
@@ -454,18 +453,6 @@ export function createTables(db: DatabaseSync): Tables {
       const ids = selectSourcePlaceIds.all(source, limit).map((row) => Number(row['id']));
       if (ids.length > 0) write((touch) => removeWithin(ids, touch));
       return ids.length;
-    },
-
-    removeAllIfAlone(source, alongside) {
-      if (otherSourceWithPlaces.get(source) !== undefined) return false;
-      write(() => {
-        alongside();
-        deleteAllSubtunes.run();
-        deleteAllTunes.run();
-        deleteSourcePlaces.run(source);
-        deleteSourceFolders.run(source);
-      });
-      return true;
     },
 
     tuneHashesAfter(afterHash, limit) {

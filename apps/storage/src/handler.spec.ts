@@ -4,11 +4,14 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   createAppCore,
+  type Device,
   type Layout,
   type StorageInbound,
   type StorageOutbound,
+  type WindowState,
 } from '@live-sid/core';
 import { createLinkPair } from '@live-sid/core/testing';
+import { createWriteTurns, type WriteTurns } from './collection/slices.js';
 import { serveStorage } from './handler.js';
 import { openStore, type Store } from './store.js';
 
@@ -38,9 +41,9 @@ function fakeTimers() {
   };
 }
 
-function serve(store: Store) {
+function serve(store: Store, turns?: WriteTurns) {
   const [coreEnd, storageEnd] = createLinkPair<StorageOutbound, StorageInbound>();
-  serveStorage(store, storageEnd);
+  serveStorage(store, storageEnd, turns);
   const received: StorageOutbound[] = [];
   coreEnd.onMessage((m) => received.push(m));
   return { coreEnd, received };
@@ -86,6 +89,84 @@ describe('serveStorage', () => {
     b.coreEnd.send({ kind: 'load', id: 1 });
     await drain();
     expect(b.received[0]).toMatchObject({ kind: 'loaded', snapshot: { layout: { view: 'x' } } });
+    store.close();
+  });
+});
+
+describe('load while a removal has the database', () => {
+  const layout = (view: string) => ({ view }) as unknown as Layout;
+  const device = (id: string) => ({ id }) as unknown as Device;
+  const window = { x: 1 } as unknown as WindowState;
+
+  /** A store served over two links, with an `alone` running until `release`. */
+  function removing() {
+    const store = openStore(':memory:');
+    store.save({ layout: layout('stored'), devices: [device('stored')] });
+    const turns = createWriteTurns();
+    let open: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const removal = turns.alone(() => held);
+    const release = async (): Promise<void> => {
+      open();
+      await removal;
+      await drain();
+    };
+    return { store, main: serve(store, turns), page: serve(store, turns), release };
+  }
+
+  const loaded = (id: number, snapshot: object) => ({ kind: 'loaded', id, snapshot });
+
+  it('answers with the held saves applied in order, whichever link sent them', async () => {
+    const { store, main, page, release } = removing();
+    page.coreEnd.send({
+      kind: 'save',
+      id: 1,
+      patch: { layout: layout('first'), devices: [device('a'), device('b')] },
+    });
+    main.coreEnd.send({ kind: 'save', id: 2, patch: { window } });
+    page.coreEnd.send({ kind: 'save', id: 3, patch: { layout: layout('last') } });
+    main.coreEnd.send({ kind: 'load', id: 4 });
+    await drain();
+    const snapshot = {
+      settings: null,
+      devices: [device('a'), device('b')],
+      layout: layout('last'),
+      window,
+    };
+    expect(main.received).toEqual([loaded(4, snapshot)]);
+
+    await release();
+    expect(store.load()).toEqual(snapshot);
+    // Written patches are forgotten: what the store holds now is what is answered.
+    store.save({ layout: layout('since') });
+    main.coreEnd.send({ kind: 'load', id: 5 });
+    await drain();
+    expect(main.received.at(-1)).toEqual(loaded(5, { ...snapshot, layout: layout('since') }));
+    store.close();
+  });
+
+  it('forgets a held save that fails, and answers a load beside one it cannot write', async () => {
+    const { store, page, release } = removing();
+    const stored = store.load();
+    const unwritable = { n: 1n } as unknown as Layout;
+    page.coreEnd.send({ kind: 'save', id: 1, patch: { layout: unwritable } });
+    page.coreEnd.send({ kind: 'load', id: 2 });
+    await drain();
+    expect(page.received).toEqual([loaded(2, stored)]);
+
+    // Two devices of one id are refused by the table, whole.
+    page.coreEnd.send({ kind: 'save', id: 3, patch: { devices: [device('x'), device('x')] } });
+    await drain();
+    await release();
+    page.coreEnd.send({ kind: 'load', id: 4 });
+    await drain();
+    expect(page.received.slice(1, 3)).toMatchObject([
+      { kind: 'failed', id: 1 },
+      { kind: 'failed', id: 3 },
+    ]);
+    expect(page.received.at(-1)).toEqual(loaded(4, stored));
     store.close();
   });
 });

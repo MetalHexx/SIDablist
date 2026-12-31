@@ -2,7 +2,7 @@
   import { defineMeta } from '@storybook/svelte-vite';
   import { expect, fn, userEvent } from 'storybook/test';
   import type { ComponentProps } from 'svelte';
-  import { nodeKey, type TreeNodeInfo } from '@live-sid/core';
+  import { ALL_LABEL, ALL_NODE, nodeKey, type TreeNodeInfo } from '@live-sid/core';
   import type { TreeItem } from './collection-view.svelte.js';
   import BrowseTree from './BrowseTree.svelte';
 
@@ -38,6 +38,7 @@
     };
   }
 
+  const ALL = node(ALL_NODE.grouping, [], ALL_LABEL, 61722, { hasChildren: false });
   const COMPOSERS = node('composers', [], 'Composers', 61722);
   const GROUPS = node('groups', [], 'Groups', 61722);
   const YEARS = node('years', [], 'Years', 61000);
@@ -49,7 +50,7 @@
   const HVSC = node('sources', ['s1'], 'HVSC', 61722);
   const ARCHIVE = node('sources', ['s2'], 'Archive', 1200, { offline: true });
 
-  const ROOTS = [COMPOSERS, GROUPS, YEARS, COVERS, BPM, KEY, LENGTH, CHIP, HVSC, ARCHIVE];
+  const ROOTS = [ALL, COMPOSERS, GROUPS, YEARS, COVERS, BPM, KEY, LENGTH, CHIP, HVSC, ARCHIVE];
 
   const DEPECHE = node('covers', ['Depeche Mode'], 'Depeche Mode', 183, { hasChildren: true });
   const SONGS = node('covers', ['Depeche Mode', 'Songs'], 'Depeche Mode Songs', 5);
@@ -60,7 +61,7 @@
     component: BrowseTree,
     args: {
       items: ROOTS.map((root) => item(root)),
-      selected: null,
+      selected: nodeKey(ALL.ref),
       onselect: fn(),
       onexpand: fn(),
     },
@@ -78,13 +79,28 @@
   template={stage}
   play={async ({ canvas }) => {
     const tree = canvas.getByRole('tree', { name: 'Collection' });
-    await expect(canvas.getAllByRole('treeitem')).toHaveLength(10);
+    await expect(canvas.getAllByRole('treeitem')).toHaveLength(11);
+    await expect(canvas.getAllByRole('treeitem')[0]).toHaveAccessibleName('All, 61,722');
     await expect(canvas.getByRole('treeitem', { name: 'Composers, 61,722' })).toBeInTheDocument();
     await expect(canvas.getByRole('treeitem', { name: 'HVSC, 61,722' })).toBeInTheDocument();
     const rules = tree.querySelectorAll('[role="none"][aria-hidden="true"]');
     await expect(rules).toHaveLength(2);
     await expect(rules[0]).toHaveTextContent('');
     await expect(rules[1]).toHaveTextContent('Sources');
+  }}
+/>
+
+<Story
+  name="All at the top"
+  template={stage}
+  play={async ({ canvas, args }) => {
+    const all = canvas.getByRole('treeitem', { name: 'All, 61,722' });
+    await expect(all).toHaveAttribute('aria-selected', 'true');
+    await expect(all).not.toHaveAttribute('aria-expanded');
+    // All is held at the top while the groupings scroll under it.
+    await expect(canvas.getByRole('tree', { name: 'Collection' })).toHaveAttribute('data-stuck');
+    await userEvent.click(all);
+    await expect(args.onselect).toHaveBeenLastCalledWith(nodeKey(ALL.ref));
   }}
 />
 

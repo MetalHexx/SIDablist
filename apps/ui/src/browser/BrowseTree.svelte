@@ -1,5 +1,10 @@
 <script lang="ts">
-  import { GROUPING_BLOCKS, GROUPING_LABELS, type GroupingId } from '@live-sid/core';
+  import {
+    GROUPING_BLOCKS,
+    GROUPING_LABELS,
+    type GroupingId,
+    type NodeGrouping,
+  } from '@live-sid/core';
   import { Tree, type IconName, type TreeRow } from '@live-sid/design-system';
   import type { TreeItem } from './collection-view.svelte.js';
   import { formatCount } from './format.js';
@@ -7,13 +12,22 @@
   interface Props {
     /** The tree in display order, as the collection view lists it. */
     items: readonly TreeItem[];
-    /** The key of the selected node, or null. */
-    selected: string | null;
+    /** The key of the selected node. */
+    selected: string;
     onselect: (key: string) => void;
     onexpand: (key: string, expanded: boolean) => void;
+    /** Right arrow leaves the tree for what is beside it; Enter then opens and closes. */
+    onleave?: (() => void) | undefined;
   }
 
-  let { items, selected, onselect, onexpand }: Props = $props();
+  let { items, selected, onselect, onexpand, onleave }: Props = $props();
+
+  let tree: ReturnType<typeof Tree> | undefined;
+
+  /** Focuses the selected node. */
+  export function focus(): void {
+    tree?.focus();
+  }
 
   const ICONS: Readonly<Record<Exclude<GroupingId, 'sources'>, IconName>> = {
     composers: 'user',
@@ -26,13 +40,14 @@
     chip: 'chip',
   };
 
-  const BLOCK_OF = new Map(
+  const BLOCK_OF = new Map<NodeGrouping, number>(
     GROUPING_BLOCKS.flatMap((block, at) => block.map((grouping) => [grouping, at] as const)),
   );
 
-  /** Folders, grouping roots and the songs under Covers carry an icon; every other node is text. */
+  /** All, folders, grouping roots and the songs under Covers carry an icon; every other node is text. */
   function iconOf({ info }: TreeItem): IconName | undefined {
     const { grouping, path } = info.ref;
+    if (grouping === 'all') return 'list';
     if (grouping === 'sources') return info.offline ? 'folder-off' : 'folder';
     if (grouping === 'covers' && path.length === 2) return 'note';
     return path.length === 0 ? ICONS[grouping] : undefined;
@@ -51,6 +66,8 @@
       count: formatCount(info.count),
       ...(info.offline && item.level === 0 ? { tag: 'Offline' } : {}),
       ...(info.offline ? { muted: true } : {}),
+      // All stays in reach however far the tree has scrolled.
+      ...(info.ref.grouping === 'all' ? { stuck: true } : {}),
       expandable: info.hasChildren,
       expanded: item.expanded,
     };
@@ -78,4 +95,4 @@
   });
 </script>
 
-<Tree {rows} label="Collection" {selected} {onselect} {onexpand} />
+<Tree bind:this={tree} {rows} label="Collection" {selected} {onselect} {onexpand} {onleave} />

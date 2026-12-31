@@ -44,6 +44,9 @@
       {#snippet browser()}
         <p class="pad">Browser content</p>
       {/snippet}
+      {#snippet browserTools()}
+        <span>Browser header tool</span>
+      {/snippet}
       {#snippet browserActions()}
         <span>Browser header note</span>
       {/snippet}
@@ -80,7 +83,17 @@
   play={async ({ canvas }) => {
     const browser = within(canvas.getByRole('region', { name: 'Library' }));
     await expect(browser.getByText('Browser content')).toBeInTheDocument();
+    await expect(browser.getByText('Browser header tool')).toBeInTheDocument();
     await expect(browser.getByText('Browser header note')).toBeInTheDocument();
+  }}
+/>
+
+<Story
+  name="Folded Browser"
+  args={{ browserOpen: false }}
+  template={withBrowser}
+  play={async ({ canvas }) => {
+    await expect(canvas.queryByText('Browser header tool')).toBeNull();
   }}
 />
 

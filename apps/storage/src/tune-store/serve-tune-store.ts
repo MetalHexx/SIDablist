@@ -9,7 +9,9 @@ function reasonOf(error: unknown): string {
  * Serves the library's `TuneStore` to the playback process over `link`: `get-bytes` reads a tune
  * from whichever place holds it (`null` when none does), `get-index` and `put-index` read and write
  * its scan records. A request that throws, or is not one, is answered `failed`; the server never
- * throws. Returns the function that stops serving this link.
+ * throws. While a removal has the database, `put-index` is answered `stored` as soon as the
+ * collection has the record, which playback waits for before it starts a tune never scanned; it is
+ * written when the removal ends. Returns the function that stops serving this link.
  */
 export function serveTuneStore(
   collection: Collection,

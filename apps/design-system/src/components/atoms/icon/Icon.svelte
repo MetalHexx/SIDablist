@@ -27,7 +27,9 @@
     | 'code'
     | 'wave'
     | 'arrow-up'
-    | 'arrow-down';
+    | 'arrow-down'
+    | 'search'
+    | 'list';
 
   /** SVG path data on a 16 by 16 grid, drawn as strokes. */
   export const ICON_PATHS: Readonly<Record<IconName, string>> = {
@@ -62,6 +64,8 @@
     code: 'M5.5 5.5 3 8l2.5 2.5M10.5 5.5 13 8l-2.5 2.5',
     'arrow-up': 'M8 13V3M4 7l4-4 4 4',
     'arrow-down': 'M8 3v10M4 9l4 4 4-4',
+    search: 'M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9ZM10.25 10.25l3.25 3.25',
+    list: 'M2.5 4h.01M6 4h7.5M2.5 8h.01M6 8h7.5M2.5 12h.01M6 12h7.5',
   };
 </script>
 

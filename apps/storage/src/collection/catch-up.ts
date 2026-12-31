@@ -1,4 +1,5 @@
 import type { Source } from '../sources/source.js';
+import type { WriteTurns } from './slices.js';
 import type { Tables } from './tables.js';
 
 /** Folders written per transaction while the walk reports them. */
@@ -11,6 +12,8 @@ const yieldToLoop = (): Promise<void> => new Promise((resolve) => setImmediate(r
 export interface CatchUpJob {
   readonly source: Source;
   readonly tables: Tables;
+  /** The listing is written `during`; each step of the sweeps after a `turn`. */
+  readonly turns: WriteTurns;
   readonly stopped: () => boolean;
   /** Called after each committed change to the tree. */
   readonly onBatch: () => void;
@@ -33,9 +36,7 @@ export type CatchUpOutcome = 'done' | 'stopped' | 'unavailable';
  * source never listed before, which is how adding a folder lists it.
  */
 export async function catchUp(job: CatchUpJob): Promise<CatchUpOutcome> {
-  const { source, tables, stopped, onBatch } = job;
-  tables.retryFailed(source.id);
-  tables.ensureFolders(source.id, []);
+  const { source, tables, turns, stopped, onBatch } = job;
 
   const seenFolders = new Set<string>();
   const seenFiles = new Set<string>();
@@ -52,26 +53,34 @@ export async function catchUp(job: CatchUpJob): Promise<CatchUpOutcome> {
   let interrupted = false;
   const halted = (): boolean => (interrupted ||= stopped());
 
-  await source.list({
-    folder(path) {
-      if (halted()) return;
-      seenFolders.add(path);
-      job.onFolder?.(path);
-      folderBuffer.push(path);
-      if (folderBuffer.length >= FOLDER_BATCH) flushFolders();
-    },
-    files(batch) {
-      if (halted()) return;
-      flushFolders();
-      for (const file of batch) seenFiles.add(file.path);
-      const { added, changed } = tables.upsertFiles(source.id, batch);
-      if (added > 0 || changed > 0) onBatch();
-    },
-    stopped: halted,
+  // The listing's callbacks are synchronous, so they cannot wait for a turn.
+  const listed = await turns.during(async (): Promise<CatchUpOutcome> => {
+    if (halted()) return 'stopped';
+    tables.retryFailed(source.id);
+    tables.ensureFolders(source.id, []);
+    await source.list({
+      folder(path) {
+        if (halted()) return;
+        seenFolders.add(path);
+        job.onFolder?.(path);
+        folderBuffer.push(path);
+        if (folderBuffer.length >= FOLDER_BATCH) flushFolders();
+      },
+      files(batch) {
+        if (halted()) return;
+        flushFolders();
+        for (const file of batch) seenFiles.add(file.path);
+        const { added, changed } = tables.upsertFiles(source.id, batch);
+        if (added > 0 || changed > 0) onBatch();
+      },
+      stopped: halted,
+    });
+    if (halted()) return 'stopped';
+    if (!(await source.available())) return 'unavailable';
+    flushFolders();
+    return 'done';
   });
-  if (halted()) return 'stopped';
-  if (!(await source.available())) return 'unavailable';
-  flushFolders();
+  if (listed !== 'done') return listed;
 
   for (let after = 0; ;) {
     const places = tables.placesAfter(source.id, after, SWEEP_BATCH);
@@ -79,6 +88,8 @@ export async function catchUp(job: CatchUpJob): Promise<CatchUpOutcome> {
     after = places[places.length - 1]!.id;
     const gone = places.filter((place) => !seenFiles.has(place.path)).map((place) => place.id);
     if (gone.length > 0) {
+      await turns.turn();
+      if (stopped()) return 'stopped';
       tables.removePlaces(gone);
       onBatch();
     }
@@ -92,6 +103,8 @@ export async function catchUp(job: CatchUpJob): Promise<CatchUpOutcome> {
     after = folders[folders.length - 1]!.id;
     const gone = folders.filter((folder) => !seenFolders.has(folder.path)).map((f) => f.id);
     if (gone.length > 0) {
+      await turns.turn();
+      if (stopped()) return 'stopped';
       tables.deleteFolders(gone);
       onBatch();
     }

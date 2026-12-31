@@ -5,6 +5,7 @@ import {
   formatClock,
   formatCount,
   formatLength,
+  formatMatches,
   formatTunes,
 } from './format.js';
 
@@ -70,5 +71,13 @@ describe('formatTunes', () => {
     expect(formatTunes(1)).toBe('1 tune');
     expect(formatTunes(0)).toBe('0 tunes');
     expect(formatTunes(1234)).toBe('1,234 tunes');
+  });
+});
+
+describe('formatMatches', () => {
+  it('agrees the verb with the count', () => {
+    expect(formatMatches(1)).toBe('1 tune matches');
+    expect(formatMatches(0)).toBe('0 tunes match');
+    expect(formatMatches(1234)).toBe('1,234 tunes match');
   });
 });

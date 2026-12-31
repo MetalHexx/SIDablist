@@ -1,10 +1,14 @@
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import {
+  ALL_LABEL,
+  ALL_NODE,
   COLUMNS,
   GROUPING_LABELS,
+  parseSearch,
   type ColumnId,
   type FileRow,
   type NodeRef,
+  type RowSort,
   type RowsPage,
   type RowsQuery,
   type SubtuneRow,
@@ -20,7 +24,17 @@ import {
   yearText,
   type Grouping,
 } from './groupings.js';
-import { GROUPING_ROOT, TOP_LEVEL } from './index-store.js';
+import { GROUPING_ROOT, MEMBER_KEY, TOP_LEVEL } from './index-store.js';
+import {
+  createSearcher,
+  ITEMS_PER_ASK,
+  SearchAbandoned,
+  type NodeFilter,
+  type SearchResult,
+} from '../search/searcher.js';
+
+/** Rows of a search's page built between two asks of `abandoned`: a whole page takes tens of ms. */
+const ROWS_PER_STEP = 20;
 
 export interface QueriesOptions {
   /**
@@ -37,12 +51,32 @@ export interface QueriesOptions {
    * deeper the page. Default 2000.
    */
   readonly nearEnd?: number;
+  /**
+   * For a search: at most this many tunes are looked up and sorted from their own rows rather than
+   * picked out of a pass over every tune. Default 1000.
+   */
+  readonly smallResult?: number;
+  /**
+   * Asked between the steps of a search; true throws `SearchAbandoned`. No step is bounded: on HVSC's
+   * 61,722 tunes `bench-library.mjs` measured up to 18 ms, and 37 ms on a busy machine.
+   */
+  readonly abandoned?: () => boolean;
+  /** What a search's result is kept by; see `SearcherOptions`. Default every change to `db`. */
+  readonly resultState?: () => string | number;
 }
 
 export interface Queries {
-  /** The children of `node`, in display order; `null` is the grouping roots, then one node per source. Throws for a node that is not there. */
-  tree(node: NodeRef | null): readonly TreeNodeInfo[];
-  /** One sorted page of a node's rows, and the node's total. Throws for a node that is not there or a malformed query. */
+  /**
+   * The children of `node`, in display order; `null` is All, the grouping roots, then one node per
+   * source. With a search, counts are of its matches: every root and source is listed, at 0 too,
+   * and beneath a node only the children with a match. Throws for a node that is not there or a
+   * malformed search.
+   */
+  tree(node: NodeRef | null, search: string | null): readonly TreeNodeInfo[];
+  /**
+   * One sorted page of a node's rows, and the node's total; with a search, of its matches. A node
+   * with none has a total of 0. Throws for a node that is not there or a malformed query.
+   */
   rows(query: RowsQuery): RowsPage;
   /** One row per subtune, 1 to N; empty for a tune that is not there. */
   subtunes(sidHash: string): readonly SubtuneRow[];
@@ -51,8 +85,9 @@ export interface Queries {
 const DEFAULT_SCAN_FROM = 8000;
 const DEFAULT_CHEAP_SCAN_FROM = 1000;
 const DEFAULT_NEAR_END = 2000;
-/** The member table's primary key, named so a probe for one tune in one node cannot fall back to the by-hash index. */
-const MEMBER_KEY = 'sqlite_autoindex_index_members_1';
+
+const isSearch = (value: unknown): value is string | null =>
+  value === null || typeof value === 'string';
 
 const blankAsMissing = (column: string): string => `NULLIF(t.${column}, '')`;
 const unknownAsMissing = (column: string): string => `NULLIF(NULLIF(t.${column}, ''), 'unknown')`;
@@ -166,10 +201,10 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     'SELECT id, count FROM index_nodes WHERE grouping = ? AND parent = ? AND value = ?',
   );
   const selectChildren = db.prepare(
-    'SELECT value, label, count, 0 AS has_children FROM index_nodes WHERE grouping = ? AND parent = ?',
+    'SELECT id, value, label, count, 0 AS has_children FROM index_nodes WHERE grouping = ? AND parent = ?',
   );
   const selectChildrenWithChildren = db.prepare(
-    `SELECT n.value, n.label, n.count,
+    `SELECT n.id, n.value, n.label, n.count,
        EXISTS (SELECT 1 FROM index_nodes c WHERE c.grouping = n.grouping AND c.parent = n.id) AS has_children
      FROM index_nodes n WHERE n.grouping = ? AND n.parent = ?`,
   );
@@ -177,6 +212,7 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     "SELECT 1 FROM index_nodes WHERE grouping = 'sources' AND parent = ? LIMIT 1",
   );
   const selectRoots = db.prepare('SELECT grouping, count FROM index_nodes WHERE parent = ?');
+  const selectTuneCount = db.prepare('SELECT COUNT(*) AS count FROM tunes');
   const selectSources = db.prepare(
     "SELECT id, name, status FROM sources WHERE status <> 'removing' ORDER BY rowid",
   );
@@ -184,8 +220,10 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
 
   const selectTune = db.prepare('SELECT * FROM tunes WHERE sid_hash = ?');
   /**
-   * The row of each `Entry` of the JSON array it is given, in that order. The start subtune's length
-   * and scan record are looked up beside the tune.
+   * The row of each `Entry` of the JSON array it is given, in that order, leaving out one whose tune
+   * is gone, or whose place no longer holds it: a search's page may be of an older state than the one
+   * it is read in, and a place's id is given out again. The start subtune's length and scan record are
+   * looked up beside the tune.
    */
   const selectRows = db.prepare(
     `SELECT t.sid_hash AS hash, t.title, t.composer, t.released, t.songs, t.start_song, t.clock,
@@ -203,6 +241,7 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
      LEFT JOIN sources s ON s.id = p.source
      LEFT JOIN subtunes u ON u.sid_hash = t.sid_hash AND u.subtune = COALESCE(t.start_song, 1)
      LEFT JOIN scan_records r ON r.sid_hash = t.sid_hash AND r.subtune = COALESCE(t.start_song, 1)
+     WHERE json_extract(j.value, '$[1]') = 0 OR p.sid_hash = t.sid_hash
      ORDER BY j.key`,
   );
   /** Equal when no two places share a hash, in any source: then no node has a tune twice. */
@@ -223,6 +262,10 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     'SELECT subtune, bpm, camelot FROM scan_records WHERE sid_hash = ?',
   );
 
+  function askWhetherReplaced(): void {
+    if (options.abandoned?.()) throw new SearchAbandoned();
+  }
+
   function notANode(ref: unknown): never {
     throw new Error(`no such node: ${JSON.stringify(ref)}`);
   }
@@ -233,19 +276,26 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     return status !== undefined && status !== 'removing';
   };
 
+  /** How many tunes All holds. */
+  const tuneCount = (): number => Number(selectTuneCount.get()?.['count'] ?? 0);
+
   /**
-   * The node a ref names: a grouping's root when its path is empty, else the end of the path. An
-   * empty grouping's root, and a listed source with nothing indexed under it, have no row.
+   * The node a ref names: All, or a grouping's root when its path is empty, else the end of the
+   * path. All, an empty grouping's root, and a listed source with nothing indexed under it, have no
+   * row.
    */
   function resolve(ref: NodeRef): Position {
     if (
       typeof ref !== 'object' ||
       ref === null ||
-      !groupingSet.has(ref.grouping) ||
+      (ref.grouping !== 'all' && !groupingSet.has(ref.grouping)) ||
       !Array.isArray(ref.path) ||
       ref.path.some((value) => typeof value !== 'string')
     ) {
       return notANode(ref);
+    }
+    if (ref.grouping === 'all') {
+      return ref.path.length === 0 ? { id: NO_ROW.id, count: tuneCount() } : notANode(ref);
     }
     if (ref.path.length === 0) {
       if (ref.grouping === 'sources') return notANode(ref);
@@ -275,57 +325,104 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
   const sourceIsOffline = (id: string): boolean =>
     selectSourceStatus.get(id)?.['status'] === 'offline';
 
-  function tree(node: NodeRef | null): readonly TreeNodeInfo[] {
-    if (node === null) return roots();
+  /** The search's matches under a node below the roots: by its bit when it has one. */
+  function matchesIn(
+    found: SearchResult,
+    grouping: Grouping,
+    path: readonly string[],
+    id: number,
+  ): number {
+    const bit = memberBit(grouping, path);
+    return bit === null ? found.countNode(id) : found.countBit(bit);
+  }
+
+  function tree(node: NodeRef | null, search: string | null): readonly TreeNodeInfo[] {
+    if (!isSearch(search)) throw new Error(`not a search: ${JSON.stringify(search)}`);
+    // Before anything else is read: it is what takes in the state of the collection.
+    const found = search === null ? null : searcher.search(search);
+    if (node === null) return roots(found);
     const position = resolve(node);
+    if (node.grouping === 'all') return [];
     if (node.path.length > 0 && position.id === NO_ROW.id) return [];
     const parent = node.path.length === 0 ? TOP_LEVEL : position.id;
     const grouping = node.grouping as Grouping;
     const offline = grouping === 'sources' && sourceIsOffline(node.path[0]!);
-    const rows = (FLAT.has(grouping) ? selectChildren : selectChildrenWithChildren).all(
-      grouping,
-      parent,
-    );
-    return rows
-      .map((row) => ({
-        sort: childKey(grouping, text(row['value']), text(row['label'])),
-        value: text(row['value']),
+    const flat = FLAT.has(grouping);
+    const statement = flat ? selectChildren : selectChildrenWithChildren;
+    // A search reads them a row at a time, to ask between; `for…of` closes the statement if it throws.
+    const rows =
+      found === null ? statement.all(grouping, parent) : statement.iterate(grouping, parent);
+    const children: { sort: string | number; value: string; info: TreeNodeInfo }[] = [];
+    let listed = 0;
+    for (const row of rows) {
+      if (found !== null && ++listed % ITEMS_PER_ASK === 0) askWhetherReplaced();
+      const value = text(row['value']);
+      const path = [...node.path, value];
+      const id = Number(row['id']);
+      const count = found === null ? Number(row['count']) : matchesIn(found, grouping, path, id);
+      if (found !== null && count === 0) continue;
+      const hasChildren =
+        found === null ? Number(row['has_children']) === 1 : !flat && found.hasMatchBeneath(id);
+      children.push({
+        sort: childKey(grouping, value, text(row['label'])),
+        value,
         info: {
-          ref: { grouping: node.grouping, path: [...node.path, text(row['value'])] },
+          ref: { grouping: node.grouping, path },
           label: text(row['label']),
-          count: Number(row['count']),
-          hasChildren: Number(row['has_children']) === 1,
+          count,
+          hasChildren,
           offline,
-        } satisfies TreeNodeInfo,
-      }))
+        },
+      });
+    }
+    // The sort is one step.
+    if (found !== null) askWhetherReplaced();
+    return children
       .sort((a, b) => compare(a.sort, b.sort) || compare(a.value, b.value))
       .map((child) => child.info);
   }
 
-  function roots(): TreeNodeInfo[] {
+  function roots(found: SearchResult | null): TreeNodeInfo[] {
     const counts = new Map(
       selectRoots.all(GROUPING_ROOT).map((row) => [text(row['grouping']), Number(row['count'])]),
     );
-    const nodes: TreeNodeInfo[] = GROUPINGS.filter((grouping) => grouping !== 'sources').map(
-      (grouping) => {
-        const count = counts.get(grouping) ?? 0;
-        return {
-          ref: { grouping, path: [] },
-          label: GROUPING_LABELS[grouping],
-          count,
-          hasChildren: count > 0,
-          offline: false,
-        };
+    const nodes: TreeNodeInfo[] = [
+      {
+        ref: ALL_NODE,
+        label: ALL_LABEL,
+        count: found === null ? tuneCount() : found.count,
+        hasChildren: false,
+        offline: false,
       },
-    );
+    ];
+    for (const grouping of GROUPINGS) {
+      if (grouping === 'sources') continue;
+      const count =
+        found === null ? (counts.get(grouping) ?? 0) : found.countBit(memberBit(grouping, [])!);
+      nodes.push({
+        ref: { grouping, path: [] },
+        label: GROUPING_LABELS[grouping],
+        count,
+        hasChildren: count > 0,
+        offline: false,
+      });
+    }
     for (const source of selectSources.all()) {
       const id = text(source['id']);
       const node = selectNode.get('sources', TOP_LEVEL, id);
+      let count = 0;
+      let hasChildren = false;
+      if (node !== undefined) {
+        const nodeId = Number(node['id']);
+        count = found === null ? Number(node['count']) : found.countNode(nodeId);
+        hasChildren =
+          found === null ? selectAnyChild.get(nodeId) !== undefined : found.hasMatchBeneath(nodeId);
+      }
       nodes.push({
         ref: { grouping: 'sources', path: [id] },
         label: text(source['name']),
-        count: Number(node?.['count'] ?? 0),
-        hasChildren: node !== undefined && selectAnyChild.get(Number(node['id'])) !== undefined,
+        count,
+        hasChildren,
         offline: source['status'] === 'offline',
       });
     }
@@ -352,6 +449,19 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
 
   const sortIndex = (column: ColumnId, descending: boolean): string =>
     `tunes_by_${column}${descending ? '_desc' : ''}`;
+
+  const searcher = createSearcher(db, {
+    abandoned: options.abandoned,
+    smallResult: options.smallResult,
+    resultState: options.resultState,
+    columnOrder: ({ column, direction }) => {
+      const descending = direction === 'descending';
+      return {
+        index: sortIndex(column, descending),
+        orderBy: orderBy(column, descending, false, false),
+      };
+    },
+  });
 
   /** A node's tunes in order, from its members sorted whole. */
   function sorted(withPlace: boolean, column: ColumnId, descending: boolean): StatementSync {
@@ -391,6 +501,9 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
             SELECT id FROM folders WHERE source = ? AND (path = ? OR (path >= ? AND path < ?)))`,
     args: folder === '' ? [source] : [source, folder, `${folder}/`, `${folder}0`],
   });
+
+  /** All holds every tune, so its scan has nothing to tell apart. */
+  const everyTune: Filter = { clause: '1', args: [] };
 
   /** A node's tunes in order, from the tunes' sort index, keeping those `filter` accepts. One row per tune. */
   function scanned(
@@ -433,6 +546,7 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
 
   function planOf(node: Position, ref: NodeRef, nearTheEnd: boolean): Plan {
     const { grouping, path } = ref;
+    if (grouping === 'all') return { how: 'scan', filter: everyTune, via: 0 };
     if (grouping !== 'sources') {
       const bit = memberBit(grouping, path);
       if (bit !== null) {
@@ -451,9 +565,15 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     return { how: 'places' };
   }
 
-  /** The rows `start` to `start + count` of the node, in the order of `query`. */
-  function entriesOf(node: Position, query: RowsQuery, start: number, count: number): Entry[] {
-    const { column, direction } = query.sort;
+  /** The rows `start` to `start + count` of the node, browsed by `sort`. */
+  function entriesOf(
+    node: Position,
+    ref: NodeRef,
+    sort: RowSort,
+    start: number,
+    count: number,
+  ): Entry[] {
+    const { column, direction } = sort;
     const descending = direction === 'descending';
     const entry = (row: Record<string, unknown>, via = 0): Entry => [
       text(row['hash']),
@@ -465,9 +585,9 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     const after = node.count - (start + count);
     const reversed = after < start;
     const skip = reversed ? after : start;
-    const plan = planOf(node, query.node, Math.min(start, after) <= nearEnd);
+    const plan = planOf(node, ref, Math.min(start, after) <= nearEnd);
     if (plan.how === 'sort') {
-      return sorted(query.node.grouping === 'sources', column, descending)
+      return sorted(ref.grouping === 'sources', column, descending)
         .all(node.id, count, start)
         .map((row) => entry(row));
     }
@@ -523,14 +643,32 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     };
   }
 
+  /** A column and a direction, or null for best match, which only a search has. */
+  function isOrder(sort: unknown, search: string | null): boolean {
+    if (sort === null) return search !== null && parseSearch(search) !== null;
+    const { column, direction } = (sort ?? {}) as Partial<RowSort>;
+    return (
+      columnSet.has(String(column)) && (direction === 'ascending' || direction === 'descending')
+    );
+  }
+
+  /** How a search tells its matches in the node apart. */
+  function filterOf(node: Position, ref: NodeRef): NodeFilter {
+    const { grouping, path } = ref;
+    if (grouping === 'all') return { in: 'all' };
+    const bit = memberBit(grouping, path);
+    if (bit !== null) return { in: 'bit', bit };
+    const places = grouping === 'sources';
+    return { in: 'members', node: node.id, ref, count: node.count, places };
+  }
+
   function rows(query: RowsQuery): RowsPage {
     const given = query as Partial<Record<keyof RowsQuery, unknown>> | null;
-    const sort = given?.sort as Partial<RowsQuery['sort']> | undefined;
     if (
       typeof given !== 'object' ||
       given === null ||
-      !columnSet.has(String(sort?.column)) ||
-      (sort?.direction !== 'ascending' && sort?.direction !== 'descending') ||
+      !isSearch(given.search) ||
+      !isOrder(given.sort, given.search) ||
       !Number.isInteger(query.offset) ||
       query.offset < 0 ||
       !Number.isInteger(query.limit) ||
@@ -538,17 +676,30 @@ export function createQueries(db: DatabaseSync, options: QueriesOptions = {}): Q
     ) {
       throw new Error(`not a rows query: ${JSON.stringify(query)}`);
     }
+    // Before anything else is read, as in `tree`.
+    const found = query.search === null ? null : searcher.search(query.search);
     const node = resolve(query.node);
     const sources = query.node.grouping === 'sources';
+    const fileRows = (entries: readonly Entry[]): FileRow[] =>
+      selectRows.all(JSON.stringify(entries)).map((row) => fileRow(row, sources));
+
+    if (found !== null) {
+      const filter = filterOf(node, query.node);
+      const { total, entries } = found.page(filter, query.sort, query.offset, query.limit);
+      const built: FileRow[] = [];
+      for (let from = 0; from < entries.length; from += ROWS_PER_STEP) {
+        askWhetherReplaced();
+        const step = entries.slice(from, from + ROWS_PER_STEP);
+        built.push(...fileRows(step.map(([hash, place]) => [hash, place, 0])));
+      }
+      return { total, rows: built, partial: found.partial };
+    }
     const start = query.offset;
     const count = Math.min(query.limit, node.count - start);
-    if (count <= 0) return { total: node.count, rows: [] };
-    return {
-      total: node.count,
-      rows: selectRows
-        .all(JSON.stringify(entriesOf(node, query, start, count)))
-        .map((row) => fileRow(row, sources)),
-    };
+    if (count <= 0) return { total: node.count, rows: [], partial: false };
+    // Only a search has a best match, so a query that is browsing names a column.
+    const entries = entriesOf(node, query.node, query.sort!, start, count);
+    return { total: node.count, rows: fileRows(entries), partial: false };
   }
 
   // ---- subtunes

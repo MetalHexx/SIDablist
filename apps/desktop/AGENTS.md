@@ -20,6 +20,7 @@ process talk directly.
   Main keeps neither end and relays nothing.
 - `src/dev-reload.ts` — development only, under `pnpm dev`: re-forks playback or storage when its build
   output changes, through `Utility.restart`; the fork listeners hand the page a new channel.
+- `src/timeouts.ts` — how long storage gets to stop, shared by the quit sequence and the dev reload.
 - `src/storage-client.ts` — main's own link to storage: the first load (2 s, then defaults) and the
   window-bounds saves. Reopened with `connect()` at startup and after every storage fork.
 - `src/window.ts`, `src/bounds.ts` — the window, and the pure placement and tolerance rules.
@@ -34,8 +35,8 @@ process talk directly.
   Library packages (`libs/*`) are built by `pnpm build`, not watched; neither is `apps/core`'s output for
   the processes' sake: a core edit reaches playback and storage after their next restart.
 - `scripts/bundle.mjs` — `pnpm --filter @live-sid/desktop bundle`: esbuild bundles main, the preload,
-  playback, storage and the MIDI release, analysis and query workers into `bundle/` (gitignored) and copies the UI's
-  `dist/` to `bundle/ui`. It bundles the packages' compiled output, resolved by package name, so
+  playback, storage and the MIDI release, analysis, query and removal workers into `bundle/` (gitignored) and
+  copies the UI's `dist/` to `bundle/ui`. It bundles the packages' compiled output, resolved by package name, so
   `pnpm build` comes first.
 - `electron-builder.config.mjs` — the unsigned installers from `bundle/`, written to `release/`
   (gitignored) by `pnpm --filter @live-sid/desktop package`; `build/` holds the placeholder icons.
@@ -81,8 +82,11 @@ process talk directly.
   window before `before-quit` fires, so `close` and `before-quit` both start the one quit sequence
   and are held until it finishes. The order is the point: the page flushes core (waiting for its
   saves to be answered), main saves the window bounds on its own link and awaits the answer, and
-  only then do the processes get `shutdown` (storage drops saves that arrive after it). Closing the
-  window quits the app on every platform, macOS included.
+  only then do the processes get `shutdown` (storage drops saves that arrive after it). Storage has a
+  stop limit of its own, 5 s: during a removal it holds a save until the removal ends, so main's
+  waits can run out, and storage writes what it holds once its removal thread has let the database
+  go, which one statement can delay a second or two. A kill before that loses those saves. Closing
+  the window quits the app on every platform, macOS included.
 - **Window bounds are the content bounds, restored with `setContentBounds`.** At a fractional
   display scale on Windows a hidden-title-bar window reads back a pixel or more off what was set, so
   restoring the constructor's size or saving every read-back grows the window on each launch.
@@ -115,6 +119,10 @@ process talk directly.
   `new URL('./query.worker.js', import.meta.url)`, so `bundle.mjs` emits it as the entry `query.worker`,
   beside `storage.js`. A mistake shows as every Browser query failing ("the query worker failed"); the
   Electron e2e that adds a folder and reads its tree is what notices it.
+- **So is the removal worker's.** `process.ts` resolves `new URL('./removal.worker.js', import.meta.url)`,
+  so `bundle.mjs` emits it as the entry `removal.worker`, beside `storage.js`. Nothing notices a
+  mistake: storage logs that removing a folder at once failed and takes minutes to remove it a few
+  rows at a time.
 - **`@julusian/midi` is the only production dependency; every `@live-sid/*` is a dev dependency.** The
   bundle inlines the workspace packages, and electron-builder ships each production dependency with
   its whole tree, so a workspace package left in `dependencies` puts `@sidablist/*` and what they
@@ -185,8 +193,8 @@ process talk directly.
   `pnpm --filter @live-sid/desktop package` and the unpacked app's `--smoke`: every flag true.
 - **Moved or renamed `analysis.worker.ts` in `apps/playback`?** `bundle.mjs` reads it from playback's
   compiled folder and emits it where `process.ts`'s URL points; a mismatch fails the smoke's `analysis`.
-- **Moved or renamed `query.worker.ts` in `apps/storage`?** `bundle.mjs` reads it from storage's compiled
-  folder and emits it where `process.ts`'s URL points.
+- **Moved or renamed `query.worker.ts` or `removal.worker.ts` in `apps/storage`?** `bundle.mjs` reads them
+  from storage's compiled folder and emits each where `process.ts`'s URL points.
 - **Moved the release worker, or changed `@julusian/midi`'s range in `libs/node-midi`?**
   `bundle.mjs` reads the worker from node-midi's compiled folder and emits it where node-midi's
   `workerUrl` default points, and this package's `@julusian/midi` range must equal node-midi's.

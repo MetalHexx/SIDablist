@@ -550,7 +550,7 @@ describe('onTunesChanged', () => {
     unlinkSync(join(root, 'a.sid'));
     await waitFor(() => expect(seen.has(md5(sidBytes(MASTER_AND_SERVANT)))).toBe(true));
 
-    // Beside a source with places of its own, a removal goes tune by tune.
+    // A removal of a few places goes tune by tune.
     put('other.sid', sidBytes(FOERKLAEDD_GUD_7SID), join(dir, 'other'));
     await collection.addFolder(join(dir, 'other'));
     await settled(collection, 1);

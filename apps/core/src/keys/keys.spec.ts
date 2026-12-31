@@ -101,6 +101,14 @@ describe('resolveKey', () => {
     expect(resolveKey(input({ key: 'Escape' }), 'windows', shell)).toBeNull();
   });
 
+  it('asks for search outside settings, while typing too', () => {
+    const find = input({ key: 'f', code: 'KeyF', ctrlKey: true });
+    expect(resolveKey(find, 'windows', shell)).toBe('search.focus');
+    expect(resolveKey(find, 'windows', { typing: true, settingsOpen: false })).toBe('search.focus');
+    expect(resolveKey(find, 'windows', settings)).toBeNull();
+    expect(resolveKey(input({ code: 'KeyF', metaKey: true }), 'mac', shell)).toBe('search.focus');
+  });
+
   it('takes a replacement key map', () => {
     const map = [{ action: 'view.next', key: 'n', mods: [], when: 'always' }] as const;
     expect(resolveKey(input({ key: 'n' }), 'windows', shell, map)).toBe('view.next');
@@ -118,6 +126,8 @@ describe('keyLabel', () => {
     expect(keyLabel('zoom.reset', 'windows')).toBe('Ctrl+0');
     expect(keyLabel('view.previous', 'windows')).toBe('Shift+Tab');
     expect(keyLabel('settings.close', 'windows')).toBe('Esc');
+    expect(keyLabel('search.focus', 'windows')).toBe('Ctrl+F');
+    expect(keyLabel('search.focus', 'mac')).toBe('⌘F');
   });
 
   it('is empty for an unbound action', () => {

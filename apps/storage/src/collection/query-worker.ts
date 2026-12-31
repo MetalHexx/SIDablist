@@ -11,6 +11,11 @@ export interface QueryWorkerOptions {
 
 /** The Browser's queries, answered by a worker thread that reads the database on a connection of its own. */
 export interface QueryWorker extends AsyncQueries {
+  /**
+   * Says that the collection has changed, so a search's kept result is no longer used: call it once
+   * the change is committed, and before anyone who would ask again is told of it.
+   */
+  announce(): void;
   /** Ends the worker. What is waiting on it is failed. */
   dispose(): void;
 }
@@ -30,6 +35,20 @@ export function createQueryWorker(options: QueryWorkerOptions): QueryWorker {
   let nextId = 1;
   let disposed = false;
   const calls = new Map<number, Call>();
+  /** The number of the newest search, shared with the worker so a running one can see it move. */
+  const newestSearch = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+  /** The announced revision, shared the same way. */
+  const announced = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+  let lastSearch: string | null = null;
+
+  /** The number a `tree` or `rows` request goes with, raised first when its text is a new one. */
+  function numberOf(search: string | null): number {
+    if (search !== lastSearch) {
+      lastSearch = search;
+      Atomics.add(newestSearch, 0, 1);
+    }
+    return Atomics.load(newestSearch, 0);
+  }
 
   /** Fails everything waiting and forgets `stopped`. A worker already retired does nothing. */
   function retire(stopped: Worker, reason: string): void {
@@ -42,7 +61,9 @@ export function createQueryWorker(options: QueryWorkerOptions): QueryWorker {
   }
 
   function start(): Worker {
-    const started = new Worker(workerUrl, { workerData: { dbPath } });
+    const started = new Worker(workerUrl, {
+      workerData: { dbPath, newestSearch: newestSearch.buffer, announced: announced.buffer },
+    });
     started.on('message', (reply: QueryReply) => {
       const call = calls.get(reply.id);
       if (call === undefined) return;
@@ -68,11 +89,21 @@ export function createQueryWorker(options: QueryWorkerOptions): QueryWorker {
 
   start();
   return {
-    tree: (node: NodeRef | null) =>
-      ask<readonly TreeNodeInfo[]>((id) => ({ kind: 'tree', id, node })),
-    rows: (query: RowsQuery) => ask<RowsPage>((id) => ({ kind: 'rows', id, query })),
+    tree: (node: NodeRef | null, search: string | null) =>
+      ask<readonly TreeNodeInfo[]>((id) => ({
+        kind: 'tree',
+        id,
+        node,
+        search,
+        searchNumber: numberOf(search),
+      })),
+    rows: (query: RowsQuery) =>
+      ask<RowsPage>((id) => ({ kind: 'rows', id, query, searchNumber: numberOf(query.search) })),
     subtunes: (sidHash: string) =>
       ask<readonly SubtuneRow[]>((id) => ({ kind: 'subtunes', id, sidHash })),
+    announce(): void {
+      Atomics.add(announced, 0, 1);
+    },
     dispose(): void {
       disposed = true;
       if (worker !== null) retire(worker, 'the query worker was disposed');

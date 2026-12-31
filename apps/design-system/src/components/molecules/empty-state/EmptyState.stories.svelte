@@ -27,6 +27,18 @@
 />
 
 <Story
+  name="Without a description"
+  play={async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByText('No folders yet')).toBeVisible();
+    await expect(canvasElement.querySelectorAll('p')).toHaveLength(1);
+  }}
+>
+  {#snippet template()}
+    <EmptyState icon="search" title="No folders yet" />
+  {/snippet}
+</Story>
+
+<Story
   name="With an action"
   play={async ({ canvas }) => {
     await userEvent.tab();

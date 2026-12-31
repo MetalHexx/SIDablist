@@ -17,12 +17,20 @@ import { createDocuments } from '../hvsc/documents.js';
 import { createIndexStore } from '../index/index-store.js';
 import { createQueries } from '../index/queries.js';
 import { createScanRecords } from '../index/scan-records.js';
+import { createSearchIndex } from '../search/search-index.js';
 import { createFolderSource, type FolderSourceOptions } from '../sources/folder-source.js';
 import { isSidPath, type Source, type SourceChange, type SourceFile } from '../sources/source.js';
 import type { StoreLog } from '../store.js';
 import { catchUp } from './catch-up.js';
 import { md5Of, readPending } from './reader.js';
-import { createYielder, ROW_CHUNK, yieldToLoop } from './slices.js';
+import { removeAtOnce, worthRemovingAtOnce } from './remove-at-once.js';
+import {
+  createWriteTurns,
+  createYielder,
+  ROW_CHUNK,
+  yieldToLoop,
+  type WriteTurns,
+} from './slices.js';
 import { createTables, type SourceRow, type Tables, type TunesChangedHook } from './tables.js';
 
 export interface CollectionOptions {
@@ -37,6 +45,15 @@ export interface CollectionOptions {
   readonly progressIntervalMs?: number;
   /** Timing of the folder sources' watchers. */
   readonly folderWatch?: Pick<FolderSourceOptions, 'debounceMs' | 'rootCheckMs'>;
+  /** The turns at writing, shared with whatever else writes the database. Default: its own. */
+  readonly turns?: WriteTurns;
+  /**
+   * Removes a source in one transaction, rejecting with nothing done when it cannot. Default:
+   * `removeAtOnce` on this connection, which holds this thread while it runs.
+   */
+  readonly removeAtOnce?: (source: SourceId) => Promise<void>;
+  /** Forces how every removal is done, for specs. Default: whichever `worthRemovingAtOnce` picks. */
+  readonly removal?: 'at-once' | 'rows';
 }
 
 export interface Collection {
@@ -47,7 +64,7 @@ export interface Collection {
   /**
    * Resolves once the source is no longer one: gone from `sources()` and no longer read or watched.
    * Its places, folders and any tune left with no place are deleted afterwards in the background:
-   * in one transaction when no other source has places, else in short slices, with
+   * in one transaction when that is cheaper (`worthRemovingAtOnce`), else in short slices, with
    * `collection-changed` as they go. A start that finds one half deleted finishes it.
    */
   removeSource(id: SourceId): Promise<void>;
@@ -59,10 +76,16 @@ export interface Collection {
   onCollectionChanged(listener: (revision: number) => void): () => void;
   /**
    * Runs inside the transaction of every change to places, tunes or subtunes that names its tunes,
-   * so what is kept in step with them commits or rolls back together. See `TunesChangedHook`.
+   * so what is kept in step with them commits or rolls back together. A removal in one transaction
+   * names none and runs only the collection's own join, index and search drop. See
+   * `TunesChangedHook`.
    */
   onTunesChanged(hook: TunesChangedHook): () => void;
-  /** Stores a scan record, moves its tune into its BPM and Key nodes and announces the change. */
+  /**
+   * Stores a scan record, moves its tune into its BPM and Key nodes and announces the change. While
+   * a removal has the database this returns at once, the record is stored when it ends, and a
+   * failure is logged.
+   */
   putScanRecord(record: TuneIndexRecord): void;
   /** The stored record, or null. It outlives its tune's removal. */
   getScanRecord(sidHash: string, subtune: number): TuneIndexRecord | null;
@@ -76,7 +99,7 @@ export interface Collection {
    * The Browser's three questions, answered from the index in one synchronous call each. `tree` and
    * `rows` throw for a node that is not there; see `Queries` in `index/queries.ts`.
    */
-  tree(node: NodeRef | null): readonly TreeNodeInfo[];
+  tree(node: NodeRef | null, search: string | null): readonly TreeNodeInfo[];
   rows(query: RowsQuery): RowsPage;
   subtunes(sidHash: string): readonly SubtuneRow[];
   /** Stops watchers, timers and jobs. Does not close the database. Idempotent. */
@@ -89,6 +112,10 @@ const DEFAULT_CHANGED_INTERVAL_MS = 2000;
 const DEFAULT_PROGRESS_INTERVAL_MS = 250;
 /** Watcher changes statted at once. */
 const CHANGE_BATCH = 200;
+/** The search index is filled once this many tunes wait for a row, */
+const FILL_AT = 64;
+/** or this long after the first of them. */
+const FILL_DELAY_MS = 500;
 
 interface Runtime {
   readonly row: SourceRow;
@@ -143,19 +170,32 @@ const sameFolder = (a: string, b: string): boolean =>
 
 /**
  * The collection: sources, the places and tunes read from them, and the change events about both.
- * Everything runs on `db`, the connection the settings store shares. Each source has one chain of
- * jobs (catch-up, read, apply watcher changes), so its rows never change under a running job.
+ * Everything runs on `db`, the connection the settings store shares, but a removal in one
+ * transaction, which `removeAtOnce` may run elsewhere while `turns` holds every write here back.
+ * Each source has one chain of jobs (catch-up, read, apply watcher changes), so its rows never
+ * change under a running job.
  */
 export function createCollection(db: DatabaseSync, options: CollectionOptions): Collection {
   const { log } = options;
+  const turns = options.turns ?? createWriteTurns();
+  const removeInOne = options.removeAtOnce ?? (async (id: SourceId) => removeAtOnce(db, id, log));
   const offlinePollMs = options.offlinePollMs ?? DEFAULT_OFFLINE_POLL_MS;
   const watchRetryMs = options.watchRetryMs ?? DEFAULT_WATCH_RETRY_MS;
   const tables: Tables = createTables(db);
-  const documents = createDocuments({ db, tables, log, onBatch: dataChanged });
+  const documents = createDocuments({ db, tables, log, turns, onBatch: dataChanged });
   tables.onTunesChanged(documents.join);
   // After the join: the index reads the covers, authors and lengths the join writes.
   const index = createIndexStore(db);
   tables.onTunesChanged((hashes) => index.reindex(hashes));
+  const search = createSearchIndex(db);
+  /** Set while a removal takes a few places, in one synchronous transaction. */
+  let takingPlaces = false;
+  tables.onTunesChanged((hashes, tx) => {
+    search.drop(hashes, tx);
+    // A tune another folder holds too stays findable all through its folder's removal.
+    if (takingPlaces) search.writeNow(hashes);
+    fillSoon(hashes.length);
+  });
   const scanRecords = createScanRecords(db, index, dataChanged);
   const queries = createQueries(db);
   const runtimes = new Map<SourceId, Runtime>();
@@ -163,6 +203,10 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
   const changeListeners = new Set<(revision: number) => void>();
   let revision = 0;
   let closed = false;
+  /** Tunes dropped from the search index since the last fill began. */
+  let unfilled = 0;
+  let filling = false;
+  let fillTimer: NodeJS.Timeout | undefined;
 
   const progress = createThrottle(() => {
     const sources = collection.sources();
@@ -179,6 +223,36 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
     revision++;
     changed.call();
     progress.call();
+  }
+
+  /**
+   * Makes a fill of the search index due for `tunes` more: at once when `FILL_AT` wait, else
+   * `FILL_DELAY_MS` after the first. A running fill makes the next one due when it ends. Safe to
+   * call inside a transaction: the fill starts from a timer.
+   */
+  function fillSoon(tunes: number): void {
+    const before = unfilled;
+    unfilled += tunes;
+    if (closed || filling || unfilled === 0) return;
+    const full = unfilled >= FILL_AT;
+    if (fillTimer && (!full || before >= FILL_AT)) return;
+    clearTimeout(fillTimer);
+    fillTimer = setTimeout(() => void fillSearch(), full ? 0 : FILL_DELAY_MS);
+    fillTimer.unref();
+  }
+
+  async function fillSearch(): Promise<void> {
+    fillTimer = undefined;
+    if (closed) return;
+    filling = true;
+    unfilled = 0;
+    try {
+      await search.fill({ turn: () => turns.turn(), stopped: () => closed, onBatch: dataChanged });
+    } catch (error) {
+      log.error(`search index: ${reasonOf(error)}`);
+    }
+    filling = false;
+    fillSoon(0);
   }
 
   const alive = (rt: Runtime): boolean => !closed && !rt.removed;
@@ -199,11 +273,30 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
     };
   }
 
+  /**
+   * A write from outside the jobs. Made now when it can be, and a failure throws here; held while a
+   * removal has the database, it returns at once and a failure is logged.
+   */
+  function writeSoon(what: string, work: () => void): void {
+    let returned = false;
+    const thrown: unknown[] = [];
+    void turns.write(() => {
+      try {
+        work();
+      } catch (error) {
+        if (returned) log.error(`${what}: ${reasonOf(error)}`);
+        else thrown.push(error);
+      }
+    });
+    returned = true;
+    if (thrown.length > 0) throw thrown[0];
+  }
+
   function setStatus(rt: Runtime, status: SourceStatus): void {
     if (rt.status === status || closed) return;
     rt.status = status;
     if (!rt.removed) {
-      tables.setSourceStatus(rt.row.id, status);
+      writeSoon(rt.row.name, () => tables.setSourceStatus(rt.row.id, status));
       progress.now();
     }
   }
@@ -243,6 +336,7 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
     const failures = await readPending({
       source: rt.source,
       tables,
+      turns,
       stopped: () => stopped(rt),
       onBatch: dataChanged,
     });
@@ -262,6 +356,7 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
     const outcome = await catchUp({
       source: rt.source,
       tables,
+      turns,
       stopped: () => stopped(rt),
       onBatch: dataChanged,
       onFolder: (path) => folders.add(path),
@@ -276,7 +371,9 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
   async function catchUpAndRead(rt: Runtime): Promise<void> {
     if (!(await walk(rt))) return;
     await readAndReport(rt);
-    if (!stopped(rt)) tables.setCaughtUp(rt.row.id, Date.now());
+    if (stopped(rt)) return;
+    const now = Date.now();
+    writeSoon(rt.row.name, () => tables.setCaughtUp(rt.row.id, now));
   }
 
   async function inChunks<T>(
@@ -286,35 +383,66 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
   ): Promise<void> {
     const pause = createYielder();
     for (let from = 0; from < items.length && !stopped(rt); from += ROW_CHUNK) {
+      await turns.turn();
+      if (stopped(rt)) return;
       run(items.slice(from, from + ROW_CHUNK));
       await pause();
     }
   }
 
-  /** Drops what is derived from the tunes, when every one of them goes at once. */
-  function dropDerived(): void {
-    index.clear();
-    documents.unjoinAll();
+  function goesAtOnce(id: SourceId): boolean {
+    if (options.removal !== undefined) return options.removal === 'at-once';
+    return worthRemovingAtOnce(tables.counts(id).total, tables.placesElsewhere(id));
+  }
+
+  /** Deletes the source's places a few at a time, with any tune left with no place. */
+  async function removeByRows(id: SourceId): Promise<void> {
+    const pause = createYielder();
+    while (!closed) {
+      await turns.turn();
+      if (closed) return;
+      takingPlaces = true;
+      let taken: number;
+      try {
+        taken = tables.removeSourcePlaces(id, ROW_CHUNK);
+      } finally {
+        takingPlaces = false;
+      }
+      if (taken === 0) return;
+      dataChanged();
+      await pause();
+    }
   }
 
   /**
-   * Deletes a hidden source's places, folders and row: everything at once when no other source has
-   * places, else the places in time-sliced chunks first. Waits for the source's last job. Stops
-   * quietly when the collection closes: the row is still marked removing, so the next start
-   * finishes it.
+   * Deletes a hidden source's places, folders and row: in one transaction when that is cheaper,
+   * else a few rows at a time, which also finishes what a failed transaction left. Waits for the
+   * source's last job. Stops quietly when the collection closes: the row is still marked removing,
+   * so the next start finishes it.
    */
   async function finishRemoval(id: SourceId, jobsDone: Promise<void>): Promise<void> {
     try {
       await jobsDone;
       // The removal is answered before anything is deleted.
       await yieldToLoop();
-      const pause = createYielder();
-      while (!closed) {
-        if (tables.removeAllIfAlone(id, dropDerived)) break;
-        if (tables.removeSourcePlaces(id, ROW_CHUNK) === 0) break;
-        dataChanged();
-        await pause();
+      if (!closed && goesAtOnce(id)) {
+        try {
+          await turns.alone(async () => {
+            if (!closed) await removeInOne(id);
+          });
+          dataChanged();
+          // Any rows of shared tunes it dropped were not noted here.
+          fillSoon(FILL_AT);
+        } catch (error) {
+          if (!closed) {
+            log.error(
+              `removing source ${id} at once failed, so it goes a few rows at a time: ${reasonOf(error)}`,
+            );
+          }
+        }
       }
+      await removeByRows(id);
+      await turns.turn();
       if (closed) return;
       documents.forget(id);
       tables.deleteSource(id);
@@ -440,7 +568,9 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
       timer: undefined,
     };
     runtimes.set(row.id, rt);
-    if (row.status !== 'reading') tables.setSourceStatus(row.id, 'reading');
+    if (row.status !== 'reading') {
+      writeSoon(row.name, () => tables.setSourceStatus(row.id, 'reading'));
+    }
     return rt;
   }
 
@@ -474,7 +604,7 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
         status: 'reading',
         lastCaughtUp: null,
       };
-      tables.insertSource(row);
+      writeSoon(row.name, () => tables.insertSource(row));
       const rt = register(row);
       const added = info(rt);
       void begin(rt);
@@ -490,7 +620,7 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
       runtimes.delete(id);
       stopWatching(rt);
       clearTimer(rt);
-      tables.setSourceStatus(id, 'removing');
+      writeSoon(rt.row.name, () => tables.setSourceStatus(id, 'removing'));
       progress.now();
       void finishRemoval(id, rt.tail);
     },
@@ -503,6 +633,8 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
           void begin(register(row));
         }
       }
+      // A library from before search, or a fill cut short, has tunes without a row.
+      fillSoon(FILL_AT);
     },
 
     onSourcesChanged(listener) {
@@ -524,7 +656,7 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
     },
 
     putScanRecord(record) {
-      scanRecords.putScanRecord(record);
+      writeSoon(`scan record ${record.sidHash}`, () => scanRecords.putScanRecord(record));
     },
 
     getScanRecord(sidHash, subtune) {
@@ -547,15 +679,15 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
           found = bytes;
           break;
         }
-        tables.markPending(place.id);
+        writeSoon(rt.row.name, () => tables.markPending(place.id));
         stale.add(rt);
       }
       for (const rt of stale) if (!stopped(rt)) enqueue(rt, () => catchUpAndRead(rt));
       return found;
     },
 
-    tree(node) {
-      return queries.tree(node);
+    tree(node, search) {
+      return queries.tree(node, search);
     },
 
     rows(query) {
@@ -575,6 +707,7 @@ export function createCollection(db: DatabaseSync, options: CollectionOptions): 
       }
       progress.cancel();
       changed.cancel();
+      clearTimeout(fillTimer);
       sourceListeners.clear();
       changeListeners.clear();
     },

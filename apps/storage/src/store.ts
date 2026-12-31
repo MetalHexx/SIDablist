@@ -322,6 +322,24 @@ const MIGRATIONS: readonly string[] = [
      WHERE sid_hash = tunes.sid_hash AND sort_text(artist) NOT IN ('', '<?>')
      ORDER BY (subtune = COALESCE(tunes.start_song, 1)) DESC, subtune, position LIMIT 1), ''))
    WHERE sk_artist = '<?>';`,
+  // The search index (`search/search-index.ts`), created empty: filling it here would take seconds at
+  // start. `search` holds no text, only the words of each tune; its rowid, `search_tunes.id` and
+  // `tunes.rowid` are one number. FTS5 merging by itself makes some commits slow, so it is switched
+  // off and the fill merges.
+  `CREATE TABLE search_tunes (id INTEGER PRIMARY KEY, sid_hash TEXT NOT NULL UNIQUE, title_key TEXT NOT NULL);
+   CREATE INDEX search_tunes_by_title ON search_tunes (title_key);
+   CREATE VIRTUAL TABLE search USING fts5(composer, title, covers, other,
+     content='', contentless_delete=1, prefix='1 2 3', tokenize='unicode61 remove_diacritics 0');
+   INSERT INTO search (search, rank) VALUES ('automerge', 0);`,
+  // A search row now holds STIL's whole-file entry and folds `´` and `ł đ ħ` differently, so every
+  // row goes, for the fill to write again. `delete-all` empties FTS5 without visiting its rows.
+  `INSERT INTO search (search) VALUES ('delete-all');
+   DELETE FROM search_tunes;`,
+  // A composer's own song is no longer a cover, which the STIL join decides: every tune is owed one
+  // again, by the row of `hvsc_documents` that `hvsc/documents.ts` leaves while a re-join is owed.
+  `INSERT INTO hvsc_documents (name, state, release, origin, signature)
+     SELECT 'join', 'owed', 0, '', '' WHERE EXISTS (SELECT 1 FROM hvsc_documents)
+     ON CONFLICT (name) DO NOTHING;`,
 ];
 
 const RECORD_KEYS = ['settings', 'layout', 'window'] as const;
@@ -329,14 +347,24 @@ const RECORD_KEYS = ['settings', 'layout', 'window'] as const;
 // SQLITE_CORRUPT and SQLITE_NOTADB: the file is there but is not a usable database.
 const UNUSABLE_FILE_CODES: readonly unknown[] = [11, 26];
 
+/** How long a write waits inside SQLite for another connection's lock before it fails. */
+export const BUSY_TIMEOUT_MS = 15_000;
+
+/**
+ * The cache and map of a connection that writes. A deep page of the rows query probes the member
+ * index tens of thousands of times: with SQLite's default 2 MB cache and no map each probe is a file
+ * read and the page takes five times as long.
+ */
+export function useLargeCache(db: DatabaseSync): void {
+  db.exec('PRAGMA cache_size = -65536');
+  db.exec('PRAGMA mmap_size = 1073741824');
+}
+
 function openAndMigrate(path: string): DatabaseSync {
-  const db = new DatabaseSync(path);
+  const db = new DatabaseSync(path, { timeout: BUSY_TIMEOUT_MS });
   try {
     db.exec('PRAGMA journal_mode = WAL');
-    // A deep page of the rows query probes the member index tens of thousands of times. With SQLite's
-    // default 2 MB cache and no map each probe is a file read and the page takes five times as long.
-    db.exec('PRAGMA cache_size = -65536');
-    db.exec('PRAGMA mmap_size = 1073741824');
+    useLargeCache(db);
     db.function('sort_text', { deterministic: true }, (value) => sortText(String(value)));
     const row = db.prepare('PRAGMA user_version').get();
     const applied = Number(row?.['user_version'] ?? 0);
@@ -428,7 +456,7 @@ export function createStore(db: DatabaseSync, options: OpenStoreOptions = {}): S
     },
 
     save(patch) {
-      db.exec('BEGIN');
+      db.exec('BEGIN IMMEDIATE');
       try {
         for (const key of RECORD_KEYS) {
           const value = patch[key];

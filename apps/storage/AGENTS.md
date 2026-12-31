@@ -9,18 +9,23 @@ owns no opinion about what a valid settings record is.
 
 - `src/store.ts` — `openDatabase` (the connection, the ordered migrations, the corrupt-file
   recovery), `createStore` (the settings store on a connection) and `openStore` (both).
-- `src/handler.ts` — `serveStorage(store, link)`: `load` and `save`, one call per link.
+- `src/handler.ts` — `serveStorage(store, link, turns)`: `load` and `save`, one call per link. The
+  saves not yet written are kept per store, for every link's `load`.
 - `src/seed.ts` — `openProcessStore` opens the store for the process, applies the development seed
   and hands back the shared `database` beside it.
 - `src/query.worker.ts` — the query worker's entry, a file of its own beside `process.js` (the bundle emits it as
-  `query.worker`): a read-only connection answering `tree`, `rows` and `subtunes`; see Hazards.
+  `query.worker`): a read-only connection answering `tree`, `rows` and `subtunes`, the first two each
+  from one state of the collection; see Hazards.
+- `src/removal.worker.ts` — the removal worker's entry, another such file (`removal.worker`): a writing
+  connection of its own that removes one source in one transaction and ends.
 - `src/process.ts` — the Electron utility-process entry (`./process` export). Lowers its own priority
   to below normal first, so a long read yields to playback's frame releases. Reads `LIVE_SID_DB`,
   `LIVE_SID_MODE` and `LIVE_SID_SEED`, builds the collection and resumes its sources, serves
   `serveStorage` and `serveCollection` on each `connect` message with `peer: 'ui'` and a port
   (stopping the latter when that port closes), serves the tune store on `peer: 'playback'` (a new
-  playback link replaces and closes the one before it), and closes the collection then the store on
-  `shutdown`.
+  playback link replaces and closes the one before it). It makes the one `WriteTurns` and the removal
+  worker's client, and on `shutdown` ends a running removal, writes what was held for it, then closes
+  the collection and the store.
 - `src/tune-store/` — `serveTuneStore`, the playback link's `get-bytes`, `get-index` and `put-index`
   over `Collection.readTune`, `getScanRecord` and `putScanRecord`; a throw is answered `failed`.
   `createPlaybackPeer` serves it on each new playback port. `readTune` re-hashes what it reads, and a
@@ -31,7 +36,9 @@ owns no opinion about what a valid settings record is.
 - `src/collection/` — `createCollection` (sources, one job chain per source, status, change events),
   `catch-up.ts` (walk a source and reconcile it with the tables), `reader.ts` (the batched read job),
   `tables.ts` (every statement on the collection's tables) and `serveCollection` (`add-folder`,
-  `remove-source`, and the `sources` and `collection-changed` broadcasts).
+  `remove-source`, and the `sources` and `collection-changed` broadcasts). `remove-at-once.ts` is the
+  one-transaction removal and the rule for using it, `removal-worker.ts` the client of the thread that
+  runs it, and `slices.ts` the time slicing and `WriteTurns`, who may write when.
 - `src/hvsc/` — HVSC's documents: `detect.ts` (HVSC roots beneath and above a source, by their
   documents and sections, never a folder's name), `release.ts` (`HVSC.txt`), `stil.ts` and
   `songlengths.ts` (the parsers, lazy generators), `documents.ts` (stores the documents once, in
@@ -42,8 +49,20 @@ owns no opinion about what a valid settings record is.
   nodes, membership and counts, run from an `onTunesChanged` hook after the STIL join),
   `scan-records.ts` (`putScanRecord`, `getScanRecord` and the BPM/key derivation) and `queries.ts`
   (`createQueries`: `tree`, `rows` and `subtunes`, which `Collection` exposes and `serveCollection`
-  answers over the link).
+  answers over the link; with a search, `tree` and `rows` answer from its matches).
+- `src/search/` — `search-index.ts` (`createSearchIndex`): the full-text index of the tunes. `search`
+  (FTS5, holding words and no text) has each tune's composers, titles and file names, covers, and
+  release and STIL text, folded by core's `searchReadings`; `search_tunes` has its hash and title
+  key. STIL's whole-file entry is read from `hvsc_stil` and `hvsc_stil_covers` by the tune's
+  `tune_hvsc.path`, as the join gives it only to a subtune lacking its own. `drop` runs from an
+  `onTunesChanged` hook after `reindex`; `fill` writes the missing rows. `collection.ts` makes a
+  fill due when `drop` notes tunes, at `resume()` and after an at-once removal.
+  `searcher.ts` (`createSearcher`, used by `createQueries`): the matching tunes of a text in best-match
+  order, a node's matches paged by best match or a column, and the tree's counts. It keeps the last
+  result until the text or the collection changes; in the query worker, until the text changes or a
+  change is announced (see Hazards).
 - `scripts/bench-collection.mjs` — times those queries over a real folder; see Commands.
+- `scripts/bench-library.mjs` — times storage's slow paths over a copy of a real library; see Commands.
 - `src/__fixtures__/sids.ts` — the HVSC files storage's specs use, `withTitle` and `withHeader`.
 
 ## Conventions
@@ -55,11 +74,29 @@ owns no opinion about what a valid settings record is.
   collection's tables declare no foreign keys; the code deletes in the order it needs.
 - Every change to `places`, `tunes` or `subtunes` goes through a `Tables` method, each of which is
   one transaction that calls the `onTunesChanged` hooks. Do not write those tables from anywhere
-  else: whatever hooks in (the browse counts, the STIL join) would drift.
-- **`removeAllIfAlone` empties those tables without calling the hooks.** Whatever is derived from tunes
-  is dropped by its own method from `dropDerived` in `collection.ts`, inside the same transaction
-  (`index.clear`, `documents.unjoinAll`). A new derived table goes there too, or its rows outlive
-  their tunes. `scan_records` stays.
+  else: whatever hooks in (the browse counts, the STIL join) would drift. The one exception is
+  `remove-at-once.ts`.
+- **A new table derived from tunes must be added to `remove-at-once.ts`, or its rows outlive their
+  tunes.** It does not go tune by tune: it carries out the rows that stay from each table in
+  `TUNE_TABLES` (keyed by `sid_hash`), empties the tables, puts the rows back, sets the node counts from
+  the members, and runs `documents.join`, `index.reindex` and the search index's `drop` itself on the
+  tunes other sources share, `drop` only on those whose search row would differ: it compares the
+  index's `content` before anything changes and after.
+  A new `onTunesChanged` hook goes there too. `scan_records` stays. `search` and `search_tunes` are not
+  in `TUNE_TABLES`: the rows of the tunes that go are deleted by id.
+- **The search index's invariant: a tune's row is there exactly when it is current.** `drop` deletes it
+  in the transaction that changed the tune, and `fill` writes the missing rows, so a folder being read,
+  a library from before search and a fill cut short are one case: a tune with no row. The one other
+  writer is a removal a few rows at a time, which writes the rows of the tunes that stay back in its own
+  transaction (`writeNow`), so that they never leave search. A change to what a
+  row is made of goes through `drop` too, and what a row holds is read in `search-index.ts`'s `read`,
+  so that `content` sees it.
+- **Every write on the main thread takes its turn (`WriteTurns`),** because while a removal's thread
+  writes, nothing else may. A job awaits `turn()` before each transaction and looks at `stopped()`
+  again after it (a turn is held while the removal runs, not while it waits for a listing to end; a
+  new `during` does wait for a waiting one); work that cannot wait part way (`catchUp`'s listing)
+  runs inside `during()`, and never awaits a turn there; a write from outside the jobs goes through
+  `write()`. Every write transaction starts with `BEGIN IMMEDIATE`.
 - **The index's invariant: a node's count changes only with its membership, in one transaction.**
   `index_nodes.count` is the number of `index_members` rows under the node, kept by `reindex` inside the
   transaction of the change that moved the tune (or of `putScanRecord`). Nothing else writes
@@ -67,6 +104,8 @@ owns no opinion about what a valid settings record is.
   Under Sources a member is a place, not a tune, so a duplicate counts once per place. Every grouping
   but Sources also has a root node (parent `-1`, value `''`) that each of its tunes is a member of once:
   its count is the grouping's tunes, and `rows` pages it like any node. Top-level nodes have parent `0`.
+  All has no `index_nodes` row: it counts from `tunes` (`SELECT COUNT(*)`, or with a search its matches),
+  and a page of it is a scan of the sort index with nothing filtered out.
 - **`rows` is ordered by the database, in one fixed order:** a missing key last (NULL, a blank text key, and
   a chip or clock of `unknown`), then the key, then title, then `sid_hash` (then place under Sources),
   with title and hash ascending in both directions. The title key is the header's title, else (when it
@@ -81,6 +120,9 @@ owns no opinion about what a valid settings record is.
   `tunes.sk_folder_id` being under the folder (Sources, while no two places share a hash), or else by
   looking each tune up in `index_members`. Both columns are the last of every sort index, so the test never
   leaves the index entry; `reindex` keeps them with the membership, and only writes them when they change.
+- **A search's column sort is that same order over its matches.** Best match is the searcher's own: how
+  many plain words (only when no tune has them all), then the place (the exact title, oldest first, then
+  composer, title, covers, other), then title as the table sorts it, hash and place.
 - **`<?>` is HVSC's "not known", in a header and in STIL, and only the exact text counts** (`known` in
   `groupings.ts`): `D. Ritter <?>` stays as written. It is in no composer or cover node. A row reads a
   blank or `<?>` composer as `Unknown`, shows the file name for a `<?>` title, and lists every artist
@@ -97,10 +139,19 @@ owns no opinion about what a valid settings record is.
 
 ## Hazards
 
-- **Shutdown order is main's job** (`apps/desktop`'s quit sequence). Storage handles each save as it arrives and keeps no queue, and
-  messages on different links have no order between them. Main must send `shutdown` only after its
-  own window save and the renderer's flush were both answered `saved`; sending it earlier loses
-  saves silently.
+- **Shutdown order is main's job** (`apps/desktop`'s quit sequence). Messages on different links have no
+  order between them, so main must send `shutdown` only after its own window save and the renderer's
+  flush were both answered `saved`, or it has given up waiting; a save sent after `shutdown` is lost
+  silently. A save that arrived is written: at once, or, while a removal has the database, held in
+  order and written when it ends, or by `shutdown` once the removal's thread is ended.
+- **While a removal has the database, what writes is answered late or early.** A `save` is answered
+  `saved` only once written; a `load` is still answered at once, with the held saves applied, since
+  main gives up on it after 2 s. `put-index` is answered `stored` as soon as storage has the
+  record, since playback waits for that answer before it starts a tune never scanned and gives up
+  after 10 s; a failure after that is only logged, and `get-index` does not see the record until it
+  is written.
+  Adding and removing a folder still answer at once. A write that waits inside SQLite holds up
+  everything storage answers: the writer's 15 s busy timeout is a backstop, not the design.
 - **The seed runs only for a database that did not exist, and only in `development`.** Checking
   after `openStore` would always see a file and never seed.
 - **A file that is not a database is renamed, not deleted.** `<file>.corrupt-<epochMs>` keeps what
@@ -113,14 +164,23 @@ owns no opinion about what a valid settings record is.
   every link message behind it, and while a collection is read the thread is never idle. Keep a transaction
   to a few rows and `setImmediate` between batches; do not widen a batch to go faster. On HVSC's
   database file a tune row costs about 2.5 ms (26 sort indexes) and a commit about 10 ms of sync, so
-  the reader, the removal and the watcher's changes write `ROW_CHUNK` rows per transaction and yield
-  through `createYielder` (`collection/slices.ts`) once about 8 ms have run, rather than counting
-  rows. Size a new loop against a file, not `:memory:`. The one deliberate exception is
-  `removeAllIfAlone`, about 0.7 s in one go for 60k places: rows at a time it takes minutes. A checkpoint (the log moved into the file, with
+  the reader, the removal a few rows at a time and the watcher's changes write `ROW_CHUNK` rows per
+  transaction and yield through `createYielder` (`collection/slices.ts`) once about 8 ms have run,
+  rather than counting rows. Size a new loop against a file, not `:memory:`. What cannot be sliced,
+  removing a source in one transaction, runs on a thread of its own. A checkpoint (the log moved into the file, with
   its syncs) stops this thread for 40 to 50 ms about once a second during a read; the Browser's
   queries are not behind it, because they run in the query worker (next item). A checkpoint in a
   worker was tried and fails: the log never restarts under continuous writes and grew to 8 GB in
   three minutes.
+- **Nothing may `VACUUM` the database.** A tune's `tunes.rowid` is its `search_tunes.id` and its
+  `search` rowid. `tunes` has no integer key, so a `VACUUM` could renumber it and leave every search
+  row on another tune.
+- **FTS5's own merging is off,** because it made some commits 70 ms. `fill` merges in small steps between
+  its batches; without them a search by the start of a word is some fifty times slower. A writer of
+  `search` rows other than `fill` must be followed by one: `writeNow`'s rows are merged by the fill
+  its `drop` makes due.
+- **A fill's transaction is sized by time, at most 64 tunes,** to about 20 ms with its commit, where
+  FTS5 does its work. It is not part of the reader's transactions: that cost the reader about 3 ms each.
 - **A count of places is a read of `place_counts`, not a scan.** Triggers on `places` keep it by
   source and read state; `counts` scanned the whole table before, 20 to 30 ms on HVSC, four times a
   second while reading.
@@ -137,9 +197,33 @@ owns no opinion about what a valid settings record is.
   a query waits for neither a read of the collection nor a checkpoint. It sees what the writer has committed
   when the query starts, which is every change `collection-changed` has announced. `Collection.tree`, `rows`
   and `subtunes` stay synchronous on the writer's connection for `:memory:` databases, the specs and
-  `serveCollection`'s default; a database file in the process goes through the worker. Each query is one SQLite call:
-  slicing one would let the collection change under the page. The worker's `cache_size` and `mmap_size` are the
-  writer's; a change to `openAndMigrate`'s pragmas is a change to `query.worker.ts` too.
+  `serveCollection`'s default; a database file in the process goes through the worker. The worker takes the
+  writer's `cache_size` and `mmap_size` from `useLargeCache` (`store.ts`).
+- **One request, one state.** A query is several statements, a search many, and the writer commits every few
+  milliseconds during a read or a fill: counts would disagree with rows, and a reused `rowid` could name another
+  tune between two steps. The worker answers each `tree` and `rows` request inside one `BEGIN` … `COMMIT`, ended
+  in a `finally`. In-thread needs none: it is synchronous on the writer's connection. Step a statement's rows with
+  `for…of`, which closes it when a step throws; an iterator stepped by hand and left open goes on reading the old
+  state after `COMMIT`, with no error.
+- **In the query worker a search's result is kept until a change is announced,** not until the next commit: a read
+  commits many times a second, and each question would work a broad search out again, hundreds of ms of it.
+  `createQueryWorker`'s `announce()` raises a counter in shared memory, and `process.ts` calls it from
+  `onCollectionChanged`, subscribed before any link is served, so it is raised before a page hears of the change.
+  Matches and totals are then as old as the last announcement (one every 2 s at most), and a count worked out later
+  is kept too. **Every write that changes which tunes match must end in `dataChanged()` (`collection.ts`),** or the
+  old result lasts until the text changes. `tunes.rowid`, `places.id` and `index_nodes.id` are all given out again,
+  so what a kept result reads later is checked: a `rowid` counts only while it has the hash it had, a row under
+  Sources only while its place holds the tune, and a node's listing is kept by its ref as well as its id. Rows are
+  joined by hash, so a removed tune is never listed. A node's count is kept by id alone: a node that took a gone
+  one's id can show its count in the tree until the announcement.
+- **SQLite cannot be interrupted, so a search is cut into steps.** The searcher asks `abandoned` between
+  statements, between a statement's rows and every `ITEMS_PER_ASK` items of a long loop of its own, and throws
+  `SearchAbandoned`, keeping nothing half-made; `queries.ts` does the same as `tree` lists a node's children and
+  between the rows of a search's page. No step is bounded: on all of HVSC (61,722 tunes) the longest measured was
+  18 ms (opening Composers with `c`), and 37 ms on a busy machine. Ask as often in new work (`bench-library.mjs`
+  reports the longest step). The client numbers the searches in a `SharedArrayBuffer`, raised before it posts a
+  request with a different text, and the worker fails a `tree` or `rows` request with an old number. `subtunes` is
+  never abandoned, nor is anything in-thread.
 - **A tune with two places is a row for each under Sources, and the sort index has one entry for it.** A page is read
   by tune and its place looked up after, which is right only if no tune has two places in the node. `sk_folder_id`
   is the folder of the first place, so it answers for a node only while no two places share a hash anywhere
@@ -160,14 +244,24 @@ owns no opinion about what a valid settings record is.
   `realpath` on both the root and the target, not a string prefix test.
 - **A tune is its file's MD5.** The reader hashes the bytes it parses and must agree with
   `libs/tunes`'s `md5Hex`; a different hash re-keys every tune and orphans what hangs off them.
-- **A place that could not be read has no hash.** It is `failed`, counts as read, is not a tune in
-  `SourceInfo.tunes`, and goes back to `pending` at the next catch-up.
+- **A place that could not be read is not one of its tune's places.** It is `failed`, counts as read,
+  is not a tune in `SourceInfo.tunes`, and goes back to `pending` at the next catch-up. One read
+  before keeps its old hash, and so its tune; the hooks run so that its file name is no longer
+  searched.
 - **Removing a source answers once it is hidden, and deletes in the background.** `removeSource`
-  marks the row `removing`, drops the runtime and replies (a core request times out after 5 s). With
-  no other source's places, everything then goes in one transaction; otherwise places go first and
-  the row last, in time slices with `collection-changed` as they go, which takes minutes for an
-  HVSC-sized source. A start that finds a `removing` row finishes the delete in `resume()` instead
-  of reading the source again.
+  marks the row `removing`, drops the runtime and replies (a core request times out after 5 s). A row
+  at a time costs about 4 ms for each place that goes (minutes for an HVSC-sized source); at once
+  costs about 0.2 ms for each that stays (seconds). `worthRemovingAtOnce` picks: more than 50 places
+  and more than a 25th of what other sources hold go at once, on the removal worker; the rest go a few
+  rows at a time with `collection-changed` as they go. The `sources` row and `hvsc_roots` go last
+  either way. If the worker fails, the removal is logged and finished by rows: it is always finished.
+  One cut short by a shutdown committed nothing, and a start that finds a `removing` row finishes it
+  in `resume()` instead of reading the source again. Without a `removeAtOnce` option (specs,
+  `:memory:`) the transaction runs on the collection's own connection.
+- **Ending a thread takes effect between SQLite statements, and so does freeing the database.** In
+  `remove-at-once.ts` each index's SQL and each table's copy is a statement of its own; do not join
+  them. One statement can still hold the database 1 to 2 s after the thread is told to end, which is why
+  `apps/desktop` gives storage longer to stop than playback.
 - **A file past 4 MB is not read.** The reader marks its place `failed` (retried at each catch-up, which
   costs no read) rather than loading it whole; it is not a tune.
 - **The hook runs inside the transaction.** A throw rolls the change back and fails the job that made
@@ -179,7 +273,11 @@ owns no opinion about what a valid settings record is.
   parsed is recorded `unreadable` in `hvsc_documents` and retried only when its size or time moves.
   Parsing and writing run in slices of about 8 ms; keep them so, `STIL.txt` is several MB.
 - **The join fills `subtunes.stil_*`, `subtune_covers` and `tune_hvsc`,** in the hook, from Songlengths
-  by hash and STIL by HVSC path. `stil_title` and `stil_artist` are the subtune's first cover; the
+  by hash and STIL by HVSC path. A composer's own song is not a cover: a credit whose artist is the
+  subtune's composer (STIL's author, else the header's, without a handle in brackets) keeps the song
+  and a blank artist, which the Covers nodes, the artist key and the rows all pass over. A re-join of
+  every tune is owed while `hvsc_documents` has its `join` row, so a quit cannot lose one; a change to
+  what the join writes adds that row in a migration. `stil_title` and `stil_artist` are the subtune's first cover; the
   covers table holds a medley whole. A length the join took from Songlengths is not put back to the
   header's when a later release drops the hash; a re-read of the file does.
 
@@ -197,6 +295,10 @@ owns no opinion about what a valid settings record is.
   fires?** Whatever joins on those tables or hooks in (the tree, rows and subtunes queries, the STIL
   join) reads the old shape with no compile error and answers stale or wrong counts. Add a
   migration, and update every reader and hook in the same change.
+- **Added an index or a trigger on a table in `remove-at-once.ts`'s `TUNE_TABLES`?** It drops and
+  recreates their indexes from `sqlite_master` on the removal worker's connection, which registers no
+  SQL function: an index using one (`sort_text`) fails there, and the removal falls back to minutes of
+  rows. A delete trigger on one of those tables stops SQLite emptying it without visiting its rows.
 - **Changed `Source`?** `folder-source.ts` is its only implementation today and a later source will
   follow it; `collection.ts` calls every member. Change them together and run the collection specs.
 - **Changed the process's environment inputs or its `connect` (`peer`, port) and `shutdown` messages?** `apps/desktop`
@@ -205,7 +307,11 @@ owns no opinion about what a valid settings record is.
   the same change. Detail: [`apps/desktop/AGENTS.md`](../desktop/AGENTS.md).
 - **Changed a key expression in `index/queries.ts`, or a `tunes_by_*` index?** The two are one thing: the
   index is only used when its expressions are the query's. Change them together, in a new migration that
-  drops and recreates the indexes, and run the bench.
+  drops and recreates the indexes, and run the bench. The searcher reads every tune's `sid_hash` and
+  `sk_members` off `tunes_by_title` without touching a row.
+- **Changed what a search row is made of (`search-index.ts`, or core's `searchReadings` or
+  `searchKey`)?** Rows already stored keep their old words until their tune is touched: add a migration
+  that empties `search` and `search_tunes`, which the fill at the next start writes again.
 - **Changed what `sortKeysOf` stores?** The indexes stand, but rows already stored keep their old key until
   something touches them: add a migration that updates the rows it affects.
 - **Changed a bucket id, or added a bucket or a grouping, in `index/groupings.ts`?** `BUCKET_ORDER` is both the
@@ -227,6 +333,7 @@ pnpm --filter @live-sid/storage build
 pnpm --filter @live-sid/storage test
 pnpm --filter @live-sid/storage typecheck
 node apps/storage/scripts/bench-collection.mjs <C64Music>   # after build; reads the folder (minutes), prints a JSON report, exits 1 over 50 ms
+node apps/storage/scripts/bench-library.mjs <live-sid.db> [--only removal|fill|search]   # after build; times a copy of the library, prints JSON
 ```
 
 ## Further reading

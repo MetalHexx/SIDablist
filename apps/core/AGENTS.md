@@ -12,8 +12,10 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
 - `model/` — the stored records and their defaults, and `normalizeSnapshot`, the one reader of
   whatever storage held.
 - `collection/` — the collection's records (sources, tree nodes, file rows, selection, Library
-  settings), the grouping and column lists, and `nodeKey`/`sameNode`, which are how a node is
-  compared.
+  settings), the grouping and column lists, `nodeKey`/`sameNode`, which are how a node is compared,
+  and `search`, which folds text and reads the search box into terms. Storage and the page share it,
+  so what is indexed and what is queried fold alike. `ALL_NODE` is the whole collection: a node but
+  not a grouping, so `GroupingId`, `GROUPINGS` and the Library settings do not hold it.
 - `layout/`, `keys/`, `devices/` — pure rules over those records. No timers, no I/O.
 - `messages/` — the message unions both processes speak, `Link`, and the adapters from a real port.
 - `player/` — `PlayerState`, and the rules over it: `playerDevice` (which device plays), `playability`
