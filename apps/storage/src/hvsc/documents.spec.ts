@@ -191,6 +191,30 @@ describe('joining a tune to HVSC', () => {
     expect(subtunesOf(db, hash).map((row) => row['length_ms'])).toEqual(FIVE_LENGTHS_MS);
   });
 
+  it('takes no HVSC path from a place that failed to read', { timeout: 20_000 }, async () => {
+    const root = join(base, 'C64Music');
+    // Songlengths does not list this rip, so only a place inside HVSC gives it a path.
+    const rip = withTitle(fiveSubtunes(), 'Other rip');
+    writeHvsc(root, { tune: rip });
+    put(join(base, 'loose', 'copy.sid'), rip);
+    const { db, collection } = open();
+    const hvscPath = () =>
+      db.prepare('SELECT path FROM tune_hvsc WHERE sid_hash = ?').get(md5(rip));
+
+    await collection.addFolder(root);
+    await settled(collection);
+    await collection.addFolder(join(base, 'loose'));
+    await settled(collection, 1);
+    expect(hvscPath()).toEqual({ path: `/${TUNE}` });
+
+    // Past the reader's size limit, so the copy inside HVSC fails to read.
+    put(join(root, ...TUNE.split('/')), new Uint8Array(4 * 1024 * 1024 + 1));
+
+    await vi.waitFor(() => expect(hvscPath()).toBeUndefined(), { timeout: 8000, interval: 15 });
+    expect(subtunesOf(db, md5(rip)).every((row) => row['stil_title'] === null)).toBe(true);
+    expect(coversOf(db, md5(rip))).toEqual([]);
+  });
+
   it('re-joins tunes already read when the documents land later, inside the batch transaction', async () => {
     const root = join(base, 'C64Music');
     const hash = writeHvsc(root);

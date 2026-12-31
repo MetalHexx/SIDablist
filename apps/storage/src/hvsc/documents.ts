@@ -193,7 +193,8 @@ export function createDocuments(options: DocumentsOptions): Documents {
   );
   const selectPlaceRoots = db.prepare(
     `SELECT p.path AS place, r.strip AS strip, r.add_prefix AS add_prefix
-     FROM places p JOIN hvsc_roots r ON r.source = p.source WHERE p.sid_hash = ?`,
+     FROM places p JOIN hvsc_roots r ON r.source = p.source
+     WHERE p.sid_hash = ? AND p.read_state = 'read'`,
   );
   const selectStil = db.prepare(
     'SELECT subtune, author, name, comment FROM hvsc_stil WHERE path = ?',
@@ -217,7 +218,7 @@ export function createDocuments(options: DocumentsOptions): Documents {
        stil_composer = ?, stil_comment = ?, stil_name = ? WHERE sid_hash = ? AND subtune = ?`,
   );
 
-  /** The tune's path in HVSC: its Songlengths entry first, else a place inside a detected root. */
+  /** The tune's path in HVSC: its Songlengths entry first, else a read place inside a detected root. */
   function hvscPathOf(hash: string, listed: string | null): string | null {
     if (listed) return listed;
     for (const row of selectPlaceRoots.all(hash)) {
