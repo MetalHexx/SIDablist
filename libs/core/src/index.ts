@@ -120,6 +120,7 @@ export { type CrossingLines, type CrossingReserve } from './timeline/crossing-ca
 export {
   type SavedPlayerState,
   type SidPlayer,
+  type TuneStart,
   type VarispeedRateSource,
 } from './player/sid-player.js';
 export { type DeliveryBatch, createDeliveryBatch } from './player/delivery-history.js';

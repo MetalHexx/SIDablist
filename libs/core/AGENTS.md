@@ -67,6 +67,10 @@ The public surface is `src/index.ts`; nothing outside it is meant to be imported
   `getShadowTicks`) is a second count that moves a frame a tick while playing, wherever the
   playhead goes, and is pulled like `getPosition()`; `land` and `landOnShadow` put the playhead on
   a frame the register record covers, playing from the record while the machine is rebuilt ahead.
+  So that the thread that plays never runs an init or a long replay, `loadTune` takes a `TuneStart`
+  (init run elsewhere, plus any images the host holds), `placeAt` puts a player that is not playing
+  on an image, and `runSilently` moves it on through `onTick` without sending, bounded by the host
+  with `lastCallCycles`; `resendRegisters` marks every register dirty.
 - `replay/` — runs frames ahead of the playhead for analysis, on the main thread or a worker.
 - `conformance/` — `SINK_CONFORMANCE_CASES`, the suite any `SidSink` implementation runs against
   itself, and `SINK_REPLACE_CASES`, the part of it a sink with no clock can run alone.
@@ -134,7 +138,7 @@ The public surface is `src/index.ts`; nothing outside it is meant to be imported
   offsets, the running loop with its queued jump, its settings, a pending change and the images they
   hold, the track structure and the track loop's entry image, the hand-offs landed, the crossing
   pool, the shadow, and the hand (varispeed, rate source, the handback, the gate-off owed). Out:
-  what only reports (stats, the delivery history, snapshots), what the host owns (its clock, sink,
+  what only reports (stats, `lastCallCycles`, the delivery history, snapshots), what the host owns (its clock, sink,
   the rate source's own state, the transport), what the tune alone determines (prepared images,
   declared frames, the entry-image cache), and the tokens that tell a late answer from a current one
   (`handbackGeneration`, `varispeedRun`, `clockStarts`, `imageVersions`, the pool's stamps), which
@@ -203,10 +207,22 @@ The public surface is `src/index.ts`; nothing outside it is meant to be imported
   history never shows it; do not widen the engine to track more. The request lives on the
   coordinator, not on `TuneSession`: `session.load` builds a new `RegisterFrame`.
 - **A lap is not a discontinuity; a landing is.** The history restarts where the playhead goes
-  somewhere else (load, stop, a fresh play, a subtune change, a restore, a queued-jump hand-off) and
-  nowhere a lap, pause, resume or varispeed entry or exit passes through. Restart in the arrow handed
-  to `createTuneSession`, in `enforceLoop`'s `'handed-off'` branch and in `land`, before
-  `queueResync()` — never inside `queueResync()` itself, which the `'looped'` branch also calls.
+  somewhere else (load, stop, a fresh play, a subtune change, a restore, a queued-jump hand-off,
+  `placeAt`, a silent run) and nowhere a lap, pause, resume or varispeed entry or exit passes through.
+  Restart in the arrow handed to `createTuneSession`, in `enforceLoop`'s `'handed-off'` branch, in
+  `land`, in `placeAt` and in `runSilently`, ahead of what follows — never inside `queueResync()`,
+  which the `'looped'` branch also calls.
+- **A `TuneStart` image is taken on trust.** One from another file or subtune, or taken with a voice
+  muted, plays wrong with no error: `TuneSession.initSubtune` restores it where it would run init, and
+  nothing in a `MachineSnapshot` says which tune it came from. It holds register values, not init's
+  writes, so the first frame after it can order writes differently from a run init, and lacks a
+  control register init wrote twice. A held image is handed to a lap the same way.
+- **A silent run is `onTick` with no due time.** `runSilently` passes `dueAtMs` null, and that is all
+  that keeps the frame from the sink, the counters, the shadow and `keepFrameInputs`. A new send or
+  count on the tick path goes through `deliver` or checks it; a bare `this.sink.deliver*` sends from a
+  silent run. `queueResync` is told the run is silent, since a paused player's resync goes out at
+  once otherwise, and such a player can be left owing a lap's gate-off: a new way to move the
+  position while not playing clears `gateOffOwed`.
 - **A wrap falls due one frame before the end it wraps at, not at it.** Every re-entry — a lap, a
   queued hand-off, a repeating track's wrap — owes the stream a gate-off in a tick of its own, and
   `create-sid-player.ts` hands the tracker that lead (`REENTRY_GATE_OFF_FRAMES`, exported by
@@ -496,7 +512,8 @@ rate` specs in `player/create-sid-player.spec.ts` catch it.
   `seekToFrame`.** `ActiveLoopTracker.advance` reports `due-unheld` for a wrap that would replay
   frames from the anchor ring, and `enforceLoop` then moves the record position to the loop's start
   and owes the lap's resync, starting a handback in live play or carrying on the one under way. It
-  runs the seek only when the record does not cover the start. The track's own wrap to frame 0 is a
+  runs the seek only when the record does not cover the start, or in a silent run of a player that
+  is not playing, which gets no ticks to play the record with. The track's own wrap to frame 0 is a
   pure restore of the ring's seed and stays a `looped`. A lap on the record owes the stream a gate-off
   that leaves the position where it is, as every other lap does, and is not a discontinuity.
 - **A landing is a jump, and its gate-off is a varispeed tick's to honour.** `land` restarts the
@@ -661,6 +678,11 @@ rate` specs in `player/create-sid-player.spec.ts` catch it.
   lands its commands through these, and a change that moves them leaves a deck whose rewound frames
   differ from straight play, with no compile error. Run `pnpm --filter @sidablist/dj test`, whose
   rewind-exactness spec catches it. Detail: [`libs/dj/AGENTS.md`](../dj/AGENTS.md).
+- **Changed `loadTune`'s `start`, `placeAt`, `runSilently`, `resendRegisters` or `lastCallCycles`?**
+  `libs/dj`'s decks rest on all of these, so a change in what one leaves on the player (position,
+  transport, the gate-off owed, dirty registers) puts a deck out with no compile error. Run
+  `player/create-sid-player.start.spec.ts` and `pnpm --filter @sidablist/dj test`. Detail:
+  [`libs/dj/AGENTS.md`](../dj/AGENTS.md).
 - **Changed `TimeSource` or `EngineLog` (`ports/time.ts`, `ports/log.ts`)?** `libs/node-midi`'s port
   options take both: `NodeMidiPortOptions.time` is the timeline every `send` timestamp is on, and a
   full lane or a failing listing is reported to the log. A changed meaning of `now()` shifts every
