@@ -273,7 +273,11 @@ owns no opinion about what a valid settings record is.
   parsed is recorded `unreadable` in `hvsc_documents` and retried only when its size or time moves.
   Parsing and writing run in slices of about 8 ms; keep them so, `STIL.txt` is several MB.
 - **The join fills `subtunes.stil_*`, `subtune_covers` and `tune_hvsc`,** in the hook, from Songlengths
-  by hash and STIL by HVSC path. `stil_title` and `stil_artist` are the subtune's first cover; the
+  by hash and STIL by HVSC path. A composer's own song is not a cover: a credit whose artist is the
+  subtune's composer (STIL's author, else the header's, without a handle in brackets) keeps the song
+  and a blank artist, which the Covers nodes, the artist key and the rows all pass over. A re-join of
+  every tune is owed while `hvsc_documents` has its `join` row, so a quit cannot lose one; a change to
+  what the join writes adds that row in a migration. `stil_title` and `stil_artist` are the subtune's first cover; the
   covers table holds a medley whole. A length the join took from Songlengths is not put back to the
   header's when a later release drops the hash; a re-read of the file does.
 

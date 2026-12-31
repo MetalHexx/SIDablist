@@ -1,6 +1,6 @@
 import { readFile, stat } from 'node:fs/promises';
 import type { DatabaseSync } from 'node:sqlite';
-import type { SourceId } from '@live-sid/core';
+import { searchKey, type SourceId } from '@live-sid/core';
 import { decodeWindows1252 } from '@sidablist/core';
 import { createWriteTurns, type WriteTurns } from '../collection/slices.js';
 import type { Tables, TunesChangedHook } from '../collection/tables.js';
@@ -55,6 +55,12 @@ const MAX_DOCUMENT_BYTES = 256 * 1024 * 1024;
 const SWEEP_STEP = 2000;
 /** Tunes re-joined per transaction. */
 const JOIN_BATCH = 50;
+/**
+ * The row of `hvsc_documents` that says every tune is owed a re-join. It is written before the
+ * document that owes it is recorded and deleted when the re-join ends, so a quit between the two
+ * leaves it for the next walk.
+ */
+const JOIN_OWED = 'join';
 
 const yieldToLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 const reasonOf = (error: unknown): string =>
@@ -111,6 +117,8 @@ async function drain<T>(
 
 const text = (value: unknown): string => String(value);
 const maybeText = (value: unknown): string | null => (value === null ? null : String(value));
+/** A name folded, without a handle in brackets: how a cover's artist and a composer are compared. */
+const nameKey = (name: string): string => searchKey(name.replace(/\([^)]*\)/g, ''));
 
 /** The stored documents, and the join of tunes to them. See the module specs for the rules. */
 export function createDocuments(options: DocumentsOptions): Documents {
@@ -130,6 +138,7 @@ export function createDocuments(options: DocumentsOptions): Documents {
   }
 
   const selectDocument = db.prepare('SELECT * FROM hvsc_documents WHERE name = ?');
+  const deleteDocument = db.prepare('DELETE FROM hvsc_documents WHERE name = ?');
   const putDocument = db.prepare(
     `INSERT INTO hvsc_documents (name, state, release, origin, signature) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT (name) DO UPDATE SET state = excluded.state, release = excluded.release,
@@ -176,7 +185,9 @@ export function createDocuments(options: DocumentsOptions): Documents {
     'INSERT OR IGNORE INTO hvsc_roots (source, strip, add_prefix) VALUES (?, ?, ?)',
   );
 
-  const selectTune = db.prepare('SELECT readable, songs, start_song FROM tunes WHERE sid_hash = ?');
+  const selectTune = db.prepare(
+    'SELECT readable, songs, start_song, composer FROM tunes WHERE sid_hash = ?',
+  );
   const selectSonglength = db.prepare(
     'SELECT path, lengths_ms FROM hvsc_songlengths WHERE md5 = ?',
   );
@@ -250,12 +261,18 @@ export function createDocuments(options: DocumentsOptions): Documents {
       if (covers.length === 0 && wholeFile) {
         covers = quoted.filter((row) => Number(row['subtune']) === 0);
       }
+      // A composer's own song is not a cover: the credit keeps the song's name, not the artist.
+      const author = maybeText(fields?.['author'] ?? whole?.['author'] ?? null);
+      const composer = nameKey(author ?? text(tune['composer']));
+      covers = covers.map((row) =>
+        composer !== '' && nameKey(text(row['artist'])) === composer ? { ...row, artist: '' } : row,
+      );
       const first = covers[0];
       updateSubtune.run(
         lengths[subtune - 1] ?? null,
         first === undefined || text(first['song']) === '' ? null : text(first['song']),
         first === undefined || text(first['artist']) === '' ? null : text(first['artist']),
-        maybeText(fields?.['author'] ?? whole?.['author'] ?? null),
+        author,
         maybeText(fields?.['comment'] ?? whole?.['comment'] ?? null),
         maybeText(fields?.['name'] ?? whole?.['name'] ?? null),
         hash,
@@ -372,6 +389,7 @@ export function createDocuments(options: DocumentsOptions): Documents {
     }
     await turns.turn();
     if (stopped()) return 'stopped';
+    if (state === 'read') putDocument.run(JOIN_OWED, 'owed', 0, '', '');
     putDocument.run(name, state, release, file, signature);
     return state;
   }
@@ -455,7 +473,6 @@ export function createDocuments(options: DocumentsOptions): Documents {
     if (stopped()) return;
     const rootsChanged = replaceRoots(source.id, roots);
 
-    let loaded = false;
     const releases = await Promise.all(
       roots.map(async (root): Promise<ReleaseRead> =>
         root.releaseFile === null
@@ -487,11 +504,13 @@ export function createDocuments(options: DocumentsOptions): Documents {
         if (!wanted(name, release, signature)) continue;
         const outcome = await load(name, file, release, signature, stopped);
         if (outcome === 'stopped') return;
-        if (outcome === 'read') loaded = true;
       }
     }
-    if (loaded) await rejoinAll(stopped);
-    else if (rootsChanged) await rejoinSource(source.id, stopped);
+    if (selectDocument.get(JOIN_OWED) !== undefined) {
+      await rejoinAll(stopped);
+      await turns.turn();
+      if (!stopped()) deleteDocument.run(JOIN_OWED);
+    } else if (rootsChanged) await rejoinSource(source.id, stopped);
   }
 
   return {

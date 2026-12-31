@@ -3,9 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
+import { ALL_NODE } from '@live-sid/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCollection, type Collection } from '../collection/collection.js';
-import { MASTER_AND_SERVANT, sidBytes, withTitle } from '../__fixtures__/sids.js';
+import { MASTER_AND_SERVANT, sidBytes, withHeader, withTitle } from '../__fixtures__/sids.js';
 import { openDatabase } from '../store.js';
 import { SONGLENGTHS_EXCERPT, STIL_EXCERPT, windows1252Bytes } from './__fixtures__/documents.js';
 
@@ -216,6 +217,154 @@ describe('joining a tune to HVSC', () => {
     );
     expect(hooked.some((call) => call.hashes.includes(hash) && call.inTransaction)).toBe(true);
     await vi.waitFor(() => expect(changes).toHaveBeenCalled());
+  });
+});
+
+describe("a composer's own song", () => {
+  const stil = windows1252Bytes(`/${TUNE}
+(#1)
+  TITLE: Old Tune
+ ARTIST: jo bjerre
+(#2)
+  TITLE: Theirs
+ ARTIST: Depeche Mode
+(#3)
+  TITLE: Ours
+ ARTIST: Jo Bjerre & Someone
+(#4)
+ AUTHOR: Guest Writer
+  TITLE: Guest Song
+ ARTIST: Guest Writer
+(#5)
+  TITLE: Earlier
+ ARTIST: Jo Bjerre
+  TITLE: Borrowed
+ ARTIST: Kraftwerk
+`);
+  /** The header names the composer with a handle, which the artist credit leaves out. */
+  const tune = (): Uint8Array => withHeader(fiveSubtunes(), { author: 'Jo Bjerre (JB)' });
+  const artistsByCover = [
+    ['Old Tune', ''],
+    ['Theirs', 'Depeche Mode'],
+    ['Ours', 'Jo Bjerre & Someone'],
+    ['Guest Song', ''],
+    ['Earlier', ''],
+    ['Borrowed', 'Kraftwerk'],
+  ];
+  const covers = (db: DatabaseSync) =>
+    coversOf(db, md5(tune())).map((row) => [row['song'], row['artist']]);
+
+  it('is not a cover, and is still found by its name', async () => {
+    const root = join(base, 'C64Music');
+    writeHvsc(root, { stil, tune: tune() });
+    const { db, collection } = open();
+
+    await collection.addFolder(root);
+    await settled(collection);
+
+    expect(covers(db)).toEqual(artistsByCover);
+    expect(subtunesOf(db, md5(tune())).map((row) => row['stil_artist'])).toEqual([
+      null,
+      'Depeche Mode',
+      'Jo Bjerre & Someone',
+      null,
+      null,
+    ]);
+    // The artists with a place under Covers.
+    expect(
+      db
+        .prepare("SELECT label FROM index_nodes WHERE grouping = 'covers' AND parent = 0")
+        .all()
+        .map((row) => row['label'])
+        .sort(),
+    ).toEqual(['Depeche Mode', 'Jo Bjerre & Someone', 'Kraftwerk']);
+    await vi.waitFor(() => {
+      const found = collection.rows({
+        node: ALL_NODE,
+        search: '"old tune"',
+        sort: null,
+        offset: 0,
+        limit: 10,
+      });
+      expect(found.total).toBe(1);
+    });
+  });
+
+  it(
+    'stops being one in a library from before, at the next start',
+    { timeout: 20_000 },
+    async () => {
+      const dbPath = join(base, 'library.db');
+      const root = join(base, 'C64Music');
+      writeHvsc(root, { stil, tune: tune() });
+      const first = openDatabase(dbPath);
+      const before = createCollection(first, fast);
+      await before.addFolder(root);
+      await settled(before);
+      // As the version before left it: the composer credited as the artist.
+      first.exec(`
+      UPDATE subtune_covers SET artist = 'Jo Bjerre' WHERE artist = '';
+      DELETE FROM hvsc_documents WHERE name = 'join';
+      PRAGMA user_version = 12`);
+      before.close();
+      first.close();
+
+      const db = openDatabase(dbPath);
+      const collection = createCollection(db, fast);
+      cleanups.push(() => {
+        collection.close();
+        db.close();
+      });
+      collection.resume();
+
+      await vi.waitFor(() => expect(covers(db)).toEqual(artistsByCover), { timeout: 8000 });
+    },
+  );
+});
+
+describe('a re-join cut short', () => {
+  it('is finished at the next start', { timeout: 20_000 }, async () => {
+    const dbPath = join(base, 'library.db');
+    const hash = md5(fiveSubtunes());
+    put(join(base, 'loose', 'copy.sid'), fiveSubtunes());
+    // HVSC's documents and no tune of its own, so only the re-join can bring them to the copy.
+    const root = join(base, 'C64Music');
+    writeHvsc(root);
+    rmSync(join(root, ...TUNE.split('/')));
+
+    const first = openDatabase(dbPath);
+    const before = createCollection(first, fast);
+    await before.addFolder(join(base, 'loose'));
+    await settled(before);
+    let cut = false;
+    before.onTunesChanged(() => {
+      cut = true;
+      throw new Error('the app quit here');
+    });
+    await before.addFolder(root);
+    await vi.waitFor(() => expect(cut).toBe(true), { timeout: 8000, interval: 15 });
+    expect(subtunesOf(first, hash).every((row) => row['stil_title'] === null)).toBe(true);
+    before.close();
+    first.close();
+
+    const db = openDatabase(dbPath);
+    const collection = createCollection(db, fast);
+    cleanups.push(() => {
+      collection.close();
+      db.close();
+    });
+    collection.resume();
+
+    await vi.waitFor(
+      () =>
+        expect(subtunesOf(db, hash).map((row) => row['stil_title'])).toEqual(
+          [1, 2, 3, 4, 5].map((n) => `Song ${n}`),
+        ),
+      { timeout: 8000 },
+    );
+    expect(
+      db.prepare("SELECT COUNT(*) AS n FROM hvsc_documents WHERE name = 'join'").get(),
+    ).toEqual({ n: 0 });
   });
 });
 

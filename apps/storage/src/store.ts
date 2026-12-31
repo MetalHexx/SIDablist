@@ -335,6 +335,11 @@ const MIGRATIONS: readonly string[] = [
   // row goes, for the fill to write again. `delete-all` empties FTS5 without visiting its rows.
   `INSERT INTO search (search) VALUES ('delete-all');
    DELETE FROM search_tunes;`,
+  // A composer's own song is no longer a cover, which the STIL join decides: every tune is owed one
+  // again, by the row of `hvsc_documents` that `hvsc/documents.ts` leaves while a re-join is owed.
+  `INSERT INTO hvsc_documents (name, state, release, origin, signature)
+     SELECT 'join', 'owed', 0, '', '' WHERE EXISTS (SELECT 1 FROM hvsc_documents)
+     ON CONFLICT (name) DO NOTHING;`,
 ];
 
 const RECORD_KEYS = ['settings', 'layout', 'window'] as const;
