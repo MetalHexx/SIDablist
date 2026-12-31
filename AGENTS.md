@@ -15,6 +15,7 @@ Filled in as libraries land — a module missing from this table is a module no 
 | Module               | Owns                                                                                                                                                                                                                                                                                        | Detail                                                           |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | `libs/core`          | The timeline engine: parsing a `.sid` file (PSID and RSID, header versions 1 to 5), running a tune's own 6502 code and turning its register writes into `SidFrame`s.                                                                                                                        | [`libs/core/AGENTS.md`](./libs/core/AGENTS.md)                   |
+| `libs/clock`         | The musical clock: a tempo, a beat and a bar, and when the next line falls, led by one source at a time.                                                                                                                                                                                    | [`libs/clock/AGENTS.md`](./libs/clock/AGENTS.md)                 |
 | `libs/asid`          | The ASID wire format and its MIDI scheduling — one `SidSink` implementation.                                                                                                                                                                                                                | [`libs/asid/AGENTS.md`](./libs/asid/AGENTS.md)                   |
 | `libs/node-midi`     | The native MIDI transport under Node: lists outputs without opening them, opens one on request, and releases each scheduled packet at its moment from a release thread of its own. `libs/asid`'s `MidiOutputPort` for a host that is not a browser.                                         | [`libs/node-midi/AGENTS.md`](./libs/node-midi/AGENTS.md)         |
 | `libs/analysis`      | Turns a scanned tune's register stream into its persisted `TuneIndexRecord` — the detectors, plus the scan ladder that decides how deep to scan — and the frame arithmetic over a beat grid, the loop-editing math and BPM.                                                                 | [`libs/analysis/AGENTS.md`](./libs/analysis/AGENTS.md)           |
@@ -32,18 +33,19 @@ Filled in as libraries land — a module missing from this table is a module no 
 
 These hold across every module, and no single module can own them.
 
-### `libs/core` has zero runtime dependencies
+### `libs/core` and `libs/clock` have zero runtime dependencies
 
-Not an aspiration — a checked property. CI builds _and tests_ `core` with nothing else installed.
-If a change to core seems to need a package, either the change is wrong or the boundary moved, and
-moving the boundary is a decision rather than an import.
+Not an aspiration — a checked property. CI builds _and tests_ each of them with nothing else
+installed. If a change to either seems to need a package, either the change is wrong or the boundary
+moved, and moving the boundary is a decision rather than an import.
 
-### `libs/core` touches no browser global
+### `libs/core` and `libs/clock` touch no browser global
 
 No `window`, `document`, `navigator`, `localStorage`, and no `performance`, `console` or
-`new Worker(...)` in `libs/core/src`, `libs/asid/src` or `libs/dj/src` outside specs: time, the log and the worker
-come from the host. Everything environmental arrives through an injected port. Lint enforces it; the no-dependency CI build catches what lint misses. A library
-that quietly assumes a browser cannot run under Node, under Electron, or in a test without one.
+`new Worker(...)` in `libs/core/src`, `libs/clock/src`, `libs/asid/src` or `libs/dj/src` outside
+specs: time, the log and the worker come from the host. Everything environmental arrives through an
+injected port. Lint enforces it; the no-dependency CI build catches what lint misses. A library that
+quietly assumes a browser cannot run under Node, under Electron, or in a test without one.
 `libs/node-midi` holds to the four browser names (`window`, `document`, `navigator`, `localStorage`)
 only, because it is a host adapter that reads `performance` and builds a `Worker` by design.
 
