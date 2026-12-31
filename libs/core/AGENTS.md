@@ -85,8 +85,8 @@ The public surface is `src/index.ts`; nothing outside it is meant to be imported
   platform.** Time comes from the injected `TimeSource`, rejected input and failures go to the
   optional `EngineLog` (absent means silent), and `createWorkerReplayRunner` requires its worker
   factory. `eslint.config.mjs` enforces it: `performance`, `Date`, timers, `console`, `process`,
-  `globalThis`, `self`, `fetch` and `Buffer` are restricted globals, `new Worker(...)` and `node:*`
-  imports are banned under `libs/core/src` (specs, `testing/` and the three files outside the main
+  `globalThis`, `self`, `fetch` and `Buffer` are restricted globals, `new Worker(...)` and Node
+  builtin imports are banned under `libs/core/src` (specs, `testing/` and the three files outside the main
   path by design excepted).
 - A new field on `PlayerSnapshot` or `PlayerStats` lands inside an existing named group, never as
   a new flat top-level property — see either interface's own doc comment for why.
@@ -418,10 +418,11 @@ The public surface is `src/index.ts`; nothing outside it is meant to be imported
   one order everywhere (`imageAt`): the buffer, the prepared images, the four-entry cache, then the
   slots.
 - **A loop set ahead of the playhead in live play is armed by the tick that reaches its start, not by
-  a replay.** Nothing is requested for it; a jump that puts the playhead on or past the start without
+  a replay.** Nothing is requested for it, unless the host holds an image there (`TuneStart.held`),
+  which is taken as the loop is armed; a jump that puts the playhead on or past the start without
   crossing it leaves the loop with no entry image, and its first wrap falls back to the main-thread
   seek. At or behind the playhead, in varispeed and in a handback, `setActiveLoop` still requests the
-  replay. A change named by `changeLoopAt` skips this arming, since its image may be the buffer.
+  replay when the host holds none. A change named by `changeLoopAt` skips this arming, since its image may be the buffer.
 - **`holdsImageAt` reads wider than `queueJump` and `setJumpTargets` do.** A queued jump holds its
   image by reference until it lands, and a crossing slot is recycled, so those two look only in the
   prepared images and the cache; a frame held only at a crossing still costs a replay there.
@@ -679,10 +680,10 @@ rate` specs in `player/create-sid-player.spec.ts` catch it.
   differ from straight play, with no compile error. Run `pnpm --filter @sidablist/dj test`, whose
   rewind-exactness spec catches it. Detail: [`libs/dj/AGENTS.md`](../dj/AGENTS.md).
 - **Changed `loadTune`'s `start`, `placeAt`, `runSilently`, `resendRegisters` or `lastCallCycles`?**
-  `libs/dj`'s decks rest on all of these, so a change in what one leaves on the player (position,
-  transport, the gate-off owed, dirty registers) puts a deck out with no compile error. Run
-  `player/create-sid-player.start.spec.ts` and `pnpm --filter @sidablist/dj test`. Detail:
-  [`libs/dj/AGENTS.md`](../dj/AGENTS.md).
+  No other package uses these yet, so a change in what one leaves on the player (position,
+  transport, the gate-off owed, dirty registers) shows only in
+  `player/create-sid-player.start.spec.ts`. Run it. Detail:
+  [`player/sid-player.ts`](./src/player/sid-player.ts).
 - **Changed `TimeSource` or `EngineLog` (`ports/time.ts`, `ports/log.ts`)?** `libs/node-midi`'s port
   options take both: `NodeMidiPortOptions.time` is the timeline every `send` timestamp is on, and a
   full lane or a failing listing is reported to the log. A changed meaning of `now()` shifts every

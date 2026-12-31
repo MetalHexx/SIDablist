@@ -207,7 +207,8 @@ function chipAfterEach(rig: Rig) {
 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-/** Ticks both players on and holds `b` to what `a` does, a tick at a time. */
+/** Ticks both players on and holds `b` to what `a` does, a tick at a time. The first frame `b` sends
+ *  may carry every register, so writes are compared from the one after it. */
 function expectSamePlayFrom(a: Rig, b: Rig, ticks = 40): void {
   const fromA = a.sink.deliveredFrames.length;
   const fromB = b.sink.deliveredFrames.length;
@@ -218,8 +219,13 @@ function expectSamePlayFrom(a: Rig, b: Rig, ticks = 40): void {
     expect(b.player.getLapPhase()).toBe(a.player.getLapPhase());
     expect(b.registers()).toEqual(a.registers());
   }
-  expect(b.sink.deliveredFrames.slice(fromB).map((entry) => entry.frameNumber)).toEqual(
-    a.sink.deliveredFrames.slice(fromA).map((entry) => entry.frameNumber),
+  const sentByA = a.sink.deliveredFrames.slice(fromA);
+  const sentByB = b.sink.deliveredFrames.slice(fromB);
+  expect(sentByB.map((entry) => entry.frameNumber)).toEqual(
+    sentByA.map((entry) => entry.frameNumber),
+  );
+  expect(sentByB.slice(1).map((entry) => writesOf(entry.frame))).toEqual(
+    sentByA.slice(1).map((entry) => writesOf(entry.frame)),
   );
 }
 
@@ -334,6 +340,44 @@ describe('loading a tune from an image', () => {
       await settle();
 
       expect(rig.replay.requests).toEqual([]);
+    });
+  });
+
+  describe('with an image held at a running loop’s start', () => {
+    const file = chordTune();
+    const held = (): TuneStart => ({ ...startFor(file), held: [imageAt(file, 10)] });
+    const OTHER_LOOP = { startFrame: frames(40), endFrame: frames(56) };
+
+    it.each<[string, (player: SidPlayer) => void]>([
+      ['set', (player) => player.setActiveLoop(LOOP)],
+      [
+        'kept through a new track structure',
+        (player) => {
+          player.setActiveLoop(LOOP);
+          player.setTrackStructure({ ...TRACK, loopStartFrame: frames(40) });
+        },
+      ],
+      [
+        'named by a loop change',
+        (player) => {
+          player.setActiveLoop(OTHER_LOOP);
+          expect(player.changeLoopAt(frames(56), LOOP)).toBe(true);
+        },
+      ],
+    ])('has it at once for a loop %s', (_, arm) => {
+      const rig = new Rig(file, held());
+
+      arm(rig.player);
+
+      expect(rig.player.holdsImageAt(frames(10))).toBe(true);
+    });
+
+    it('has it at once for a loop set ahead of the playhead in live play', async () => {
+      const rig = await Rig.playing(file, held());
+
+      rig.player.setActiveLoop(LOOP);
+
+      expect(rig.player.holdsImageAt(frames(10))).toBe(true);
     });
   });
 });

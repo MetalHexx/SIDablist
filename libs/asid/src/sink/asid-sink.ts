@@ -325,7 +325,9 @@ class AsidSinkImpl implements AsidSink {
    * While holding, withdraws the port's queue and sends again, at their own delivery times, the
    * frames before `fromCount` that had not passed; the rest are dropped. A frame the port releases
    * between the clock reading and the cancel goes out twice, which is harmless, where losing one is
-   * not: a frame carries only what changed.
+   * not: a frame carries only what changed. Passing is judged by the clock, not by the port, so a
+   * frame a late port still holds after its delivery time is withdrawn and not sent again: it is
+   * lost.
    *
    * Drops nothing, and answers with the delivery count, when not holding, or while the port may still
    * have a send the ring gave up, which a cancel would lose.
@@ -526,7 +528,8 @@ class AsidSinkImpl implements AsidSink {
  * exported — `AsidSink` is the contract a consumer builds against.
  *
  * `holdMs` is how far ahead of its due time the host delivers a frame it may want back. Above 0, on
- * a port that can cancel, `passedCount` and `replaceFrom` work on what the port has yet to release.
+ * a port that can cancel, `passedCount` and `replaceFrom` work on the frames whose delivery time,
+ * by `time`, is still to come.
  * At 0, the default, every delivered frame counts as passed.
  */
 export function createAsidSink(

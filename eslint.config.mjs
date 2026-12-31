@@ -1,4 +1,5 @@
 // @ts-check
+import { builtinModules } from 'node:module';
 import tseslint from 'typescript-eslint';
 import importX from 'eslint-plugin-import-x';
 import svelte from 'eslint-plugin-svelte';
@@ -12,6 +13,11 @@ const stylisticRulesOff = Object.fromEntries(
     .flatMap((config) => Object.keys(config.rules ?? {}))
     .map((rule) => [rule, 'off']),
 );
+
+// Node also answers to these without the `node:` prefix.
+const bareBuiltins = builtinModules.filter((name) => !name.startsWith('node:'));
+const builtinRoots = bareBuiltins.filter((name) => !name.includes('/'));
+const PLATFORM_IMPORT = 'the library reads the platform through its host';
 
 export default tseslint.config(
   {
@@ -147,6 +153,11 @@ export default tseslint.config(
           selector: "NewExpression[callee.name='Worker']",
           message: 'the host makes the worker and passes a factory',
         },
+        {
+          // `\x2F` is the slash, which a selector's regex cannot hold bare.
+          selector: `ImportExpression[source.value=/^(node:|(${builtinRoots.join('|')})($|\\x2F))/]`,
+          message: PLATFORM_IMPORT,
+        },
       ],
     },
   },
@@ -165,7 +176,7 @@ export default tseslint.config(
   },
   {
     // Replaces the `@live-sid` options above for the same files, so that pattern is repeated beside
-    // the ban on `node:` modules: a library reads the platform through its host, not by importing it.
+    // the ban on Node's modules: a library reads the platform through its host, not by importing it.
     files: [
       'libs/core/src/**/*.ts',
       'libs/clock/src/**/*.ts',
@@ -187,12 +198,10 @@ export default tseslint.config(
       'no-restricted-imports': [
         'error',
         {
+          paths: bareBuiltins.map((name) => ({ name, message: PLATFORM_IMPORT })),
           patterns: [
             { group: ['@live-sid/*'], message: 'the library never knows the app' },
-            {
-              group: ['node:*', 'node:*/**'],
-              message: 'the library reads the platform through its host',
-            },
+            { group: ['node:*', 'node:*/**'], message: PLATFORM_IMPORT },
           ],
         },
       ],

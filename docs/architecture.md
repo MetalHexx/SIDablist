@@ -48,9 +48,9 @@ few thousand lines rather than an emulator.
 
 `core` depends on nothing and does not know the others exist.
 
-The musical clock, `libs/clock`, is a leaf like `core`, and `dj` depends on both. A tempo, a beat and
-a bar are facts about the music rather than about any tune or deck, so whatever sets them leads the
-clock from outside, and the clock never learns what it was.
+The musical clock, `libs/clock`, is a leaf like `core`. A tempo, a beat and a bar are facts about the
+music rather than about any tune or deck, so whatever sets them leads the clock from outside, and the
+clock never learns what it was.
 
 That direction is the whole design, and it is why these are separate npm packages rather than
 folders in one. Inside a single package, "core must not import a sink" is a convention someone has

@@ -875,11 +875,12 @@ class SidPlayerCoordinator implements SidPlayer {
     this.activeLoop.set(loop);
     // A loop already captured for this machine is armed with its image straight away, so the seek a
     // trigger, an audition or a queued hand-off makes right after this one lands instantly rather
-    // than replaying — and so does its first wrap. Only a loop this machine has never held an image
-    // for pays the one-time off-thread capture `captureTrackLoopEntry` already pays for the track's
+    // than replaying — and so does its first wrap. The host's own image at the start counts as one.
+    // Only a loop neither holds an image for pays the one-time off-thread capture `captureTrackLoopEntry` already pays for the track's
     // own loop. A start the host declared is not captured here at all: the build scheduler owns
     // that frame and hands the image to the loop when it lands. Nor is one still ahead of the
     // playhead in live play: the tick that reaches it saves the machine as the loop's entry image.
+    this.takeHostImage(loop);
     const cached = this.entryImageFor(loop);
     this.activeLoop.setEntryImage(cached);
     if (loop !== null && cached === null && !this.crossingArms(loop)) {
@@ -903,6 +904,7 @@ class SidPlayerCoordinator implements SidPlayer {
       return false;
     }
     if (this.activeLoop.get() === null) return false;
+    this.takeHostImage(loop);
     const image = this.entryImageFor(loop);
     if (image === null) return false;
     this.activeLoop.changeAt(frame, loop, image);
@@ -2510,15 +2512,14 @@ class SidPlayerCoordinator implements SidPlayer {
   }
 
   /**
-   * The host's image at `startFrame` if it has one, else a replay to it off-thread; or null when it
-   * needs none (frame 0 — the anchor ring's own seed already is one) or the file/subtune moved on underneath
-   * the request while it was in flight. Shared by `captureTrackLoopEntry` and
+   * A replay to `startFrame` off-thread; or null when it needs none (frame 0 — the anchor ring's own
+   * seed already is one) or the file/subtune moved on underneath the request while it was in flight. Shared by `captureTrackLoopEntry` and
    * `captureActiveLoopEntry`, which each layer on the staleness check specific to what they are
    * caching the image for.
    */
   private async captureEntryImage(startFrame: Frames): Promise<HeldImage | null> {
     if (startFrame === 0) return null;
-    return this.hostImageAt(startFrame) ?? this.replayEntryImage(startFrame);
+    return this.replayEntryImage(startFrame);
   }
 
   /** The image `TuneStart.held` has at `frame`, as an entry image. Not chainable, since nothing says
@@ -2526,6 +2527,14 @@ class SidPlayerCoordinator implements SidPlayer {
   private hostImageAt(frame: Frames): HeldImage | null {
     const anchor = this.session.heldImageAt(frame);
     return anchor === null ? null : { anchor, chainable: false, mutedAtCapture: false };
+  }
+
+  /** Files the host's image at `loop`'s start, when it has one and nothing else stands there, so a
+   *  loop armed now re-enters from it in this same turn. */
+  private takeHostImage(loop: ActiveLoop): void {
+    if (loop === null || this.imageAt(loop.startFrame) !== null) return;
+    const held = this.hostImageAt(loop.startFrame);
+    if (held !== null) this.rememberEntryImage(held);
   }
 
   /** The replay behind `captureEntryImage`, with no frame-0 shortcut: an image is a replay to
@@ -2568,7 +2577,7 @@ class SidPlayerCoordinator implements SidPlayer {
   }
 
   /**
-   * Produces `loop`'s own re-entry image once, off-thread — the mechanism `captureTrackLoopEntry`
+   * Produces `loop`'s own re-entry image once, off-thread unless the host holds it — the mechanism `captureTrackLoopEntry`
    * already gives the track's own loop, generalized to any loop a performer arms through
    * `setActiveLoop`. Without it, a marker loop's narrow, endlessly-repeated frame range never earns
    * itself a usable anchor on the ring (`AnchorRing.select` needs one recorded a full nudge range
@@ -2586,14 +2595,17 @@ class SidPlayerCoordinator implements SidPlayer {
    * through this very image.
    */
   private async captureActiveLoopEntry(loop: ActiveLoop): Promise<void> {
+    if (loop === null) return;
+    // The host's own is taken at once, so a silent run straight after laps on it.
+    const held = this.hostImageAt(loop.startFrame);
     // A declared start is the build scheduler's: it lands the image and hands it to the loop, so a
     // capture here would replay the same frame a second time.
-    if (loop === null || this.declared.has(loop.startFrame)) return;
-    if (this.capturesInFlight.has(loop.startFrame)) return;
+    if (held === null && this.declared.has(loop.startFrame)) return;
+    if (held === null && this.capturesInFlight.has(loop.startFrame)) return;
     this.capturesInFlight.add(loop.startFrame);
     let result: HeldImage | null = null;
     try {
-      result = await this.captureEntryImage(loop.startFrame);
+      result = held ?? (await this.captureEntryImage(loop.startFrame));
     } finally {
       this.capturesInFlight.delete(loop.startFrame);
     }

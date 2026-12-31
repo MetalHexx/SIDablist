@@ -34,7 +34,7 @@ DOM type.
   `./web-midi` subpath — never re-exported from the package root.
 - The sink reads no clock, wakes on no timer and writes no console: time comes from the `TimeSource`
   and its warnings go to the `EngineLog` passed to `createAsidSink`, silent when absent. `eslint.config.mjs` restricts `performance`, `Date`, timers and `console` here, and bans
-  `node:*` imports, except `measure-allocation.ts` and under `web-midi/`.
+  Node builtin imports, except `measure-allocation.ts` and under `web-midi/`.
 - `deliver`, `passedCount` and `replaceFrom` allocate nothing. `deliver` packs into a preallocated ring slot with `writeSidDataPacket` and
   never builds a packet, a record or an array; `asid-sink.allocation.spec.ts` measures it. Anything
   that grows the ring runs off the tick (`setScheduleAhead`, `retime`). The ring is sized for the
@@ -48,7 +48,9 @@ DOM type.
   passed. Above 0, on a port that can cancel, `replaceFrom` cancels the port's queue and sends again
   the frames that stay, at their own delivery times. A frame released during the cancel goes out
   twice: keep that direction, since a frame carries only what changed and a lost one is not made
-  good.
+  good. A frame counts as passed once the `TimeSource` reaches its delivery time, whether or not the
+  port has released it, so one a late port still holds is withdrawn by the cancel and lost: the
+  sink cannot ask a `MidiOutputPort` what it released.
 - A member `core`'s `SidSink` has no concept of (`showText`, `setScheduleAhead`, `stats`) goes on
   `AsidSink`, not smuggled onto the shared contract.
 
