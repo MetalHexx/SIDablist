@@ -34,6 +34,9 @@ supplies everything environmental.
   plays, with images across its first beat. A deck takes one with `putOpened` (no init, no register
   record), moves it with `placeAt` and starts it at a named moment with `startAt`; those are the
   package's own, not messages.
+- `src/mix/` — `mix-deck.ts` (`MixDeck`: the two `Deck`s behind one deck id, one playing and one
+  ready, and the only thing that moves a sink between them: the take-over, hold, and lifting a tune
+  off one output and setting it down on another) and `gate-off.ts`.
 - `src/heavy-work/inline.ts` — `createInlineHeavyWork`, replay and scan on the calling thread, for Node,
   tests and the bench.
 - `src/index.ts` — the main path's public surface. Browser-only files live under `src/browser/` and
@@ -41,7 +44,8 @@ supplies everything environmental.
 - `src/browser/` — the only code that touches a browser, exported through `@sidablist/dj/browser` (and `./browser/wake.worker`) and never from the root: `time.ts` (`createBrowserTime`), `wake.ts` and `wake.worker.ts` (`createBrowserWake`, a worker-timer or silent-audio wake with `readings` for late wakes), `heavy-work.ts` (`createBrowserHeavyWork`: core’s worker replay runners and a worker-backed scanner over workers the app builds) and `carry.ts` (`serveDj` on the package’s side, `connectDj` on the host’s, over any `PortLike`: a `MessagePort`, a `Worker` or a worker’s global).
 - `src/testing/` — helpers for specs, never exported; typechecked with the DOM, excluded from the
   main-path check. `harness.ts` (fake time, a manual wake, a `Rig` over `createDj`), `holding-sink.ts`
-  (a sink that holds frames until its time passes them), `compare.ts` (a straight deck against a
+  (a sink that holds frames until its time passes them), `wire-port.ts` (a MIDI port that records
+  what reaches the wire, for specs on the real ASID sink), `compare.ts` (a straight deck against a
   rewound one; the straight deck is sent every command up front and only advanced, so it cannot
   express a `play` after a `pause` or `stop` (`deck/deck.spec.ts` exercises that, though not frame
   for frame), and a seek to a frame with no prepared image compares equal only while no other rewind
@@ -119,6 +123,14 @@ supplies everything environmental.
   has no public one, so a sink switched in while playing gets only the registers that change after
   the switch; its far end starts with an incomplete chip until the tune writes each register.
   Re-sending a playing deck's registers is left to the cutover.
+- **A take-over sends no `end` and no `begin`, so the chip model is not told again.** ASID's stop and
+  start both reset the SID on the C64 and go out ahead of frames already scheduled: sent at a
+  take-over they would break the outgoing tune's last moments and cut a hole. The incoming deck
+  joins the sink (`SinkTap.join`), so a tune written for the other model plays on the one the run
+  began with. A known limit: TeensyROM's firmware ignores the chip-type message.
+- **A joined tap counts from the deliveries the sink already had.** `passedCount` and `replaceFrom`
+  are relative to that number, so a rewind on the incoming deck leaves the outgoing tune's tail and
+  the gate-off in the sink. A `pause` on it still resets the whole sink, tail included.
 - **A load always schedules its own flush.** Other commands wait for the next wake when a rewind has
   already run since the sink last passed a frame (`Deck.schedule`), but a load deferred that way
   applies inside a wake, where `stop()` halts the clock and the engine's `play()` follows a wake
