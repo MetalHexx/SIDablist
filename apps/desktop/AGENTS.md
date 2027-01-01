@@ -74,6 +74,8 @@ process talk directly.
 - **`LIVE_SID_USER_DATA` is gated on `!app.isPackaged`, not on `production`,** and is applied before
   anything else, the single-instance lock included, because the lock is keyed on `userData`. That is
   what keeps a packaged-mode end-to-end run away from the operator's lock and `live-sid.db`.
+- **`LIVE_SID_SHOW=inactive` is gated the same way:** the window is shown without taking the OS
+  focus. Every end-to-end launch sets it, so that a run does not take the operator's typing.
 - **`--remote-debugging-port` is set only when the command line does not carry it.** Playwright's
   launch passes `--remote-debugging-port=0`; pushing it onto 9222 collides with the operator's
   `pnpm dev` app.

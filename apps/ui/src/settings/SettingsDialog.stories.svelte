@@ -28,6 +28,7 @@
       states: {},
       deviceTypes: [],
       selectedDevice: null,
+      busy: false,
       test: null,
       onclose: fn(),
       onpage: fn(),

@@ -272,7 +272,11 @@ async function run(): Promise<void> {
     contents.on('console-message', (event) => console.log(`[ui] ${event.message}`));
   }
 
-  window.once('ready-to-show', () => window.show());
+  const show = (): void => {
+    if (mode.quiet) window.showInactive();
+    else window.show();
+  };
+  window.once('ready-to-show', show);
   const tracker = trackWindowState(window, snapshot.window, () => {
     void storageClient.save({ window: tracker.read() }, STEP_TIMEOUT_MS);
   });
@@ -355,6 +359,6 @@ async function run(): Promise<void> {
   } else if (uiRoot !== null) {
     void window.loadURL(APP_ENTRY_URL).catch((error: unknown) => mainError(String(error)));
   } else {
-    window.show();
+    show();
   }
 }

@@ -23,6 +23,11 @@ export interface Mode {
   readonly userData: string | null;
   /** Keeps the OS window frame instead of the custom top bar and window-controls overlay. */
   readonly nativeFrame: boolean;
+  /**
+   * Shows the window without taking the OS focus, so that a test run leaves the operator's typing
+   * where it is: honored by an unpackaged app only, in any mode.
+   */
+  readonly quiet: boolean;
   /** Where `--smoke=<file>` writes its result. */
   readonly smokeFile: string | null;
 }
@@ -67,6 +72,7 @@ export function resolveMode(input: ModeInput): Mode {
     devTools: !production,
     userData: isPackaged ? null : present(env['LIVE_SID_USER_DATA']),
     nativeFrame: argv.includes('--native-frame') || env['LIVE_SID_NATIVE_FRAME'] === '1',
+    quiet: !isPackaged && env['LIVE_SID_SHOW'] === 'inactive',
     smokeFile: smoke === undefined ? null : present(smoke.slice('--smoke='.length)),
   };
 }

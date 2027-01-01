@@ -14,6 +14,8 @@ export interface LiveSidDev {
   snapshot(): AppSnapshot;
   /** The latest timing playback reported, or null while no test has played. */
   timing(): TimingSnapshot | null;
+  /** Starts playback's timing figures again, so that a measurement begins where it is asked to. */
+  resetTiming(): void;
   /**
    * Adds a folder by path, bypassing the OS picker, which CDP cannot dismiss. A development-only
    * exception: in the app, paths come only from the picker.
@@ -39,6 +41,7 @@ export function installDevHook(core: AppCore, bridge: ShellBridge | undefined): 
   globalThis.__liveSidDev = {
     snapshot: () => core.getSnapshot(),
     timing: () => latestTiming,
+    resetTiming: () => core.resetTiming(),
     addFolder: (path) => core.addFolder(path),
     removeSource: (id) => core.removeSource(id),
     setGrouping: (id, on) => core.setGrouping(id, on),

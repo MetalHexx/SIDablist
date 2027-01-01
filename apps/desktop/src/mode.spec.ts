@@ -67,6 +67,14 @@ describe('resolveMode', () => {
     expect(resolveMode(input({ isPackaged: true, env })).userData).toBeNull();
   });
 
+  it('shows an unpackaged app quietly when asked, in either mode, and never a packaged one', () => {
+    const env = { LIVE_SID_SHOW: 'inactive' };
+    expect(resolveMode(input({ env })).quiet).toBe(true);
+    expect(resolveMode(input({ env: { ...env, LIVE_SID_AS_PACKAGED: '1' } })).quiet).toBe(true);
+    expect(resolveMode(input({ isPackaged: true, env })).quiet).toBe(false);
+    expect(resolveMode(input()).quiet).toBe(false);
+  });
+
   it('reads the native frame and smoke switches in every mode', () => {
     const argv = ['electron', '.', '--native-frame', '--smoke=out.json'];
     const mode = resolveMode(input({ isPackaged: true, argv }));

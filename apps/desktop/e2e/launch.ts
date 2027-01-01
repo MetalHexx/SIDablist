@@ -19,6 +19,7 @@ const SCRUBBED = [
   'LIVE_SID_FAKE_MIDI',
   'LIVE_SID_NATIVE_FRAME',
   'LIVE_SID_SEED',
+  'LIVE_SID_SHOW',
 ];
 
 export interface LaunchOptions {
@@ -49,7 +50,8 @@ export interface PreparedApp {
 
 /**
  * Everything a launch needs, without launching: a temp user-data folder (also in packaged mode, so
- * a run never touches the operator's lock or database), no fixed ports, no inspectors.
+ * a run never touches the operator's lock or database), no fixed ports, no inspectors, and a window
+ * that does not take the operator's keyboard.
  */
 export function prepareApp(options: LaunchOptions = {}): PreparedApp {
   const workDir = mkdtempSync(join(tmpdir(), 'live-sid-e2e-'));
@@ -62,6 +64,7 @@ export function prepareApp(options: LaunchOptions = {}): PreparedApp {
   }
   env['LIVE_SID_USER_DATA'] = userDataDir;
   env['LIVE_SID_INSPECT'] = '0';
+  env['LIVE_SID_SHOW'] = 'inactive';
   if (options.asPackaged === true) env['LIVE_SID_AS_PACKAGED'] = '1';
   if (options.fakeMidi !== undefined) env['LIVE_SID_FAKE_MIDI'] = JSON.stringify(options.fakeMidi);
   if (options.seed !== undefined) {

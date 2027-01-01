@@ -30,6 +30,8 @@
     states: Readonly<Record<DeviceId, DeviceState>>;
     deviceTypes: readonly DeviceTypeInfo[];
     selectedDevice: DeviceId | null;
+    /** Whether a deck on the selected device plays, is paused or waits. */
+    busy: boolean;
     test: { readonly device: DeviceId; readonly step: number | null } | null;
     onclose: () => void;
     onpage: (page: SettingsPage) => void;
@@ -58,6 +60,7 @@
     states,
     deviceTypes,
     selectedDevice,
+    busy,
     test,
     onclose,
     onpage,
@@ -111,6 +114,7 @@
       {states}
       {deviceTypes}
       {selectedDevice}
+      {busy}
       {test}
       {onswitch}
       {onselect}

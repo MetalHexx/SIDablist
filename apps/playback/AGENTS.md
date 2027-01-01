@@ -56,7 +56,7 @@ and looping: voice 1, voice 2, voice 3, then the filter. It sounds right on a 65
 - `src/testing/doubles.ts` — spec-only: fake time, a manual wake and timers, an in-memory
   `MidiSystem` whose ports only record and honour `cancelPending` (a packet not yet released is
   withdrawn, as the real port does). node-midi's own fake backend runs a real release thread on
-  real time and belongs to `src/host.realtime.spec.ts`.
+  real time and belongs to the two realtime specs.
 - `src/test-tune/` — `driver.ts` (the driver's bytes at `$1000`, with a commented listing),
   `script.ts` (the register script and its encoder to two-byte entries: `(register, value)`,
   `($FE, n)` wait, `($FF, 0)` restart) and `test-tune.ts` (`buildTestTune`, the step frames and
@@ -71,10 +71,11 @@ and looping: voice 1, voice 2, voice 3, then the filter. It sounds right on a 65
 - Every device, typed or not, plays through the same ASID-over-MIDI path.
 - Specs run the tune through core's real `createC64Machine` and the host through the real decks,
   the real ASID sink and real worker threads; do not fake either. Only the MIDI system, the time,
-  the wake and the timers are doubles, except in `host.realtime.spec.ts`, which uses none: the real
-  release thread over node-midi's fake output, the real clock, wake and timers. It is the only spec
-  that sees the port's clock conversion and the deck's start-up through the host, so it runs on real
-  time with bounds that leave room for a busy machine.
+  the wake and the timers are doubles, except in `host.realtime.spec.ts` and
+  `engine/engine.realtime.spec.ts`, which use none: the real release threads over node-midi's fake
+  outputs, the real clock, wakes and timers. Only they see the port's clock conversion and the
+  decks' start-up through the host, the second with eight decks at once, so they run on real time
+  with bounds that leave room for a busy machine.
 - The analysis worker is a compiled file: specs that start it point at the built
   `dist/analysis.worker.js`, and the `test` script builds first, as node-midi's does. Vitest cannot
   start a `.ts` file as a `worker_threads` worker.

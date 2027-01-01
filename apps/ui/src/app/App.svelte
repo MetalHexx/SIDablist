@@ -214,6 +214,8 @@
       states={snapshot.states}
       deviceTypes={snapshot.deviceTypes}
       selectedDevice={snapshot.selectedDevice}
+      busy={snapshot.selectedDevice !== null &&
+        snapshot.busyDevices.includes(snapshot.selectedDevice)}
       test={snapshot.test}
       onclose={() => core.closeSettings()}
       onpage={(page) => core.showSettingsPage(page)}
