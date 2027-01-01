@@ -93,10 +93,16 @@ export class MixDeck {
    * the deck again, `here` the one in the deck, held, from where it is. `next` and `top` take over
    * from a sounding tune, and enter at `frame` when one is given. A take-over named for before the
    * moment of the one still to sound happens at that moment, and one named too soon for the voices
-   * to be let go first happens as soon as they can have been. Resolves once the deck has started.
+   * to be let go first happens as soon as they can have been. `prepare` is handed the deck that is
+   * about to start, while it is still held. Resolves once the deck has started.
    */
-  startAt(from: 'next' | 'top' | 'here', dueMs: number, frame?: number): Promise<void> {
-    if (from === 'here') return this.carryOn(dueMs);
+  startAt(
+    from: 'next' | 'top' | 'here',
+    dueMs: number,
+    frame?: number,
+    prepare?: (deck: Deck) => void,
+  ): Promise<void> {
+    if (from === 'here') return this.carryOn(dueMs, prepare);
     const load = from === 'next' ? this.readied : (this.playingDeck?.reload ?? null);
     if (load === null) {
       this.warn(`nothing to start from '${from}'`);
@@ -105,7 +111,7 @@ export class MixDeck {
     const incoming = from === 'next' ? this.readyDeck : this.putInSpare(load);
     if (incoming === null) return Promise.resolve();
     if (frame !== undefined) incoming.placeAt(frame);
-    const started = this.takeOver(incoming, dueMs);
+    const started = this.takeOver(incoming, dueMs, prepare);
     // Only now: a take-over that threw leaves the readied tune where it was.
     if (from === 'next') this.readied = null;
     // `top` used the ready deck: the tune readied before goes into the one that has just given way.
@@ -261,7 +267,11 @@ export class MixDeck {
   }
 
   /** Puts `incoming` in play from `dueMs`, and makes the deck that was playing the ready one. */
-  private takeOver(incoming: Deck, dueMs: number): Promise<void> {
+  private takeOver(
+    incoming: Deck,
+    dueMs: number,
+    prepare: ((deck: Deck) => void) | undefined,
+  ): Promise<void> {
     const outgoing = this.playingDeck;
     const output = this.output;
     const sounding = outgoing?.rendering === true;
@@ -282,6 +292,7 @@ export class MixDeck {
     outgoing?.setReporting(false);
     // Before joining: a joined tap counts a change logged before its `begin` as far off.
     this.dress(incoming);
+    prepare?.(incoming);
     if (output !== null) {
       if (sounding) incoming.join(output);
       else incoming.attach(output);
@@ -298,12 +309,13 @@ export class MixDeck {
     else output.sink.deliver(this.gateOff(), frames(position), milliseconds(slotMs), false);
   }
 
-  private carryOn(dueMs: number): Promise<void> {
+  private carryOn(dueMs: number, prepare: ((deck: Deck) => void) | undefined): Promise<void> {
     const deck = this.playingDeck;
     if (deck === null) {
       this.warn("nothing to start from 'here'");
       return Promise.resolve();
     }
+    prepare?.(deck);
     if (this.output !== null) deck.attach(this.output);
     return this.start(deck, dueMs);
   }

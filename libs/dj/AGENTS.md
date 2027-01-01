@@ -41,8 +41,10 @@ messages and supplies everything environmental.
   starts, outputs given and a failed deck), `heard.ts` (`HeardDeck`: one deck as heard, which its
   picture and `heardAt` read), `mix-deck.ts` (`MixDeck`: the two `Deck`s behind one deck id, one
   playing and one ready, and the only thing that moves a sink between them: the take-over, hold, and
-  lifting a tune off one output and setting it down on another), `commands.ts` (`MixCommand`),
-  `reports.ts` (`MixPicture`), `validate.ts` (`validateMix`) and `gate-off.ts`.
+  lifting a tune off one output and setting it down on another), `tempo-desk.ts` (`TempoDesk`: the
+  mix's beat clock and tempo, who leads it, and the follow, ratio and hold each deck's tune is told),
+  `lead-rules.ts` (who leads, as pure functions), `commands.ts` (`MixCommand`), `reports.ts`
+  (`MixPicture`), `validate.ts` (`validateMix`) and `gate-off.ts`.
 - `src/heavy-work/inline.ts` — `createInlineHeavyWork`, replay and scan on the calling thread, for Node,
   tests and the bench.
 - `src/index.ts` — the main path's public surface. Browser-only files live under `src/browser/` and
@@ -167,6 +169,9 @@ messages and supplies everything environmental.
   `HeardDeck`, which keeps due times and adds the schedule-ahead when read. A start is heard at its
   first frame, whatever halts a deck at once. A command that changes what sounds tells both, and a
   refusal is judged on the decided side alone.
+- **The mix's pictures work the tempo values out again only when `TempoDesk.stirred` says so:** it
+  counted a change, a frame was rendered or the heard tempo moved. Computing them at every wake boxes
+  numbers. A new path that changes what a picture says of tempo counts itself, or is reported late.
 - **A deck just started is settling, and the same turn can reach it again.** The engine's `play()`
   settles some microtasks later: `Deck.startAt` waits for it, `MixDeck` replaces a settling spare
   (it can take no tune), and a tune lifted then has no restore point to seed (`seedCurrent`). A new

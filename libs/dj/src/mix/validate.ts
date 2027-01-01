@@ -22,6 +22,7 @@ interface Spec {
 
 const STARTS_FROM = ['next', 'top', 'here'];
 const RATIOS = [null, 'half', 'normal', 'double'];
+const HOLDS = ['beat', 'tempo'];
 
 /** A scan's grid, with the span it holds over, or a bare one. */
 function heldGrid(kind: string, v: unknown): void {
@@ -104,6 +105,36 @@ const COMMANDS = {
   },
   mute: oneSwitch,
   apart: oneSwitch,
+  follow: oneSwitch,
+  hold: {
+    deck: false,
+    fields: ['what'],
+    check: (o, kind) => oneOf(kind, 'what', o.what, HOLDS),
+  },
+  ratio: {
+    deck: true,
+    fields: ['ratio'],
+    check: (o, kind) => oneOf(kind, 'ratio', o.ratio, RATIOS),
+  },
+  lead: {
+    deck: false,
+    fields: ['deck'],
+    check(o, kind) {
+      if (o.deck !== null) nonEmptyString(kind, 'deck', o.deck);
+    },
+  },
+  'auto-lead': {
+    deck: false,
+    fields: ['on'],
+    check: (o, kind) => bool(kind, 'on', o.on),
+  },
+  tempo: {
+    deck: false,
+    fields: ['bpm'],
+    check(o, kind) {
+      atLeast(kind, 'bpm', o.bpm, 1);
+    },
+  },
 } satisfies Record<MixCommand['kind'], Spec>;
 
 function inspect(command: unknown): void {

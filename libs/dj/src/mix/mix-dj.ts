@@ -9,6 +9,7 @@ import type { MixCommand, StartFrom } from './commands.js';
 import { HeardDeck, type Decided, type NextTune } from './heard.js';
 import { MixDeck } from './mix-deck.js';
 import type { MixDeckPicture, MixPicture } from './reports.js';
+import { TempoDesk, TuneTempo, tuneTempo } from './tempo-desk.js';
 import { validateMix } from './validate.js';
 
 /** One deck of the desk: what has been decided of it, and what is heard of it. */
@@ -22,6 +23,11 @@ interface Slot extends Decided {
   group: Group | null;
   apart: boolean;
   muted: boolean;
+  follows: boolean;
+  /** The tempo of the tune in the deck; null with none. */
+  tune: TuneTempo | null;
+  /** The tempo of the readied tune, once it has opened. */
+  readied: TuneTempo | null;
   /** The output the deck has. */
   output: DeckOutput | null;
   /** The output last asked for it, which it has once the turn's outputs are given. */
@@ -37,13 +43,17 @@ interface Group {
 }
 
 type Command<K extends MixCommand['kind']> = Extract<MixCommand, { kind: K }>;
-type DeckMixCommand = Exclude<MixCommand, Command<'start'> | Command<'hand-over'>>;
+type DeckMixCommand = Exclude<
+  MixCommand,
+  Command<'start' | 'hand-over' | 'hold' | 'lead' | 'auto-lead' | 'tempo'>
+>;
 
 /**
  * The desk that mixes. `mix` commands own every deck's transport and tempo and act at once on what
- * has been decided; `mixReport` and `heardAt` follow the sound, which trails it. A deck that fails
- * fails alone. One wake runs while a deck renders, a start waits or something is still to be heard,
- * and a wake with nothing changed allocates nothing.
+ * has been decided; `mixReport` and `heardAt` follow the sound, which trails it. Its tempo, its
+ * leader and what follows are `TempoDesk`'s. A deck that fails fails alone. One wake runs while a
+ * deck renders, a start waits or something is still to be heard, and a wake with nothing changed
+ * allocates nothing.
  */
 export function createMixDj(plugs: MixDjPlugs): MixDj {
   return new MixDesk(plugs);
@@ -56,6 +66,7 @@ class MixDesk implements MixDj {
   private readonly groups: Group[] = [];
   private readonly wake: DeckWake;
   private readonly host: DeckHost;
+  private readonly tempo: TempoDesk<Slot>;
   private sent: MixPicture | null = null;
   private asks = 0;
   private outputsAsked = false;
@@ -74,6 +85,11 @@ class MixDesk implements MixDj {
       },
       deckFailed: (deck, error) => this.deckFailed(deck, error),
     };
+    this.tempo = new TempoDesk<Slot>(
+      plugs.time,
+      () => this.order,
+      (slot, work) => this.tell(slot, work),
+    );
     this.publish();
   }
 
@@ -131,6 +147,7 @@ class MixDesk implements MixDj {
     if (this.disposed) return;
     this.act(() => {
       this.applyOutputs();
+      this.tempo.settle();
       const verdict = validateMix(command);
       if (verdict.ok) this.run(command);
       else this.refuse(verdict.reason ?? 'mix command');
@@ -163,6 +180,20 @@ class MixDesk implements MixDj {
       case 'hand-over':
         this.handOver(command.moves);
         return;
+      case 'hold':
+        this.tempo.setHold(command.what);
+        return;
+      case 'auto-lead':
+        this.tempo.setAutoLead(command.on);
+        return;
+      case 'tempo':
+        this.tempo.setTempo(command.bpm);
+        return;
+      case 'lead': {
+        const reason = this.tempo.ask(command.deck);
+        if (reason !== null) this.refuse(`lead: ${reason}`);
+        return;
+      }
     }
     const slot = this.slots.get(command.deck);
     if (slot === undefined) {
@@ -185,6 +216,7 @@ class MixDesk implements MixDj {
       case 'unready':
         if (slot.next === null) return `deck ${slot.id} has no tune readied`;
         slot.next = null;
+        slot.readied = null;
         slot.mix.unready();
         if (slot.waiting === 'next') this.leave(slot);
         return null;
@@ -213,29 +245,42 @@ class MixDesk implements MixDj {
         return null;
       case 'apart':
         slot.apart = command.on;
+        if (command.on) this.tempo.apart(slot);
+        else this.tempo.changed();
         return null;
+      case 'follow':
+        this.tempo.follow(slot, command.on);
+        return null;
+      case 'ratio':
+        return this.tempo.setRatio(slot, command.ratio);
     }
   }
 
   private ready(slot: Slot, command: Command<'ready'>): void {
     const next: NextTune = { tag: command.tag, state: 'opening', error: null };
     slot.next = next;
+    slot.readied = null;
     slot.mix.unready();
-    const { tune, subtune, trackLoop, grid } = command;
+    const { tune, subtune, trackLoop, grid, ratio } = command;
     // A `fetchOpened` that throws is a tune that failed to open, as one that rejects is.
     new Promise<OpenedTune>((resolve) => resolve(this.plugs.fetchOpened(tune, subtune))).then(
       (opened) =>
-        this.act(() => this.take(slot, next, { opened, tune, trackLoop, grid, muted: slot.muted })),
+        this.act(() => {
+          const load = { opened, tune, trackLoop, grid, muted: slot.muted };
+          this.take(slot, next, load, ratio);
+        }),
       (error: unknown) => this.act(() => this.failToOpen(slot, next, describeError(error))),
     );
   }
 
   /** Puts an opened tune behind the one in the deck, unless a later `ready` or `unready` came first. */
-  private take(slot: Slot, next: NextTune, load: Loadable): void {
+  private take(slot: Slot, next: NextTune, load: Loadable, ratio: Command<'ready'>['ratio']): void {
     if (this.disposed || slot.removed || slot.next !== next) return;
     try {
-      if (slot.mix.ready(load)) next.state = 'ready';
-      else this.failToOpen(slot, next, 'the deck could not take the tune');
+      if (slot.mix.ready(load)) {
+        next.state = 'ready';
+        slot.readied = tuneTempo(load.grid, load.opened.playIntervalUs, ratio);
+      } else this.failToOpen(slot, next, 'the deck could not take the tune');
     } catch (error) {
       this.failToOpen(slot, next, describeError(error));
     }
@@ -342,22 +387,29 @@ class MixDesk implements MixDj {
     this.tell(slot, () => {
       const used = from === 'next' ? slot.next : null;
       const tag = used === null ? slot.tag : used.tag;
+      const tune = (from === 'next' ? slot.readied : slot.tune) ?? new TuneTempo(null, null);
       const previous = slot.mix.playing;
-      const started = slot.mix.startAt(from, now);
+      const started = slot.mix.startAt(from, now, undefined, (incoming) =>
+        this.tempo.starting(slot, tune, incoming, from),
+      );
       const deck = slot.mix.playing;
       // With nothing taken over and nothing held, the mix deck has said why.
       if (deck === null || tag === null || (from !== 'here' && deck === previous)) return;
       started.catch((error: unknown) => this.deckFailed(deck, error));
-      if (used !== null) slot.next = null;
+      if (used !== null) {
+        slot.next = null;
+        slot.readied = null;
+      }
       slot.tag = tag;
       slot.state = 'playing';
       const carried = from === 'here';
       slot.heard.started(
-        { from, tag, next: used },
+        { from, tag, next: used, tune },
         deck,
         carried ? now : deck.startsAtMs,
         carried ? null : slot.mix.gaveWayAtMs,
       );
+      this.tempo.started(slot);
     });
   }
 
@@ -383,11 +435,13 @@ class MixDesk implements MixDj {
       readonly to: Slot;
       readonly tune: Deck;
       readonly tag: string;
+      readonly tempo: TuneTempo | null;
     }[] = [];
     for (const { from, to } of pairs) {
       this.tell(from, () => {
         const tune = from.mix.lift();
-        if (tune !== null && from.tag !== null) lifted.push({ from, to, tune, tag: from.tag });
+        if (tune === null || from.tag === null) return;
+        lifted.push({ from, to, tune, tag: from.tag, tempo: from.tune });
       });
     }
     // One deck that cannot give up its tune calls the whole move off: the others take theirs back.
@@ -403,15 +457,18 @@ class MixDesk implements MixDj {
       if (!pairs.some((pair) => pair.from === to)) this.tell(to, () => to.mix.eject());
     }
     const now = this.plugs.time.now();
-    for (const { to, tune, tag } of lifted) {
+    this.tempo.handedOver(moves);
+    for (const { to, tune, tag, tempo } of lifted) {
       if (to.waiting !== 'next') this.leave(to);
       to.tag = tag;
+      to.tune = tempo;
       to.state = 'playing';
       this.tell(to, () => {
         // Read first: setting the tune down renders past the first frame it has not sounded.
         const { frontier, nextDueMs } = tune;
         to.mix.setDown(tune);
-        to.heard.movedIn(tune, tag, frontier, nextDueMs, now);
+        to.heard.movedIn(tune, tag, tempo, frontier, nextDueMs, now);
+        this.tempo.moved(to);
       });
     }
   }
@@ -419,15 +476,18 @@ class MixDesk implements MixDj {
   private hold(slot: Slot, as: 'paused' | 'stopped'): void {
     slot.mix.hold(as);
     slot.state = as;
-    slot.heard.silent(as, slot.tag, slot.mix.playing, null, this.plugs.time.now());
+    slot.heard.silent(as, slot.tag, slot.mix.playing, null, this.plugs.time.now(), slot.tune);
+    this.tempo.changed();
   }
 
   /** The deck's tune has gone, and with it any start of it that still waits. */
   private empty(slot: Slot): void {
     slot.state = 'empty';
     slot.tag = null;
+    slot.tune = null;
     if (slot.waiting !== 'next') this.leave(slot);
-    slot.heard.silent('empty', null, null, null, this.plugs.time.now());
+    slot.heard.silent('empty', null, null, null, this.plugs.time.now(), null);
+    this.tempo.changed();
   }
 
   private mute(slot: Slot, on: boolean): void {
@@ -447,7 +507,10 @@ class MixDesk implements MixDj {
     }
     const slot: Slot = {
       id,
-      mix: new MixDeck(id, this.plugs, this.host, { loops: this.plugs.loops ?? true }),
+      mix: new MixDeck(id, this.plugs, this.host, {
+        loops: this.plugs.loops ?? true,
+        beatClock: this.tempo.clock,
+      }),
       heard: new HeardDeck(),
       state: 'empty',
       tag: null,
@@ -456,6 +519,9 @@ class MixDesk implements MixDj {
       group: null,
       apart: false,
       muted: false,
+      follows: false,
+      tune: null,
+      readied: null,
       output: null,
       asked: null,
       askedAt: 0,
@@ -472,6 +538,7 @@ class MixDesk implements MixDj {
     this.slots.delete(slot.id);
     this.order = this.order.filter((other) => other !== slot);
     this.disposeSlot(slot);
+    this.tempo.changed();
   }
 
   private disposeSlot(slot: Slot): void {
@@ -530,6 +597,7 @@ class MixDesk implements MixDj {
     slot.mix.setOutput(slot.output);
     if (tune === undefined) return;
     slot.mix.setDown(tune);
+    if (slot.output !== null) this.tempo.moved(slot);
     if (slot.state !== 'playing') return;
     if (slot.output === null) this.hold(slot, 'stopped');
     else slot.heard.movedWire(tune, this.plugs.time.now());
@@ -554,8 +622,10 @@ class MixDesk implements MixDj {
     this.plugs.log?.warn(`dj: deck ${slot.id} failed: ${reason}`);
     slot.mix.fail();
     slot.state = 'failed';
+    slot.tune = null;
     if (slot.waiting !== 'next') this.leave(slot);
-    slot.heard.silent('failed', slot.tag, null, reason, this.plugs.time.now());
+    slot.heard.silent('failed', slot.tag, null, reason, this.plugs.time.now(), null);
+    this.tempo.changed();
   }
 
   /** A deck failed in work nothing waited on: the deck it is in play on is the one that failed. */
@@ -577,7 +647,10 @@ class MixDesk implements MixDj {
     this.busy = true;
     try {
       work();
-      if (!nested) this.settleGroups();
+      if (!nested) {
+        this.settleGroups();
+        this.tempo.settle();
+      }
     } finally {
       this.busy = nested;
     }
@@ -601,6 +674,7 @@ class MixDesk implements MixDj {
       this.applyOutputs();
       if (!this.rendering()) this.observe(this.plugs.time.now());
       this.settleGroups();
+      this.tempo.settle();
     } finally {
       this.busy = false;
     }
@@ -624,6 +698,8 @@ class MixDesk implements MixDj {
       }
       this.observe(now);
       this.settleGroups();
+      this.tempo.settle();
+      this.tempo.holdClock();
     } finally {
       this.busy = false;
     }
@@ -651,12 +727,13 @@ class MixDesk implements MixDj {
         return;
       }
       if (slot.state === 'playing' && deck.rendering && deck.atEnd && !slot.heard.ending) {
-        slot.heard.ends(deck, slot.tag ?? '');
+        slot.heard.ends(deck, slot.tag ?? '', slot.tune);
       }
     }
     if (slot.heard.advance(now) && slot.state === 'playing' && deck?.atEnd === true) {
       slot.state = 'ended';
       slot.mix.silence();
+      this.tempo.changed();
     }
   }
 
@@ -685,21 +762,55 @@ class MixDesk implements MixDj {
   /** Sends a picture when anything in it differs from the last one's. */
   private publish(): void {
     const order = this.order;
+    const tempo = this.tempo;
     const last = this.sent;
+    tempo.hear();
+    const stirred = tempo.stirred();
     let playing = false;
     let same = last !== null && last.decks.length === order.length;
     for (let i = 0; i < order.length; i++) {
       const slot = order[i];
-      if (slot.heard.playing) playing = true;
-      if (same && last !== null && !slot.heard.matches(last.decks[i], slot)) same = false;
+      if (slot.heard.playing && !slot.apart) playing = true;
+      if (!same || last === null) continue;
+      const deck = last.decks[i];
+      same = slot.heard.matches(deck, slot) && (!stirred || tempo.matches(deck, slot));
     }
-    if (same && last?.playing === playing) return;
-    this.sent = {
+    if (same && last !== null && last.playing === playing && (!stirred || this.mixStands(last))) {
+      return;
+    }
+    this.sent = this.picture(playing);
+    this.plugs.mixReport(this.sent);
+  }
+
+  /** Apart from `publish` because its closure would be allocated for on every call. */
+  private picture(playing: boolean): MixPicture {
+    const tempo = this.tempo;
+    return {
       kind: 'mix',
       atMs: this.plugs.time.now(),
       playing,
-      decks: order.map((slot) => slot.heard.picture(slot)),
+      bpm: tempo.heardBpm,
+      reach: { min: tempo.reachMin(), max: tempo.reachMax() },
+      leader: tempo.leader,
+      autoLead: tempo.autoLead,
+      hold: tempo.hold,
+      decks: this.order.map((slot) => ({
+        ...slot.heard.picture(slot),
+        ...tempo.deckPicture(slot),
+      })),
     };
-    this.plugs.mixReport(this.sent);
+  }
+
+  /** Whether `picture` still says what the tempo desk would of the mix as a whole. */
+  private mixStands(picture: MixPicture): boolean {
+    const tempo = this.tempo;
+    return (
+      picture.bpm === tempo.heardBpm &&
+      picture.leader === tempo.leader &&
+      picture.autoLead === tempo.autoLead &&
+      picture.hold === tempo.hold &&
+      picture.reach.min === tempo.reachMin() &&
+      picture.reach.max === tempo.reachMax()
+    );
   }
 }

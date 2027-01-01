@@ -526,6 +526,13 @@ export class Deck {
     return this.clock.nextDueMs;
   }
 
+  /** When stream frame `frame` is due: the next to render, or one delivered lately. */
+  dueOf(frame: number): number {
+    return frame < this.state.stream
+      ? this.sentDueMs[frame % HISTORY_FRAMES]
+      : this.clock.nextDueMs;
+  }
+
   /** The playhead, in tune frames. */
   get position(): number {
     return this.player.getPosition();

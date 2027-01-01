@@ -55,6 +55,42 @@ describe('a wake with nothing changed', { timeout: LONG_RUN_MS }, () => {
     rig.dispose();
   });
 
+  it('allocates nothing with a deck that leads without following and one that follows', async () => {
+    const rig = new MixRig();
+    rig.add('a', 'b');
+    const grid = { beatFrames: 24, beatOneFrame: 0 };
+    for (const [deck, mark] of [
+      ['a', 1],
+      ['b', 2],
+    ] as const) {
+      rig.ready(deck, mark, { grid });
+      await rig.settle();
+      rig.start([deck, 'next']);
+      await rig.run(200);
+    }
+    rig.mix({ kind: 'lead', deck: 'a' });
+    rig.mix({ kind: 'follow', deck: 'b', on: true });
+    await rig.run(500);
+    const { wake } = rig;
+    const pictures = rig.pictures.length;
+
+    const { heapGrowthBytes, scavenges } = await measureAllocation(
+      () => {
+        for (let i = 0; i < WAKES; i++) wake.fire();
+      },
+      { warmup: 4 },
+    );
+
+    expect(scavenges).toBe(0);
+    expect(heapGrowthBytes, `grew ${heapGrowthBytes}`).toBeLessThan(ALLOCATION_NOISE_BYTES);
+    expect(rig.pictures.length).toBe(pictures);
+    expect(rig.picture()).toMatchObject({
+      leader: 'a',
+      decks: [{ onBeat: true }, { onBeat: true }],
+    });
+    rig.dispose();
+  });
+
   it('allocates nothing in heardAt', async () => {
     const rig = new MixRig();
     rig.add('a');

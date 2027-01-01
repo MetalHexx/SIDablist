@@ -53,6 +53,21 @@ describe('a mix desk', () => {
       waiting: null,
       muted: false,
       apart: false,
+      follows: false,
+      bpm: null,
+      ratio: null,
+      onBeat: false,
+      canFollow: false,
+      canLead: false,
+      canHalve: false,
+      canDouble: false,
+    });
+    expect(rig.picture()).toMatchObject({
+      bpm: 120,
+      reach: { min: 40, max: 240 },
+      leader: null,
+      autoLead: false,
+      hold: 'beat',
     });
     expect(rig.wake.running).toBe(false);
     rig.dispose();

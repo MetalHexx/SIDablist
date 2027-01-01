@@ -32,7 +32,11 @@ import { effectiveTempo } from './tempo.js';
 export type TempoRatio = 'half' | 'normal' | 'double';
 
 /** The clock's beats to one of the tune's, by ratio. */
-const CLOCK_BEATS: Readonly<Record<TempoRatio, number>> = { half: 2, normal: 1, double: 0.5 };
+export const CLOCK_BEATS: Readonly<Record<TempoRatio, number>> = {
+  half: 2,
+  normal: 1,
+  double: 0.5,
+};
 
 /** The most cycles an align spends running forward; past it the deck waits for the next beat. */
 const MAX_ALIGN_CYCLES = 150_000;
@@ -140,12 +144,16 @@ export class DeckPace {
     if (this.driven.started) this.followTempo(this.beats, grid);
   }
 
-  /** Runs on the deck's own speed from the next frame on: the speed it has, until told another. */
-  own(): void {
+  /**
+   * Runs on the deck's own speed from the next frame on: at `speed` when one is named, and otherwise
+   * the speed it has, until told another.
+   */
+  own(speed?: number): void {
     const cells = this.state.cells;
     cells[PACE_FOLLOWING] = 0;
     cells[PACE_STEP] = 0;
     cells[PACE_ALIGN_DUE] = 0;
+    if (speed !== undefined) this.setSpeed(speed);
   }
 
   /**

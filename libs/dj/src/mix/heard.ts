@@ -4,6 +4,7 @@ import type { DeckId } from '../messages/commands.js';
 import type { Heard } from '../plugs.js';
 import type { StartFrom } from './commands.js';
 import type { MixDeckPicture } from './reports.js';
+import type { DeckTempoPicture, TuneTempo } from './tempo-desk.js';
 
 type State = MixDeckPicture['state'];
 type ReportedNext = NonNullable<MixDeckPicture['next']>;
@@ -27,6 +28,7 @@ export interface Fired {
   readonly tag: string;
   /** The readied tune it used up, shown as readied until then. */
   readonly next: NextTune | null;
+  readonly tune: TuneTempo;
 }
 
 /** A change that is heard only once the frame due at `dueMs` is. */
@@ -34,7 +36,11 @@ interface Coming {
   readonly dueMs: number;
   readonly state: 'playing' | 'ended';
   readonly tag: string;
+  readonly tune: TuneTempo | null;
   readonly fired: Fired | null;
+  /** The deck whose `firstFrame` starts the change, which may wait for the beat; null with none. */
+  readonly startedBy: Deck | null;
+  readonly firstFrame: number;
   readonly heldFrame: number;
   readonly heldLap: number;
 }
@@ -64,6 +70,7 @@ export class HeardDeck {
 
   private state: State = 'empty';
   private tag: string | null = null;
+  private heardTune: TuneTempo | null = null;
   private error: string | null = null;
   private heldFrame = Number.NaN;
   private heldLap = 0;
@@ -78,6 +85,11 @@ export class HeardDeck {
 
   private get aheadMs(): number {
     return this.sink?.capabilities.scheduleAheadMs ?? 0;
+  }
+
+  /** The tempo of the tune the deck's picture names. */
+  get tune(): TuneTempo | null {
+    return this.heardTune;
   }
 
   /** Whether the deck is heard to be playing. */
@@ -112,7 +124,10 @@ export class HeardDeck {
       dueMs: fromMs,
       state: 'playing',
       tag: fired.tag,
+      tune: fired.tune,
       fired,
+      startedBy: deck,
+      firstFrame: deck.frontier,
       heldFrame: Number.NaN,
       heldLap: 0,
     });
@@ -123,7 +138,14 @@ export class HeardDeck {
    * A tune that was playing on another deck has been set down on this one's output. `fromFrame` and
    * `dueMs` are those of the first frame it had not sounded when it came off the other.
    */
-  movedIn(deck: Deck, tag: string, fromFrame: number, dueMs: number, nowMs: number): void {
+  movedIn(
+    deck: Deck,
+    tag: string,
+    tune: TuneTempo | null,
+    fromFrame: number,
+    dueMs: number,
+    nowMs: number,
+  ): void {
     this.coming.length = 0;
     this.fired = null;
     const atMs = nowMs - this.aheadMs;
@@ -134,7 +156,10 @@ export class HeardDeck {
       dueMs: fromMs,
       state: 'playing',
       tag,
+      tune,
       fired: null,
+      startedBy: null,
+      firstFrame: fromFrame,
       heldFrame: Number.NaN,
       heldLap: 0,
     });
@@ -152,7 +177,7 @@ export class HeardDeck {
   }
 
   /** The tune in `deck` has rendered its last frame. */
-  ends(deck: Deck, tag: string): void {
+  ends(deck: Deck, tag: string, tune: TuneTempo | null): void {
     const dueMs = deck.nextDueMs;
     const last = this.stretches[this.stretches.length - 1];
     if (last !== undefined) last.untilMs = Math.min(last.untilMs, dueMs);
@@ -160,7 +185,10 @@ export class HeardDeck {
       dueMs,
       state: 'ended',
       tag,
+      tune,
       fired: null,
+      startedBy: null,
+      firstFrame: 0,
       heldFrame: deck.position,
       heldLap: deck.lap,
     });
@@ -176,11 +204,13 @@ export class HeardDeck {
     deck: Deck | null,
     error: string | null,
     nowMs: number,
+    tune: TuneTempo | null,
   ): void {
     this.coming.length = 0;
     this.fired = null;
     this.state = state;
     this.tag = tag;
+    this.heardTune = tune;
     this.error = error;
     this.heldFrame = deck === null ? Number.NaN : deck.position;
     this.heldLap = deck === null ? 0 : deck.lap;
@@ -204,11 +234,12 @@ export class HeardDeck {
   advance(nowMs: number): boolean {
     const ahead = this.aheadMs;
     let ended = false;
-    while (this.coming.length > 0 && this.coming[0].dueMs + ahead <= nowMs) {
+    while (this.coming.length > 0 && this.dueOf(this.coming[0]) + ahead <= nowMs) {
       const change = this.coming[0];
       this.coming.shift();
       this.state = change.state;
       this.tag = change.tag;
+      this.heardTune = change.tune;
       this.error = null;
       this.heldFrame = change.heldFrame;
       this.heldLap = change.heldLap;
@@ -270,7 +301,8 @@ export class HeardDeck {
     return picture.waiting.from === from && picture.waiting.tag === this.waitingTag(decided);
   }
 
-  picture(decided: Decided): MixDeckPicture {
+  /** The deck's picture but for what the tempo desk says of it. */
+  picture(decided: Decided): Omit<MixDeckPicture, keyof DeckTempoPicture> {
     const next = decided.next ?? this.fired?.next ?? null;
     const from = decided.waiting ?? this.fired?.from ?? null;
     return {
@@ -307,7 +339,7 @@ export class HeardDeck {
   /** Forgets what was to be heard from the frames due at or after `dueMs`, which never will be. */
   private overtake(dueMs: number): void {
     for (let i = this.coming.length - 1; i >= 0; i--) {
-      if (this.coming[i].dueMs >= dueMs) this.coming.splice(i, 1);
+      if (this.dueOf(this.coming[i]) >= dueMs) this.coming.splice(i, 1);
     }
     for (let i = this.stretches.length - 1; i >= 0; i--) {
       const stretch = this.stretches[i];
@@ -318,6 +350,12 @@ export class HeardDeck {
       }
       this.stretches.splice(i, 1);
     }
+  }
+
+  /** When `change` is due: a start that waits for the beat has its first frame later than named. */
+  private dueOf(change: Coming): number {
+    const deck = change.startedBy;
+    return deck === null ? change.dueMs : Math.max(change.dueMs, deck.dueOf(change.firstFrame));
   }
 
   /** Ends every turn at `atMs`: nothing due from then on sounds. */

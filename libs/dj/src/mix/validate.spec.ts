@@ -33,6 +33,16 @@ const SAMPLES: Readonly<Record<MixCommand['kind'], readonly [MixCommand, unknown
   ],
   mute: [{ kind: 'mute', deck: 'a', on: true }, { kind: 'mute', deck: 'a', on: 1 }, 'on'],
   apart: [{ kind: 'apart', deck: 'a', on: false }, { kind: 'apart', deck: 'a' }, 'on'],
+  follow: [{ kind: 'follow', deck: 'a', on: true }, { kind: 'follow', deck: 'a', on: 1 }, 'on'],
+  hold: [{ kind: 'hold', what: 'tempo' }, { kind: 'hold', what: 'bar' }, 'what'],
+  ratio: [
+    { kind: 'ratio', deck: 'a', ratio: null },
+    { kind: 'ratio', deck: 'a', ratio: 'triple' },
+    'ratio',
+  ],
+  lead: [{ kind: 'lead', deck: null }, { kind: 'lead', deck: '' }, 'deck'],
+  'auto-lead': [{ kind: 'auto-lead', on: true }, { kind: 'auto-lead' }, 'on'],
+  tempo: [{ kind: 'tempo', bpm: 128.5 }, { kind: 'tempo', bpm: 0 }, 'bpm'],
 };
 
 describe('validateMix', () => {
@@ -94,7 +104,7 @@ describe('validateMix', () => {
         ],
       },
     ],
-    ['mix command: kind ', { kind: 'tempo', deck: 'a' }],
+    ['mix command: kind ', { kind: 'warp', deck: 'a' }],
     ['mix command: must be ', 'pause'],
   ])('refuses with "%s"', (start, command) => {
     const verdict = validateMix(command);

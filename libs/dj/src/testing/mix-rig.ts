@@ -1,9 +1,10 @@
+import type { HeldGrid } from '@sidablist/analysis';
 import { createAsidSink } from '@sidablist/asid';
 import { PAL_PHI2_HZ, milliseconds } from '@sidablist/core';
 import { createInlineHeavyWork } from '../heavy-work/inline.js';
 import type { DeckId, TrackLoop } from '../messages/commands.js';
 import type { DjReport } from '../messages/reports.js';
-import type { MixCommand, StartFrom } from '../mix/commands.js';
+import type { MixCommand, StartFrom, TempoRatio } from '../mix/commands.js';
 import { createMixDj } from '../mix/mix-dj.js';
 import type { MixDeckPicture, MixPicture } from '../mix/reports.js';
 import { openTune, type OpenedTune } from '../open-tune.js';
@@ -171,7 +172,12 @@ export class MixRig {
   ready(
     deck: DeckId,
     mark: number,
-    extra: { readonly trackLoop?: TrackLoop; readonly tag?: string } = {},
+    extra: {
+      readonly trackLoop?: TrackLoop;
+      readonly tag?: string;
+      readonly grid?: HeldGrid;
+      readonly ratio?: TempoRatio;
+    } = {},
   ): void {
     if (!this.tunes.has(tuneName(mark))) this.give(mark);
     this.mix({
@@ -181,8 +187,8 @@ export class MixRig {
       tune: tuneName(mark),
       subtune: 1,
       trackLoop: extra.trackLoop ?? null,
-      grid: null,
-      ratio: null,
+      grid: extra.grid ?? null,
+      ratio: extra.ratio ?? null,
     });
   }
 

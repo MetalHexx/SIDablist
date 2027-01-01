@@ -49,4 +49,19 @@ export type MixCommand =
       readonly moves: readonly { readonly from: DeckId; readonly to: DeckId }[];
     }
   /** `mute` silences every tune the deck plays; `apart` marks a deck the mix never counts. */
-  | { readonly kind: 'mute' | 'apart'; readonly deck: DeckId; readonly on: boolean };
+  | { readonly kind: 'mute' | 'apart'; readonly deck: DeckId; readonly on: boolean }
+  /**
+   * Keeps the deck's tunes to the mix's tempo. Turned on, it puts the tune on the beat once; turned
+   * off on a deck that does not lead, the tune plays at its own speed.
+   */
+  | { readonly kind: 'follow'; readonly deck: DeckId; readonly on: boolean }
+  /** What following decks hold: the beat, or the tempo alone. */
+  | { readonly kind: 'hold'; readonly what: 'beat' | 'tempo' }
+  /** How the tune in the deck counts its beats against the mix's; null has one picked. */
+  | { readonly kind: 'ratio'; readonly deck: DeckId; readonly ratio: TempoRatio | null }
+  /** Gives the lead to a deck, or with null to the mixer. */
+  | { readonly kind: 'lead'; readonly deck: DeckId | null }
+  /** With it on, a deck leads whenever one can. */
+  | { readonly kind: 'auto-lead'; readonly on: boolean }
+  /** Sets the mix's tempo, held to the picture's `reach`. */
+  | { readonly kind: 'tempo'; readonly bpm: number };
