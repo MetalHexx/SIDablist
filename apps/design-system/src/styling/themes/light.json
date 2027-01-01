@@ -69,11 +69,11 @@
     "scrollbar": "zinc-300",
     "shade": {
       "mix": "black",
-      "percent": 25
+      "percent": 7
     },
     "groove": {
       "mix": "black",
-      "percent": 30
+      "percent": 25
     }
   },
   "swatches": {

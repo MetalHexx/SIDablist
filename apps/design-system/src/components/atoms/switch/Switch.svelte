@@ -10,6 +10,8 @@
     /** The id of the text that says more about the switch. */
     'aria-describedby'?: string | undefined;
     onchange?: (checked: boolean) => void;
+    /** Any `data-*` attribute is set on the switch. */
+    [attribute: `data-${string}`]: unknown;
   }
 
   let {
@@ -20,6 +22,7 @@
     id,
     'aria-describedby': describedby,
     onchange,
+    ...data
   }: Props = $props();
 
   function toggle() {
@@ -29,6 +32,7 @@
 </script>
 
 <button
+  {...data}
   {id}
   {disabled}
   class="switch"

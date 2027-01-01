@@ -55,6 +55,20 @@ function contrast(colors: Readonly<Record<string, string>>, text: string, surfac
   return (bright + 0.05) / (dim + 0.05);
 }
 
+/** A see-through theme color laid on an opaque one, as a browser composites it. */
+function over(veil: string, surface: string): string {
+  const parts = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(veil);
+  if (!parts || !HEX.test(surface)) throw new Error(`cannot lay "${veil}" on ${surface}`);
+  const alpha = Number(parts[4]);
+  const channels = [1, 2, 3].map((at) => {
+    const under = Number.parseInt(surface.slice(2 * at - 1, 2 * at + 1), 16);
+    return Math.round(Number(parts[at]) * alpha + under * (1 - alpha))
+      .toString(16)
+      .padStart(2, '0');
+  });
+  return `#${channels.join('')}`;
+}
+
 describe('themes', () => {
   it('lists dark first, as the default', () => {
     expect(THEMES[0].id).toBe('dark');
@@ -215,6 +229,41 @@ describe('swatch contrast', () => {
         });
       });
       expect(unreadable).toEqual([]);
+    },
+  );
+});
+
+describe('swatch washes', () => {
+  it.each(THEMES.map((theme) => [theme.id, theme] as const))(
+    '%s keeps text at 4.5:1 or better under the shade of a hovered button',
+    (_id, theme) => {
+      const { shade, foreground: text } = readThemeColors(theme);
+      const unreadable = swatchColors(theme).flatMap((swatch, place) => {
+        const pairs = [
+          ['base', swatch.foreground, swatch.base],
+          ['tint', text, swatch.tint],
+          ['tintStrong', text, swatch.tintStrong],
+        ] as const;
+        return pairs.flatMap(([name, on, surface]) => {
+          const colors = { on, surface: over(shade, surface) };
+          const ratio = contrast(colors, 'on', 'surface');
+          return ratio >= 4.5 ? [] : [`${place}: ${name}: ${ratio.toFixed(2)}`];
+        });
+      });
+      expect(unreadable).toEqual([]);
+    },
+  );
+
+  it.each(THEMES.map((theme) => [theme.id, theme] as const))(
+    '%s keeps a progress fill at 3:1 or better against its groove on every place',
+    (_id, theme) => {
+      const { groove } = readThemeColors(theme);
+      const faint = swatchColors(theme).flatMap(({ base, foreground }, place) => {
+        const colors = { fill: foreground, track: over(groove, base) };
+        const ratio = contrast(colors, 'fill', 'track');
+        return ratio >= 3 ? [] : [`${place}: ${ratio.toFixed(2)}`];
+      });
+      expect(faint).toEqual([]);
     },
   );
 });

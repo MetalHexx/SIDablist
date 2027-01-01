@@ -102,6 +102,23 @@
 </Story>
 
 <Story
+  name="Past its mark on a colour"
+  args={{ tone: 'inherit', value: 90, mark: 45 }}
+  play={async ({ canvasElement }) => {
+    const track = canvasElement.querySelector('.track')!;
+    // The fill runs past the mark, so only the cut in the track sets the two apart.
+    await expect(getComputedStyle(track).maskImage).toContain('linear-gradient');
+    await expect(canvasElement.querySelector('.mark')).toBeVisible();
+  }}
+>
+  {#snippet template(args)}
+    <div class="swatch" data-swatch="30">
+      <ProgressBar {...args} />
+    </div>
+  {/snippet}
+</Story>
+
+<Story
   name="Fills its width"
   args={{ size: 'fill' }}
   play={async ({ canvas }) => {

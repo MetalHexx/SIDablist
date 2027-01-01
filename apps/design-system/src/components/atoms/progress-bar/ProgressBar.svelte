@@ -36,6 +36,9 @@
   // Derived, so the subscription is redone only when the source itself changes.
   const source = $derived(live);
 
+  /** Where the mark sits, 0 to 1; null while there is none. */
+  const marked = $derived(mark === null || openEnded ? null : fraction(mark, max));
+
   // The whole percent the native progress was last given; null while it holds no value.
   let written: number | null = null;
 
@@ -85,13 +88,15 @@
   data-tone={tone}
   data-open-ended={openEnded ? '' : undefined}
   data-under-way={value === null && !openEnded ? '' : undefined}
+  data-marked={marked === null ? undefined : ''}
+  style:--progress-bar-mark={marked}
   {@attach show}
   {@attach follow}
 >
   <progress class="visually-hidden" {max} aria-label={label}></progress>
   <span class="track"><span class="fill"></span></span>
-  {#if mark !== null && !openEnded}
-    <span class="mark" style:--progress-bar-mark={fraction(mark, max)}></span>
+  {#if marked !== null}
+    <span class="mark"></span>
   {/if}
 </span>
 
@@ -139,6 +144,22 @@
       background: var(--groove);
     }
 
+    /* Cut either side of the mark, so that the surface behind edges it: the fill's color, which is
+       the mark's, reads on that surface whatever it is. A mask takes only the alpha of a color. */
+    .bar[data-marked] > .track {
+      --gap-start: calc(
+        var(--progress-bar-mark) * (100% - var(--size-accent-line)) - var(--size-line)
+      );
+      --gap-end: calc(var(--gap-start) + var(--size-accent-line) + 2 * var(--size-line));
+
+      mask-image: linear-gradient(
+        to right,
+        var(--foreground) var(--gap-start),
+        transparent var(--gap-start) var(--gap-end),
+        var(--foreground) var(--gap-end)
+      );
+    }
+
     /* Slid in from the start rather than scaled, which would flatten its round end. */
     .fill {
       display: block;
@@ -165,7 +186,7 @@
       transform: none;
     }
 
-    /* Taller than the bar and edged with the groove, so it shows on the fill and off it. */
+    /* Taller than the bar, and standing in the track's cut. */
     .mark {
       position: absolute;
       inset-block: calc(-1 * var(--space-0));
@@ -173,7 +194,6 @@
       inline-size: var(--size-accent-line);
       border-radius: var(--radius-pill);
       background: currentcolor;
-      box-shadow: 0 0 0 var(--size-line) var(--groove);
     }
 
     @media (prefers-reduced-motion: reduce) {

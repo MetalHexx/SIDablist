@@ -128,6 +128,15 @@
 />
 
 <Story
+  name="Passes data attributes"
+  args={{ 'data-tip': 'Drag to resize' }}
+  template={frame}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByRole('separator')).toHaveAttribute('data-tip', 'Drag to resize');
+  }}
+/>
+
+<Story
   name="Pointer only"
   args={{ focusable: false }}
   template={frame}

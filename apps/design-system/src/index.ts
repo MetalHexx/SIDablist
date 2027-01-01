@@ -12,6 +12,7 @@ export { trackPointer, type PointerGesture, type PointerPoint } from './utils/tr
 export { default as Badge, type BadgeVariant } from './components/atoms/badge/Badge.svelte';
 export {
   default as Button,
+  type ButtonFill,
   type ButtonSize,
   type ButtonVariant,
 } from './components/atoms/button/Button.svelte';

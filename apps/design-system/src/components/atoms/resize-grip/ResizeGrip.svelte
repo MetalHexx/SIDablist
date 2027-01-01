@@ -17,6 +17,8 @@
     oncancel?: () => void;
     /** False for a grip only the pointer uses: no Tab stop and no keys. */
     focusable?: boolean;
+    /** Any `data-*` attribute is set on the grip. */
+    [attribute: `data-${string}`]: unknown;
   }
 
   const KEY_STEP = 10;
@@ -31,6 +33,7 @@
     onrestore,
     oncancel,
     focusable = true,
+    ...data
   }: Props = $props();
 
   let dragging = $state(false);
@@ -108,8 +111,9 @@
 <svelte:window onkeydowncapture={onescape} />
 
 <!-- A focusable separator is a widget in ARIA 1.2 (the window splitter pattern); Svelte's checks still file it as static. -->
-<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
+  {...data}
   class="grip"
   role="separator"
   tabindex={focusable ? 0 : undefined}
