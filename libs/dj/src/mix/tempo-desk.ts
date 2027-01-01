@@ -290,12 +290,12 @@ export class TempoDesk<S extends TempoSlot> {
   }
 
   /**
-   * Names the beat that falls now, numbering the beats afresh for the first sound of a mix. Placed
-   * now and not at a beat still to come: the clock answers for a time before a placement from the
-   * old count.
+   * Names the beat that falls at `atMs`, the present, numbering the beats afresh for the first sound
+   * of a mix. Placed there and not at a beat still to come: the clock answers for a time before a
+   * placement from the old count.
    */
-  place(beat: number): void {
-    this.lead.placeBeat(beat, this.time.now());
+  place(beat: number, atMs: number): void {
+    this.lead.placeBeat(beat, atMs);
     this.changes++;
   }
 

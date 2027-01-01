@@ -184,7 +184,10 @@ messages and supplies everything environmental.
   answers a beat below a placed one from the old count, so placing beat 0 at the moment it falls
   gives every lead-in before it a moment from that count. The beat named for now is a hair under the
   longest lead-in, because a pace's own arithmetic can come out an ulp under it, and `align` then
-  moves the first frame far into the past. Lines chosen before a placement are chosen again.
+  moves the first frame far into the past. Lines chosen before a placement are chosen again. "Now"
+  is the one reading the start desk judges and plans that start with: placed at a later reading,
+  that moment is answered from the old count, the start looks late and waits for its next line. A
+  fake time that stands still between reads does not show it.
 - **Silence is judged by the wake or the microtask, never inside the command that made it.** A host
   that stops every deck sends one `stop` a deck in one turn, and a start waiting on the last of them
   must be cancelled by its own `stop`, not set off by the others'. A command sends off at once only

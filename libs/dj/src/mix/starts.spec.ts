@@ -1,4 +1,5 @@
 import type { HeldGrid } from '@sidablist/analysis';
+import { milliseconds } from '@sidablist/core';
 import { describe, expect, it } from 'vitest';
 import type { DeckId } from '../messages/commands.js';
 import {
@@ -862,6 +863,42 @@ describe('a start still waiting when everything else falls silent', () => {
     expect(framesOf(rig.port('b')).some((frame) => markOf(frame) === 3)).toBe(false);
     expect(framesOf(rig.port('c'))).toEqual([]);
     expect(rig.warnings).toEqual([]);
+    rig.dispose();
+  });
+});
+
+describe('a start into silence on a clock that moves between reads', () => {
+  /** Moves `rig` on a little at every read, as a real clock does. */
+  function creep({ time }: MixRig): void {
+    time.now = () => milliseconds((time.ms += 0.01));
+  }
+
+  it('does not wait for the line it was asked for', async () => {
+    const rig = desk('a');
+    creep(rig);
+    follow(rig, 'a');
+    await ready(rig, { deck: 'a', mark: 1, beatFrames: 25, beatOneFrame: 12 });
+
+    rig.startOn(16, ['a', 'next']);
+    await rig.run(200);
+
+    expect(rig.deck('a').state).toBe('playing');
+    rig.dispose();
+  });
+
+  it('does not wait once the last other deck stops', async () => {
+    const rig = desk('a', 'b');
+    creep(rig);
+    await leading(rig);
+    follow(rig, 'b');
+    await ready(rig, { deck: 'b', mark: 2, beatFrames: 25, beatOneFrame: 12 });
+    rig.startOn(16, ['b', 'next']);
+    await rig.run(200);
+
+    rig.mix({ kind: 'stop', deck: 'a' });
+    await rig.run(500);
+
+    expect(rig.deck('b').state).toBe('playing');
     rig.dispose();
   });
 });

@@ -45,6 +45,8 @@ process talk directly.
   skill), `log-filter.mjs`, and `measure-browser.mjs` (times the Browser's interactions in the running
   app over CDP; see `docs/live-sid-browser-performance.md`).
 - `e2e/` — Playwright driven by Vitest (`pnpm test:e2e`); `launch.ts` is the one way to start the app.
+  `session.e2e.spec.ts` plays a set on fake outputs, through the helpers in `session.ts`, on tunes
+  from `fixtures/beat-sid.ts`, which have a beat (`fixtures/sid.ts` is silent and has none).
 
 ## Conventions
 
@@ -189,6 +191,13 @@ process talk directly.
 - **Added a place the window loads from, or a page the UI links to?** The content security policy and
   the navigation guard allow the `app://` origin only (and the development server in development).
   Widen them in `protocol.ts`, deliberately.
+- **Changed the session view or what it is drawn from: a control's name, the grid's roles or
+  `data-grid-*` attributes, `data-control`, or `__liveSidDev.session` and its snapshot?**
+  `e2e/session.ts` finds places by them and reads what is heard from
+  `__liveSidDev.session.getSnapshot()`. A renamed snapshot member fails its typecheck; a renamed
+  attribute, role or hook compiles and fails in the run. Run `pnpm build`, then
+  `pnpm --filter @live-sid/desktop test:e2e`.
+  Detail: [`apps/ui/AGENTS.md`](../ui/AGENTS.md).
 - **Changed how the app is packaged or bundled, a process entry's name, or where the UI builds?**
   `bundle.mjs` names the entries, `main.ts` (`entryOf`, `resolveUiRoot`) names the bundled files and
   `installers.yml` names the `release/` folders it smokes. Run `pnpm build`, then

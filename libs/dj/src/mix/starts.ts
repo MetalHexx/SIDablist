@@ -229,10 +229,11 @@ export class StartDesk<S extends StartSlot> {
   run(): void {
     this.moveLines();
     if (this.groups.length === 0) return;
-    if (this.silent()) this.gather();
+    const nowMs = this.time.now();
+    if (this.silent()) this.gather(nowMs);
     for (let i = 0; i < this.groups.length;) {
       const group = this.groups[i];
-      this.settle(group, false);
+      this.settle(group, false, nowMs);
       if (this.groups[i] === group) i++;
     }
   }
@@ -244,7 +245,7 @@ export class StartDesk<S extends StartSlot> {
    * Leaves out of `group` what failed to open and, once the rest is ready, plans it and starts what
    * is due. `judge` lets a start into silence go at once, which a command may only for its own.
    */
-  private settle(group: Group<S>, judge: boolean): void {
+  private settle(group: Group<S>, judge: boolean, nowMs: number = this.time.now()): void {
     const members = group.members;
     for (let i = members.length - 1; i >= 0; i--) {
       const slot = members[i];
@@ -258,8 +259,7 @@ export class StartDesk<S extends StartSlot> {
       this.reopen(group);
       return;
     }
-    const nowMs = this.time.now();
-    if (judge && !group.first && this.silent()) this.firstSound(group);
+    if (judge && !group.first && this.silent()) this.firstSound(group, nowMs);
     this.plan(group, nowMs);
     this.fireDue(group, nowMs);
   }
@@ -317,7 +317,7 @@ export class StartDesk<S extends StartSlot> {
   // The first sound of the mix
 
   /** With everything silent, every start that is ready happens at once, as one. */
-  private gather(): void {
+  private gather(nowMs: number): void {
     let into: Group<S> | undefined;
     for (let i = 0; i < this.groups.length; i++) {
       const group = this.groups[i];
@@ -329,16 +329,17 @@ export class StartDesk<S extends StartSlot> {
       into.members.push(...group.members);
       this.groups.splice(i--, 1);
     }
-    if (into !== undefined) this.firstSound(into);
+    if (into !== undefined) this.firstSound(into, nowMs);
   }
 
   /**
    * Gives the mix its beat from the first deck of `group` with one, and with `auto-lead` on and no
    * `keepTempo` its tempo too. The line is beat 0, as far off as the longest lead-in needs. The beat
-   * is placed at now, with a number below 0, and not at the moment of beat 0: the clock answers for
-   * a time before a placement from the old count. With no beat among them all start now.
+   * is placed at `nowMs`, with a number below 0, and not at the moment of beat 0: the clock answers
+   * for a time before a placement from the old count. So `nowMs` is also what the start has to be
+   * planned with. With no beat among them all start now.
    */
-  private firstSound(group: Group<S>): void {
+  private firstSound(group: Group<S>, nowMs: number): void {
     group.first = true;
     group.line = Number.NaN;
     group.bringer = null;
@@ -362,7 +363,7 @@ export class StartDesk<S extends StartSlot> {
     for (const slot of group.members) {
       if (!slot.apart) furthest = Math.max(furthest, this.leadBeats(group, slot));
     }
-    tempo.place(-furthest - PLACING_SLACK_BEATS);
+    tempo.place(-furthest - PLACING_SLACK_BEATS, nowMs);
     // Every other line was counted in the old numbering.
     for (const other of this.groups) if (other !== group) this.reopen(other);
   }
