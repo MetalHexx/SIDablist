@@ -40,6 +40,7 @@
   --space-7: var(--p-size-20);
   --space-8: var(--p-size-24);
   --space-tabs-pad: var(--p-size-3);
+  --space-cell: var(--p-size-3);
 
   /* semantic · type */
   --font-ui:
@@ -50,6 +51,7 @@
   --text-small: var(--p-font-11);
   --text-body: var(--p-font-12);
   --text-control: var(--p-font-12);
+  --text-label: var(--p-font-13);
   --text-title: var(--p-font-14);
   --text-heading: var(--p-font-15);
   --text-display: var(--p-font-20);
@@ -73,6 +75,7 @@
   --motion-fast: 90ms;
   --motion-base: 150ms;
   --motion-pulse: 1400ms;
+  --motion-flash: 1000ms;
 
   /* semantic · operating-system colors that never follow the theme */
   --traffic-close: var(--p-mac-close);
@@ -96,6 +99,8 @@
   --size-row: 46px;
   --size-tree-row: 24px;
   --size-grid-row: 26px;
+  --size-cell-row: 47px;
+  --size-swatch: var(--p-size-16);
   --size-indent: var(--p-size-14);
   --size-chevron: var(--p-size-12);
   --size-stat-row: 30px;

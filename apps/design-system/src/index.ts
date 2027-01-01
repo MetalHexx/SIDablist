@@ -1,4 +1,11 @@
 export { TOP_BAR_HEIGHT_PX } from './styling/tokens/sizes.js';
+export {
+  SWATCH_COUNT,
+  SWATCH_HUES,
+  SWATCH_SHADES,
+  swatchLabel,
+  type SwatchHue,
+} from './styling/tokens/swatches.js';
 
 export { default as Badge, type BadgeVariant } from './components/atoms/badge/Badge.svelte';
 export {

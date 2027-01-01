@@ -84,7 +84,73 @@
     },
     "winctl-close": "win-close",
     "winctl-close-glyph": "white",
-    "scrollbar": "zinc-700"
+    "scrollbar": "zinc-700",
+    "shade": {
+      "mix": "black",
+      "percent": 25
+    },
+    "groove": {
+      "mix": "black",
+      "percent": 45
+    }
+  },
+  "swatches": {
+    "red": ["swatch-red-1", "swatch-red-2", "swatch-red-3", "swatch-red-4", "swatch-red-5"],
+    "orange": [
+      "swatch-orange-1",
+      "swatch-orange-2",
+      "swatch-orange-3",
+      "swatch-orange-4",
+      "swatch-orange-5"
+    ],
+    "amber": [
+      "swatch-amber-1",
+      "swatch-amber-2",
+      "swatch-amber-3",
+      "swatch-amber-4",
+      "swatch-amber-5"
+    ],
+    "yellow": [
+      "swatch-yellow-1",
+      "swatch-yellow-2",
+      "swatch-yellow-3",
+      "swatch-yellow-4",
+      "swatch-yellow-5"
+    ],
+    "lime": ["swatch-lime-1", "swatch-lime-2", "swatch-lime-3", "swatch-lime-4", "swatch-lime-5"],
+    "green": [
+      "swatch-green-1",
+      "swatch-green-2",
+      "swatch-green-3",
+      "swatch-green-4",
+      "swatch-green-5"
+    ],
+    "teal": ["swatch-teal-1", "swatch-teal-2", "swatch-teal-3", "swatch-teal-4", "swatch-teal-5"],
+    "cyan": ["swatch-cyan-1", "swatch-cyan-2", "swatch-cyan-3", "swatch-cyan-4", "swatch-cyan-5"],
+    "azure": [
+      "swatch-azure-1",
+      "swatch-azure-2",
+      "swatch-azure-3",
+      "swatch-azure-4",
+      "swatch-azure-5"
+    ],
+    "blue": ["swatch-blue-1", "swatch-blue-2", "swatch-blue-3", "swatch-blue-4", "swatch-blue-5"],
+    "violet": [
+      "swatch-violet-1",
+      "swatch-violet-2",
+      "swatch-violet-3",
+      "swatch-violet-4",
+      "swatch-violet-5"
+    ],
+    "orchid": [
+      "swatch-orchid-1",
+      "swatch-orchid-2",
+      "swatch-orchid-3",
+      "swatch-orchid-4",
+      "swatch-orchid-5"
+    ],
+    "pink": ["swatch-pink-1", "swatch-pink-2", "swatch-pink-3", "swatch-pink-4", "swatch-pink-5"],
+    "grey": ["swatch-grey-1", "swatch-grey-2", "swatch-grey-3", "swatch-grey-4", "swatch-grey-5"]
   },
   "effects": {
     "shadow-xs": [

@@ -48,9 +48,9 @@ components`.
 - **`--size-traffic-inset`** is the strip macOS's traffic lights take at the start of `TopBar`. It is
   `0px` by default and `88px` under `:root[data-platform='mac'][data-frame='custom']` in
   `tokens.css`; the app sets those two attributes on the document (`apps/ui/src/main.ts`).
-- **Heights that script computes with have a data twin.** `--size-titlebar`, `--size-tree-row` and
-  `--size-grid-row` in `tokens.css` equal `topBarHeightPx`, `treeRowHeightPx` and `gridRowHeightPx`
-  in `sizes.json`; `css/tokens.spec.ts` holds them together.
+- **Heights that script computes with have a data twin.** `--size-titlebar`, `--size-tree-row`,
+  `--size-grid-row` and `--size-cell-row` in `tokens.css` equal `topBarHeightPx`, `treeRowHeightPx`,
+  `gridRowHeightPx` and `cellRowHeightPx` in `sizes.json`; `css/tokens.spec.ts` holds them together.
 - **An icon takes its size from `--icon-size`.** A component that draws a smaller or larger icon sets
   that property on what holds it; it never reaches into `Icon`.
 - **No component-library dependency.** Bits UI and shadcn-svelte are read, never installed or

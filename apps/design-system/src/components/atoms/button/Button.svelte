@@ -1,6 +1,8 @@
 <script module lang="ts">
-  export type ButtonVariant = 'default' | 'secondary' | 'outline' | 'ghost' | 'destructive';
-  export type ButtonSize = 'default' | 'sm' | 'icon';
+  export type ButtonVariant =
+    'default' | 'secondary' | 'outline' | 'ghost' | 'destructive' | 'toggle' | 'plain';
+  export type ButtonSize = 'default' | 'sm' | 'icon' | 'icon-sm';
+  export type ButtonFill = 'inline' | 'both';
 </script>
 
 <script lang="ts">
@@ -12,6 +14,12 @@
     size?: ButtonSize;
     /** Makes it a toggle button: sets `aria-pressed`. */
     pressed?: boolean;
+    /** On a pressed `toggle`: it is on, but not taking full effect. */
+    dimmed?: boolean;
+    /** Takes the width it is given (`inline`), or its width and height (`both`). */
+    fill?: ButtonFill;
+    /** Draws the text in capitals; the text itself, and so the name, keeps its case. */
+    caps?: boolean;
     children?: Snippet;
   }
 
@@ -20,6 +28,9 @@
     size = 'default',
     type = 'button',
     pressed,
+    dimmed = false,
+    fill,
+    caps = false,
     children,
     ...rest
   }: Props = $props();
@@ -31,6 +42,9 @@
   class="button"
   data-variant={variant}
   data-size={size}
+  data-dimmed={dimmed || undefined}
+  data-fill={fill}
+  data-caps={caps || undefined}
   aria-pressed={pressed}
 >
   {@render children?.()}
@@ -72,6 +86,27 @@
       padding: 0;
     }
 
+    .button[data-size='icon-sm'] {
+      inline-size: var(--size-control-sm);
+      block-size: var(--size-control-sm);
+      padding: 0;
+    }
+
+    /* After the sizes, which these override. */
+    .button[data-fill] {
+      min-inline-size: 0;
+      inline-size: 100%;
+    }
+
+    .button[data-fill='both'] {
+      block-size: 100%;
+    }
+
+    .button[data-caps] {
+      letter-spacing: var(--tracking-caps);
+      text-transform: uppercase;
+    }
+
     .button[data-variant='default'] {
       background: var(--primary);
       color: var(--primary-foreground);
@@ -104,12 +139,12 @@
 
     .button[data-variant='outline']:hover:not(:disabled),
     .button[data-variant='ghost']:hover:not(:disabled),
-    .button[aria-pressed='true'][data-variant] {
+    .button[aria-pressed='true'][data-variant]:where(:not([data-variant='toggle'])) {
       background: var(--accent);
       color: var(--accent-foreground);
     }
 
-    .button[aria-pressed='true'][data-variant] {
+    .button[aria-pressed='true'][data-variant]:where(:not([data-variant='toggle'])) {
       border-color: var(--input);
     }
 
@@ -120,6 +155,34 @@
 
     .button[data-variant='destructive']:hover:not(:disabled) {
       opacity: 0.9;
+    }
+
+    .button[data-variant='toggle'] {
+      background: var(--secondary);
+      color: var(--muted-foreground);
+    }
+
+    .button[data-variant='toggle']:where(:not([aria-pressed='true'])):hover:not(:disabled) {
+      color: var(--foreground);
+    }
+
+    .button[data-variant='toggle'][aria-pressed='true'] {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      font-weight: var(--weight-strong);
+    }
+
+    .button[data-variant='toggle'][aria-pressed='true'][data-dimmed] {
+      background: var(--muted-foreground);
+    }
+
+    .button[data-variant='plain'] {
+      border-radius: var(--radius-sm);
+      color: inherit;
+    }
+
+    .button[data-variant='plain']:hover:not(:disabled) {
+      background: var(--shade);
     }
   }
 </style>

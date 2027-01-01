@@ -7,6 +7,7 @@ import {
   onThemeChange,
   parseTheme,
   readThemeColors,
+  swatchColors,
   themeById,
   themeCss,
   windowColors,
@@ -14,6 +15,7 @@ import {
 } from './index.js';
 import dark from '../themes/dark.json' with { type: 'json' };
 import palette from '../tokens/palette.json' with { type: 'json' };
+import { SWATCH_COUNT, swatchLabel } from '../tokens/swatches.js';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 /** The overlay is see-through, so its hex carries an alpha of zero. */
@@ -30,6 +32,8 @@ const TEXT_PAIRS: readonly (readonly [text: string, surface: string])[] = [
   ),
   ['view-muted-foreground', 'view'],
   ['foreground', 'muted'],
+  ['primary-foreground', 'muted-foreground'],
+  ['muted-foreground', 'secondary'],
 ];
 
 /**
@@ -94,6 +98,22 @@ describe('parseTheme', () => {
     );
   });
 
+  it('refuses swatches that leave a place out or name a color outside the palette', () => {
+    const missing: Record<string, unknown> = { ...dark.swatches };
+    delete missing.teal;
+    expect(() => parseTheme({ ...dark, swatches: missing })).toThrow(/missing "teal"/);
+
+    const withRed = (red: readonly string[]) => ({
+      ...dark,
+      swatches: { ...dark.swatches, red },
+    });
+    const shades = dark.swatches.red;
+    expect(() => parseTheme(withRed(shades.slice(1)))).toThrow(/swatches\.red needs 5 names/);
+    expect(() => parseTheme(withRed(['swatch-red-9', ...shades.slice(1)]))).toThrow(
+      /swatches\.red\[0\] must be a palette name/,
+    );
+  });
+
   it('refuses a window value that is not a palette name', () => {
     expect(() => parseTheme({ ...dark, window: { ...dark.window, symbol: '#a1a1aa' } })).toThrow(
       /window\.symbol/,
@@ -101,6 +121,14 @@ describe('parseTheme', () => {
     expect(() =>
       parseTheme({ ...dark, window: { ...dark.window, symbol: { mix: 'white', percent: 50 } } }),
     ).toThrow(/window\.symbol/);
+  });
+});
+
+describe('swatches', () => {
+  it('labels a place by its hue and its shade', () => {
+    expect(swatchLabel(0)).toBe('Red 1');
+    expect(swatchLabel(14)).toBe('Red 2');
+    expect(swatchLabel(69)).toBe('Grey 5');
   });
 });
 
@@ -119,6 +147,14 @@ describe('themeCss', () => {
       expect(css).toContain(`--${token}:`);
     }
     expect(css).toContain('color-scheme: dark');
+  });
+
+  it('gives each swatch place its four colors', () => {
+    const css = themeCss(THEMES[0]);
+    expect(css).toContain(
+      "[data-swatch='14'] { --swatch: #dc8b8d; --swatch-foreground: #09090b; " +
+        '--swatch-tint: #4c383a; --swatch-tint-strong: #6f4c4e; }',
+    );
   });
 
   it('resolves palette names and mixes through palette variables', () => {
@@ -153,6 +189,30 @@ describe('theme contrast', () => {
       const unreadable = TEXT_PAIRS.flatMap(([text, surface]) => {
         const ratio = contrast(colors, text, surface);
         return ratio >= 4.5 ? [] : [`${text} on ${surface}: ${ratio.toFixed(2)}`];
+      });
+      expect(unreadable).toEqual([]);
+    },
+  );
+});
+
+describe('swatch contrast', () => {
+  it.each(THEMES.map((theme) => [theme.id, theme] as const))(
+    '%s keeps text at 4.5:1 or better on every place',
+    (_id, theme) => {
+      const text = readThemeColors(theme).foreground;
+      const places = swatchColors(theme);
+      expect(places).toHaveLength(SWATCH_COUNT);
+      const unreadable = places.flatMap(({ base, foreground, tint, tintStrong }, place) => {
+        const colors = { base, foreground, tint, tintStrong, text };
+        const pairs = [
+          ['foreground', 'base'],
+          ['text', 'tint'],
+          ['text', 'tintStrong'],
+        ] as const;
+        return pairs.flatMap(([on, surface]) => {
+          const ratio = contrast(colors, on, surface);
+          return ratio >= 4.5 ? [] : [`${place}: ${on} on ${surface}: ${ratio.toFixed(2)}`];
+        });
       });
       expect(unreadable).toEqual([]);
     },

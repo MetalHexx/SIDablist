@@ -40,3 +40,13 @@
 <Story name="Outline" args={{ variant: 'outline', icon: 'plus', label: 'Add' }} />
 
 <Story name="Destructive" args={{ variant: 'destructive', icon: 'close', label: 'Remove' }} />
+
+<Story
+  name="Passes attributes on"
+  args={{ 'data-cell': 'a1', tabindex: -1 }}
+  play={async ({ canvas }) => {
+    const button = canvas.getByRole('button', { name: 'Settings' });
+    await expect(button).toHaveAttribute('data-cell', 'a1');
+    await expect(button).toHaveAttribute('tabindex', '-1');
+  }}
+/>
