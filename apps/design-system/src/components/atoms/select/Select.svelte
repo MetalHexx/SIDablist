@@ -20,6 +20,8 @@
     size?: 'default' | 'sm';
     /** `unset`: nothing is chosen yet. `missing`: what was chosen is not there. */
     tone?: 'default' | 'unset' | 'missing';
+    /** `-1` where something around it is the one tab stop. */
+    tabindex?: number;
     /** Called with the chosen option's value. */
     onchange?: (value: string) => void;
     /** Any `data-*` attribute is set on the `<select>`. */
