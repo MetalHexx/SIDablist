@@ -2,10 +2,14 @@
   export interface SelectOption {
     value: string;
     label: string;
+    /** Cannot be chosen from the list; it may still be the current value. */
+    disabled?: boolean;
   }
 </script>
 
 <script lang="ts">
+  import Icon from '../icon/Icon.svelte';
+
   interface Props {
     options: readonly SelectOption[];
     value?: string;
@@ -13,29 +17,52 @@
     disabled?: boolean;
     'aria-label'?: string;
     'aria-labelledby'?: string;
+    size?: 'default' | 'sm';
+    /** `unset`: nothing is chosen yet. `missing`: what was chosen is not there. */
+    tone?: 'default' | 'unset' | 'missing';
     /** Called with the chosen option's value. */
     onchange?: (value: string) => void;
+    /** Any `data-*` attribute is set on the `<select>`. */
+    [attribute: `data-${string}`]: unknown;
   }
 
-  let { options, value = $bindable(), onchange, ...rest }: Props = $props();
+  let {
+    options,
+    value = $bindable(),
+    size = 'default',
+    tone = 'default',
+    onchange,
+    ...rest
+  }: Props = $props();
 </script>
 
-<select
-  {...rest}
-  bind:value
-  class="select"
-  onchange={(event) => onchange?.(event.currentTarget.value)}
->
-  {#each options as option (option.value)}
-    <option value={option.value}>{option.label}</option>
-  {/each}
-</select>
+<!-- One shape for every tone: a replaced <select> would drop its focus. -->
+<span class="wrap" data-size={size} data-tone={tone}>
+  <span class="warning" hidden={tone !== 'missing'}><Icon name="warning" /></span>
+  <select
+    {...rest}
+    bind:value
+    class="select"
+    onchange={(event) => onchange?.(event.currentTarget.value)}
+  >
+    {#each options as option (option.value)}
+      <option value={option.value} disabled={option.disabled}>{option.label}</option>
+    {/each}
+  </select>
+</span>
 
 <style>
   @layer components {
-    .select {
+    .wrap {
+      position: relative;
+      display: flex;
       inline-size: 100%;
       max-inline-size: var(--size-field-max);
+    }
+
+    .select {
+      inline-size: 100%;
+      min-inline-size: 0;
       block-size: var(--size-control);
       padding-inline: var(--space-3);
       background: var(--field);
@@ -49,12 +76,41 @@
         box-shadow var(--motion-fast);
     }
 
-    .select:focus-visible {
-      border-color: var(--ring);
+    .warning {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: var(--space-3);
+      display: flex;
+      align-items: center;
+      color: var(--missing);
+      pointer-events: none;
+
+      --icon-size: var(--size-icon-sm);
     }
 
-    .select:disabled {
+    .select:disabled,
+    .warning:has(+ .select:disabled) {
       opacity: 0.5;
+    }
+
+    .wrap[data-size='sm'] > .select {
+      block-size: var(--size-control-sm);
+    }
+
+    .wrap[data-tone='unset'] > .select {
+      border-style: dashed;
+      color: var(--muted-foreground);
+    }
+
+    .wrap[data-tone='missing'] > .select {
+      padding-inline-start: calc(var(--space-3) + var(--size-icon-sm) + var(--space-2));
+      border-style: dashed;
+      border-color: var(--missing);
+    }
+
+    /* After the tones, so a focused select shows the ring color whatever its tone. */
+    .wrap > .select:focus-visible {
+      border-color: var(--ring);
     }
 
     @supports (appearance: base-select) {
@@ -99,6 +155,12 @@
 
       .select option:checked {
         font-weight: var(--weight-medium);
+      }
+
+      .select option:disabled,
+      .select option:disabled:hover {
+        background: transparent;
+        color: var(--dimmed-foreground);
       }
 
       .select option::checkmark {

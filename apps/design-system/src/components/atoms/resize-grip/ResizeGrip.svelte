@@ -7,14 +7,35 @@
     max: number;
     label: string;
     /** Called with the next value, growing toward the right or the bottom; `final` is true when the drag or key press is done. */
-    onresize?: (next: number, final: boolean) => void;
+    onresize?: (next: number, final: boolean, modifiers: { alt: boolean }) => void;
+    /** Called on a double-click. */
+    onrestore?: () => void;
+    /**
+     * Called when a drag is given up, by Escape or a lost pointer, in place of a final `onresize`.
+     * Without it Escape is left alone and a lost pointer ends the drag.
+     */
+    oncancel?: () => void;
+    /** False for a grip only the pointer uses: no Tab stop and no keys. */
+    focusable?: boolean;
   }
 
   const KEY_STEP = 10;
 
-  let { orientation, value, min, max, label, onresize }: Props = $props();
+  let {
+    orientation,
+    value,
+    min,
+    max,
+    label,
+    onresize,
+    onrestore,
+    oncancel,
+    focusable = true,
+  }: Props = $props();
 
   let dragging = $state(false);
+  // A press that never moved reports nothing, so a double-click does not also report two sizes.
+  let moved = false;
   let origin = 0;
   let originValue = 0;
   let latest = 0;
@@ -25,8 +46,14 @@
 
   function onpointerdown(event: PointerEvent) {
     if (event.button !== 0) return;
-    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    try {
+      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    } catch {
+      // Capture throws for a pointer that is not down: one already released, or one a script made up.
+      // The drag still runs on the events the grip itself receives.
+    }
     dragging = true;
+    moved = false;
     origin = axis(event);
     originValue = value;
     latest = value;
@@ -34,14 +61,34 @@
 
   function onpointermove(event: PointerEvent) {
     if (!dragging) return;
+    moved ||= axis(event) !== origin;
+    if (!moved) return;
     latest = clamp(originValue + axis(event) - origin);
-    onresize?.(latest, false);
+    onresize?.(latest, false, { alt: event.altKey });
   }
 
-  function onpointerup() {
+  function onpointerup(event: PointerEvent) {
     if (!dragging) return;
     dragging = false;
-    onresize?.(latest, true);
+    if (moved) onresize?.(latest, true, { alt: event.altKey });
+  }
+
+  function cancel() {
+    dragging = false;
+    oncancel?.();
+  }
+
+  function onpointerlost(event: PointerEvent) {
+    if (!oncancel) onpointerup(event);
+    else if (dragging) cancel();
+  }
+
+  // Taken in the capture phase, so the Escape that gives up a drag reaches nothing else.
+  function onescape(event: KeyboardEvent) {
+    if (!dragging || !oncancel || event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    cancel();
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -54,16 +101,18 @@
     else if (event.key === 'End') next = max;
     else return;
     event.preventDefault();
-    onresize?.(next, true);
+    onresize?.(next, true, { alt: event.altKey });
   }
 </script>
+
+<svelte:window onkeydowncapture={onescape} />
 
 <!-- A focusable separator is a widget in ARIA 1.2 (the window splitter pattern); Svelte's checks still file it as static. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
   class="grip"
   role="separator"
-  tabindex="0"
+  tabindex={focusable ? 0 : undefined}
   data-orientation={orientation}
   data-dragging={dragging ? '' : undefined}
   aria-orientation={orientation}
@@ -74,8 +123,10 @@
   {onpointerdown}
   {onpointermove}
   {onpointerup}
-  onpointercancel={onpointerup}
-  {onkeydown}
+  onpointercancel={onpointerlost}
+  onlostpointercapture={onpointerlost}
+  ondblclick={() => onrestore?.()}
+  onkeydown={focusable ? onkeydown : undefined}
 ></div>
 
 <style>

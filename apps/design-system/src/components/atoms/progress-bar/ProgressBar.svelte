@@ -1,30 +1,115 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+  import type { Attachment } from 'svelte/attachments';
+  import { fraction } from '../../../utils/fraction.js';
+  import type { Live } from '../../../utils/live.js';
+
   interface Props {
-    value: number;
+    /** Null while the work is under way and the amount done is unknown. */
+    value: number | null;
     max: number;
     /** The accessible name. */
     label: string;
-    size?: 'default' | 'sm';
+    /** `fill` takes the width it is given. */
+    size?: 'default' | 'sm' | 'fill';
+    /** `inherit` draws in the surrounding text color, for a bar on a colored surface. */
+    tone?: 'default' | 'inherit';
+    /** A point across the bar, 0 to `max`. */
+    mark?: number | null;
+    /** There is no known end: faint dashes, no fill and no mark. */
+    openEnded?: boolean;
+    /** Moves the bar, 0 to `max`, without a render. */
+    live?: Live<number> | undefined;
   }
 
-  let { value, max, label, size = 'default' }: Props = $props();
+  let {
+    value,
+    max,
+    label,
+    size = 'default',
+    tone = 'default',
+    mark = null,
+    openEnded = false,
+    live,
+  }: Props = $props();
+
+  // Derived, so the subscription is redone only when the source itself changes.
+  const source = $derived(live);
+
+  // The whole percent the native progress was last given; null while it holds no value.
+  let written: number | null = null;
+
+  /**
+   * How this bar paints a value. The fill moves every time. The native value is written when `exact`,
+   * and otherwise only as its whole percent changes, so assistive technology is not told every frame.
+   */
+  function painter(bar: HTMLElement) {
+    const native = bar.querySelector('progress')!;
+    const fill = bar.querySelector<HTMLElement>('.fill')!;
+
+    return (next: number | null, exact: boolean) => {
+      const share = next === null || openEnded ? null : fraction(next, max);
+      fill.style.setProperty('--progress-bar-fill', String(share ?? 0));
+      bar.toggleAttribute('data-under-way', next === null && !openEnded);
+
+      const percent = share === null ? null : Math.round(share * 100);
+      if (!exact && percent === written) return;
+      written = percent;
+      if (next === null || openEnded) native.removeAttribute('value');
+      else native.value = next;
+    };
+  }
+
+  /** Paints the props, again whenever one of them changes. */
+  const show: Attachment<HTMLElement> = (bar) => {
+    painter(bar)(value, true);
+  };
+
+  /** Follows `live`, painting `value` first so that nothing of an earlier source stays. */
+  const follow: Attachment<HTMLElement> = (bar) => {
+    const subscribe = source;
+    if (!subscribe) return;
+    return untrack(() => {
+      const paint = painter(bar);
+      paint(value, true);
+      return subscribe((next) => paint(next, false));
+    });
+  };
 </script>
 
 <!-- Screen readers do not reliably announce a changing <progress>; a composition announces progress
      through its own polite status text, so the bar carries no aria-live. -->
-<progress class="bar" {value} {max} aria-label={label} data-size={size}></progress>
+<span
+  class="bar"
+  data-size={size}
+  data-tone={tone}
+  data-open-ended={openEnded ? '' : undefined}
+  data-under-way={value === null && !openEnded ? '' : undefined}
+  {@attach show}
+  {@attach follow}
+>
+  <progress class="visually-hidden" {max} aria-label={label}></progress>
+  <span class="track"><span class="fill"></span></span>
+  {#if mark !== null && !openEnded}
+    <span class="mark" style:--progress-bar-mark={fraction(mark, max)}></span>
+  {/if}
+</span>
 
 <style>
+  /* Not inherited, so a paint restyles the fill alone. */
+  @property --progress-bar-fill {
+    syntax: '<number>';
+    inherits: false;
+    initial-value: 0;
+  }
+
   @layer components {
     .bar {
-      appearance: none;
+      position: relative;
+      display: inline-block;
       flex: none;
       inline-size: var(--size-progress-w);
       block-size: var(--size-progress);
-      overflow: hidden;
-      border: 0;
-      border-radius: var(--radius-pill);
-      background: var(--switch-off);
       color: var(--foreground);
     }
 
@@ -32,18 +117,79 @@
       inline-size: var(--size-progress-w-sm);
     }
 
-    .bar::-webkit-progress-bar {
+    .bar[data-size='fill'] {
+      flex-shrink: 1;
+      inline-size: 100%;
+      min-inline-size: 0;
+    }
+
+    .bar[data-tone='inherit'] {
+      color: inherit;
+    }
+
+    .track {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      border-radius: var(--radius-pill);
       background: var(--switch-off);
     }
 
-    .bar::-webkit-progress-value {
-      border-radius: var(--radius-pill);
-      background: var(--foreground);
+    .bar[data-tone='inherit'] > .track {
+      background: var(--groove);
     }
 
-    .bar::-moz-progress-bar {
+    /* Slid in from the start rather than scaled, which would flatten its round end. */
+    .fill {
+      display: block;
+      block-size: 100%;
       border-radius: var(--radius-pill);
-      background: var(--foreground);
+      background: currentcolor;
+      transform: translateX(calc((var(--progress-bar-fill) - 1) * 100%));
+    }
+
+    .bar[data-under-way] > .track > .fill {
+      inline-size: 25%;
+      transform: none;
+      animation: under-way var(--motion-pulse) linear infinite;
+    }
+
+    .bar[data-open-ended] > .track > .fill {
+      border-radius: 0;
+      background: repeating-linear-gradient(
+        to right,
+        currentcolor 0 var(--space-cell),
+        transparent var(--space-cell) var(--space-3)
+      );
+      opacity: 0.4;
+      transform: none;
+    }
+
+    /* Taller than the bar and edged with the groove, so it shows on the fill and off it. */
+    .mark {
+      position: absolute;
+      inset-block: calc(-1 * var(--space-0));
+      inset-inline-start: calc(var(--progress-bar-mark) * (100% - var(--size-accent-line)));
+      inline-size: var(--size-accent-line);
+      border-radius: var(--radius-pill);
+      background: currentcolor;
+      box-shadow: 0 0 0 var(--size-line) var(--groove);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .bar[data-under-way] > .track > .fill {
+        animation: none;
+      }
+    }
+
+    @keyframes under-way {
+      from {
+        transform: translateX(-100%);
+      }
+
+      to {
+        transform: translateX(400%);
+      }
     }
   }
 </style>

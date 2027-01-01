@@ -6,6 +6,7 @@ export {
   swatchLabel,
   type SwatchHue,
 } from './styling/tokens/swatches.js';
+export type { Live } from './utils/live.js';
 
 export { default as Badge, type BadgeVariant } from './components/atoms/badge/Badge.svelte';
 export {
@@ -19,6 +20,7 @@ export { default as Label } from './components/atoms/label/Label.svelte';
 export { default as Notice } from './components/atoms/notice/Notice.svelte';
 export { default as Lamp, type LampState } from './components/atoms/lamp/Lamp.svelte';
 export { default as ProgressBar } from './components/atoms/progress-bar/ProgressBar.svelte';
+export { default as ProgressRing } from './components/atoms/progress-ring/ProgressRing.svelte';
 export { default as Readout } from './components/atoms/readout/Readout.svelte';
 export { default as ResizeGrip } from './components/atoms/resize-grip/ResizeGrip.svelte';
 export { default as Select, type SelectOption } from './components/atoms/select/Select.svelte';
