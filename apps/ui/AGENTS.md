@@ -40,9 +40,8 @@ holds no model of its own: core is the authority, and persistence is a process b
   are the keyboard's way across: `App.svelte` wires each side's `onleave` to the other's way in. Enter
   opens and closes in the tree; in the table it places the tune, and `+` and `-` open and close.
 - **Space is the transport's, never a button's.** Wherever no text is typed, `keyboard.ts` takes it
-  before the focused element does, as it takes Enter, `+` and `-` on the table's rows. `TreeGrid`
-  leaves a key the map has taken alone; the kit's `Tree` does not, so Space on a node also opens or
-  closes it.
+  before the focused element does, as it takes Enter, `+` and `-` on the table's rows. The kit's
+  `Tree` and `TreeGrid` leave a key the map has taken alone.
 - **Every tree and table question on its way carries the same search.** Storage gives a search up as
   soon as a question with another text arrives, so a new question must use the controller's current
   search and drop the replies to the old one.

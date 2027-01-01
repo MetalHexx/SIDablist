@@ -54,8 +54,7 @@ const ACCEPTED = [
   { parts: ['foot half', 'foot double'], off: { y: 4, height: 2 }, reason: FOOT },
   { parts: ['foot device'], off: { y: 2, height: 2 }, reason: FOOT },
   { parts: ['stop all'], off: { y: 8, height: 2 }, reason: FOOT },
-  { parts: ['foot tempo'], off: { width: 7 }, reason: FONTS },
-  { parts: ['folded strip name', 'playing clip name'], off: { width: 2 }, reason: FONTS },
+  { parts: ['folded strip name'], off: { width: 2 }, reason: FONTS },
   {
     parts: ['Master'],
     off: { width: 2 },

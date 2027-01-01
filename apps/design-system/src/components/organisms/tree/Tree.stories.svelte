@@ -1,5 +1,6 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/svelte-vite';
+  import type { Attachment } from 'svelte/attachments';
   import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
   import { TREE_ROW_HEIGHT_PX } from '../../../styling/tokens/sizes.js';
   import type { IconName } from '../../atoms/icon/Icon.svelte';
@@ -127,8 +128,18 @@
     'stuck',
     'stuckKeys',
     'pane',
+    'takenKey',
   ] as const;
   type Key = (typeof KEYS)[number];
+
+  /** Takes Enter and Space before the tree hears them, as an app's own shortcuts would. */
+  const takeKeys: Attachment<HTMLElement> = (node) => {
+    const take = (event: KeyboardEvent) => {
+      if (event.key === 'Enter' || event.key === ' ') event.preventDefault();
+    };
+    node.addEventListener('keydown', take, true);
+    return () => node.removeEventListener('keydown', take, true);
+  };
 
   let open = $state<Record<Key, string[]>>({
     closed: [],
@@ -148,6 +159,7 @@
     stuck: ['big'],
     stuckKeys: ['big'],
     pane: [],
+    takenKey: [],
   });
   let chosen = $state<Record<Key, string | null>>({
     closed: null,
@@ -167,6 +179,7 @@
     stuck: 'all',
     stuckKeys: null,
     pane: null,
+    takenKey: null,
   });
 
   function toggle(key: Key, id: string, expanded: boolean) {
@@ -469,6 +482,25 @@
 >
   {#snippet template(args)}
     {@render harness('activate', args)}
+  {/snippet}
+</Story>
+
+<Story
+  name="A key taken elsewhere"
+  args={{ onleave: fn() }}
+  play={async ({ canvas, args }) => {
+    const root = canvas.getByRole('treeitem', { name: 'Artists, 3,402' });
+    root.focus();
+    await userEvent.keyboard('{Enter} ');
+    await expect(args.onselect).not.toHaveBeenCalled();
+    await expect(args.onexpand).not.toHaveBeenCalled();
+    await expect(root).toHaveAttribute('aria-selected', 'false');
+  }}
+>
+  {#snippet template(args)}
+    <div {@attach takeKeys}>
+      {@render harness('takenKey', args)}
+    </div>
   {/snippet}
 </Story>
 

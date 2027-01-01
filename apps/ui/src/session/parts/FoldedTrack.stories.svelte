@@ -14,6 +14,7 @@
       since: null,
       ending: false,
       light: null,
+      control: 'track/1/fold',
     },
   });
 </script>

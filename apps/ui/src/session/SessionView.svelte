@@ -141,6 +141,7 @@
       since={shown.since}
       ending={shown.ending}
       light={shown.light}
+      control={shown.control}
     />
   {:else}
     <TrackHeader

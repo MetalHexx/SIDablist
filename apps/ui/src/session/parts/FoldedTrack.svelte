@@ -15,14 +15,17 @@
     ending: boolean;
     /** A row is being pointed at: whether it starts a clip of the track. */
     light: 'lit' | 'dim' | null;
+    /** The fold button's permanent name, which the whole strip goes by. */
+    control: string;
   }
 
-  let { name, color, loaded, since, ending, light }: Props = $props();
+  let { name, color, loaded, since, ending, light, control }: Props = $props();
 </script>
 
-<!-- A folded track's strip. It has no control of its own: the grid reports a press on it. -->
+<!-- A folded track's strip. It is no button: the grid reports a press on it. -->
 <div
   class="strip"
+  data-control={control}
   data-swatch={color}
   data-loaded={loaded ?? undefined}
   data-light={light ?? undefined}

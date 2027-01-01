@@ -222,7 +222,9 @@
 
   function onkeydown(event: KeyboardEvent, index: number) {
     const row = rows[index];
-    if (row.kind !== 'item' || event.target !== event.currentTarget) return;
+    // A key that something has taken first is not acted on again.
+    if (row.kind !== 'item' || event.target !== event.currentTarget || event.defaultPrevented)
+      return;
     let target = -1;
     switch (event.key) {
       case 'ArrowDown':

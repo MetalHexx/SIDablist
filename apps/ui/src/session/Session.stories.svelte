@@ -603,7 +603,8 @@
     await waitFor(() =>
       expect(within(header()).queryByRole('button', { name: 'Fold' })).toBeNull(),
     );
-    await user.click(within(header()).getByText('Track 1'));
+    // The strip goes by the fold control's name.
+    await user.click(header().querySelector(`[data-control="track/${track(0)}/fold"]`)!);
     await waitFor(() =>
       expect(within(header()).getByRole('button', { name: 'Fold' })).toBeVisible(),
     );
@@ -754,6 +755,23 @@
     await canvas.findByRole('treeitem', { name: /^Games/ });
     await expect(folder()).toHaveAttribute('aria-expanded', 'true');
     await expect(arranged()).toBe(before);
+  }}
+/>
+
+<Story
+  template={app}
+  name="Space on a tree node"
+  loaders={over(mix)}
+  play={async ({ canvasElement, loaded }) => {
+    const { canvas, playing } = stage(canvasElement, loaded);
+    await playing(2);
+    const folder = await canvas.findByRole('treeitem', { name: /^Music/ });
+    folder.focus();
+
+    await userEvent.keyboard(' ');
+    await playing(0);
+    await expect(folder).toHaveAttribute('aria-expanded', 'false');
+    await expect(folder).toHaveAttribute('aria-selected', 'false');
   }}
 />
 
