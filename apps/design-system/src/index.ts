@@ -53,6 +53,7 @@ export { default as StatRow } from './components/molecules/stat-row/StatRow.svel
 export { default as StepIndicator } from './components/molecules/step-indicator/StepIndicator.svelte';
 export { default as NumberField } from './components/molecules/number-field/NumberField.svelte';
 export { default as Toolbar } from './components/molecules/toolbar/Toolbar.svelte';
+export { default as ColorSwatches } from './components/molecules/color-swatches/ColorSwatches.svelte';
 
 export { default as Panel } from './components/organisms/panel/Panel.svelte';
 export { default as Dialog } from './components/organisms/dialog/Dialog.svelte';
@@ -66,6 +67,10 @@ export {
   type TreeGridRow,
 } from './components/organisms/tree-grid/TreeGrid.svelte';
 export { default as SelectableList } from './components/organisms/selectable-list/SelectableList.svelte';
+export {
+  default as ContextMenu,
+  type MenuEntry,
+} from './components/organisms/context-menu/ContextMenu.svelte';
 
 export { default as AppShell } from './components/templates/app-shell/AppShell.svelte';
 export { default as SettingsLayout } from './components/templates/settings-layout/SettingsLayout.svelte';
