@@ -30,6 +30,8 @@
     description?: string;
     /** A small 'playing' Lamp dot after the first cell's text. */
     marker?: boolean;
+    /** Can be picked up: the `grab` cursor, and a press calls `onrowpress`. */
+    grabbable?: boolean;
   }
 
   export interface TreeGridSort {
@@ -70,8 +72,12 @@
     label: string;
     /** When this changes the grid scrolls back to the top: a new set of rows, or a new order. */
     resetKey?: string | undefined;
-    /** Set when a pane sits to the left: Left leaves for it, and Enter opens or closes. */
+    /** Set when a pane sits to the left: Left leaves for it, and Enter (without `onactivate`) and Space open or close. */
     onleave?: (() => void) | undefined;
+    /** The primary button went down on a grabbable row, and not on its chevron. */
+    onrowpress?: ((id: string, event: PointerEvent) => void) | undefined;
+    /** Enter on a row. When set, Enter no longer selects, opens or closes. */
+    onactivate?: ((id: string) => void) | undefined;
   }
 
   let {
@@ -87,6 +93,8 @@
     label,
     resetKey,
     onleave,
+    onrowpress,
+    onactivate,
   }: Props = $props();
 
   const OVERSCAN = 6;
@@ -299,7 +307,8 @@
   }
 
   function onkeydown(event: KeyboardEvent, index: number) {
-    if (event.target !== event.currentTarget) return;
+    // A key that something has taken first is not acted on again.
+    if (event.target !== event.currentTarget || event.defaultPrevented) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     const row = index >= 0 ? rowAt(index) : null;
     const last = rowCount - 1;
@@ -334,9 +343,22 @@
         else if (row?.expandable && row.expanded) onexpand?.(row.id, false);
         else if (row?.level === 2) target = parentIndex(index);
         break;
+      case '+':
+      case '=':
+      case '-': {
+        // Left for whoever else wants it on a row that cannot open.
+        if (!row?.expandable) return;
+        const open = event.key !== '-';
+        if (row.expanded !== open) onexpand?.(row.id, open);
+        break;
+      }
       case 'Enter':
       case ' ':
         if (!row) break;
+        if (event.key === 'Enter' && onactivate) {
+          onactivate(row.id);
+          break;
+        }
         select(row.id);
         if (onleave && row.expandable) onexpand?.(row.id, !row.expanded);
         break;
@@ -350,12 +372,22 @@
     if (target >= 0 && target <= last && target !== index) void moveTo(target);
   }
 
+  function isOnChevron(event: Event): boolean {
+    return event.target instanceof Element && event.target.closest('[data-chevron]') !== null;
+  }
+
   function onclick(event: MouseEvent, index: number) {
     const row = rowAt(index);
     if (!row) return;
-    const onChevron = event.target instanceof Element && event.target.closest('[data-chevron]');
-    if (onChevron && row.expandable) onexpand?.(row.id, !row.expanded);
+    if (row.expandable && isOnChevron(event)) onexpand?.(row.id, !row.expanded);
     else select(row.id);
+  }
+
+  function onpointerdown(event: PointerEvent, index: number) {
+    const row = rowAt(index);
+    if (event.button !== 0 || !row?.grabbable) return;
+    if (row.expandable && isOnChevron(event)) return;
+    onrowpress?.(row.id, event);
   }
 </script>
 
@@ -412,8 +444,10 @@
           aria-busy={row === null ? 'true' : undefined}
           data-index={index}
           data-dimmed={row?.dimmed ? '' : undefined}
+          data-grabbable={row?.grabbable ? '' : undefined}
           style:--grid-level={row ? row.level - 1 : 0}
           onclick={(event) => onclick(event, index)}
+          onpointerdown={(event) => onpointerdown(event, index)}
           onkeydown={(event) => onkeydown(event, index)}
           onfocusin={() => activate(index)}
         >
@@ -547,6 +581,10 @@
       color: var(--foreground);
       font-size: var(--text-body);
       outline-offset: calc(-1 * var(--size-ring));
+    }
+
+    .row[data-grabbable] {
+      cursor: grab;
     }
 
     .row[aria-level='2'] {

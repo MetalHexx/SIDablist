@@ -30,6 +30,10 @@
     /** What follows the last group; focus goes to its `[data-stop]`. */
     | { kind: 'tail' };
 
+  /** Where something being moved would land: before the column or group now at `index`. */
+  export type CellGridInsertion =
+    { kind: 'column'; group: string; index: number } | { kind: 'group'; index: number };
+
   /** Where a key asks the app to take `active`. */
   export type CellGridMove =
     'up' | 'down' | 'left' | 'right' | 'home' | 'end' | 'page-up' | 'page-down';
@@ -40,6 +44,7 @@
   import type { Attachment } from 'svelte/attachments';
   import { CELL_ROW_HEIGHT_PX } from '../../../styling/tokens/sizes.js';
   import { virtualWindow } from '../../../utils/virtual-window.js';
+  import ResizeGrip from '../../atoms/resize-grip/ResizeGrip.svelte';
 
   /**
    * A control that a snippet draws takes `tabindex="-1"`, so the grid stays one tab stop, and one
@@ -73,6 +78,21 @@
     onmove?: ((move: CellGridMove, extend: boolean) => void) | undefined;
     /** How many whole rows fit, so the app can fill the view with empty ones. */
     onfit?: ((rows: number) => void) | undefined;
+    /** Whether something being dragged would land on a cell. */
+    isTarget?: ((column: string, row: number) => boolean) | undefined;
+    /** Draws a line where something being moved would land. */
+    insertion?: CellGridInsertion | null;
+    /**
+     * Gives each open column's header a grip on its end edge, for the pointer only. The app passes
+     * the width back through `groups`; `final` is true when the drag is done.
+     */
+    onresizecolumn?:
+      | ((column: string, width: number, final: boolean, modifiers: { alt: boolean }) => void)
+      | undefined;
+    /** A column's grip was double-clicked. */
+    onrestorecolumn?: ((column: string) => void) | undefined;
+    /** A resize was given up, by Escape or a lost pointer, in place of a final width. */
+    oncancelresize?: (() => void) | undefined;
   }
 
   let {
@@ -95,10 +115,21 @@
     onmenu,
     onmove,
     onfit,
+    isTarget,
+    insertion = null,
+    onresizecolumn,
+    onrestorecolumn,
+    oncancelresize,
   }: Props = $props();
 
   const OVERSCAN = 3;
   const GROUP_GAP_PX = 6;
+  /** The narrowest a column's grip takes it. */
+  const MIN_COLUMN_PX = 24;
+  /** How near an edge a dragged point scrolls, by how much a call, and after how long there. */
+  const EDGE_PX = 24;
+  const EDGE_STEP_PX = 12;
+  const EDGE_WAIT_MS = 200;
   const MOVES: Readonly<Record<string, CellGridMove>> = {
     ArrowUp: 'up',
     ArrowDown: 'down',
@@ -175,6 +206,7 @@
     const tailStart = across;
     const tailLine = tracks.length + 1;
     track(tailWidth);
+    const endStart = across;
     const endLine = tracks.length + 1;
     track(rowEndWidth);
     const tailPosition = tail ? position++ : position;
@@ -188,6 +220,7 @@
       tailStart,
       tailLine,
       tailPosition,
+      endStart,
       endLine,
       endPosition,
       columnCount: position - 1,
@@ -246,6 +279,153 @@
   function cutOf(column: { start: number; width: number }): number {
     if (!rowEnd || viewWidth === 0) return 0;
     return Math.max(0, column.start + column.width - scrollLeft - (viewWidth - rowEndWidth));
+  }
+
+  /** Where the insertion line is drawn: how far across the canvas, and from how far down. */
+  const mark = $derived.by(() => {
+    if (!insertion) return null;
+    if (insertion.kind === 'group') {
+      const next = layout.groups[insertion.index];
+      const last = layout.groups.at(-1);
+      if (!last) return null;
+      // In the middle of the gap between two groups.
+      const at = next ? next.start - GROUP_GAP_PX / 2 : last.start + last.width + GROUP_GAP_PX / 2;
+      return { kind: insertion.kind, at: Math.max(0, at), from: 0 };
+    }
+    const { group: id, index } = insertion;
+    const group = layout.groups.find((placed) => placed.id === id);
+    if (!group) return null;
+    const last = group.columns.at(-1);
+    const at = group.columns[index]?.start ?? (last ? last.start + last.width : group.start);
+    return { kind: insertion.kind, at, from: groupRowHeight };
+  });
+
+  /** A window point as an offset into what the scroller shows, or null outside it. */
+  function pointInView(x: number, y: number) {
+    if (!scroller) return null;
+    const box = scroller.getBoundingClientRect();
+    const left = x - box.left - scroller.clientLeft;
+    const top = y - box.top - scroller.clientTop;
+    const outside =
+      left < 0 || top < 0 || left >= scroller.clientWidth || top >= scroller.clientHeight;
+    return outside ? null : { node: scroller, left, top };
+  }
+
+  /**
+   * The place under a point in window coordinates, worked out from the layout, so that whatever
+   * covers the grid does not matter. Null outside the grid, in a gap and past the last row. A
+   * folded column answers as its `column` all the way down to the foot.
+   */
+  export function locate(x: number, y: number): CellGridPlace | null {
+    const point = pointInView(x, y);
+    if (!point) return null;
+    const { node, left, top } = point;
+    const across = left + node.scrollLeft;
+    const inHead = top < headHeight;
+    const inFoot = !inHead && top >= node.clientHeight - footHeight;
+    const inRows = !inHead && !inFoot;
+    const row = Math.floor((top + node.scrollTop - headHeight) / CELL_ROW_HEIGHT_PX);
+
+    // The column of row ends lies over whatever has scrolled under it.
+    const endFrom = Math.min(layout.endStart - node.scrollLeft, node.clientWidth - rowEndWidth);
+    const ends = rowEnd !== undefined || (corner !== undefined && !inRows);
+    if (ends && left >= endFrom && left < endFrom + rowEndWidth) {
+      return rowEnd && inRows && row < rowCount ? { kind: 'row', row } : null;
+    }
+
+    const group = layout.groups.find(
+      ({ start, width }) => across >= start && across < start + width,
+    );
+    if (inHead && top < groupRowHeight) {
+      if (group) return { kind: 'group', group: group.id };
+      const inTail = tail && across >= layout.tailStart && across < layout.tailStart + tailWidth;
+      return inTail ? { kind: 'tail' } : null;
+    }
+    if (inFoot) return group ? { kind: 'foot', group: group.id } : null;
+
+    const column = group?.columns.find(
+      ({ start, width }) => across >= start && across < start + width,
+    );
+    if (!column) return null;
+    if (inHead || column.folded) return { kind: 'column', column: column.id };
+    return row < rowCount ? { kind: 'cell', column: column.id, row } : null;
+  }
+
+  /**
+   * Where a column or a group dragged to a point in window coordinates would land, going by how far
+   * across the point is. Null when there are no groups.
+   */
+  export function insertionAt(
+    x: number,
+    y: number,
+    kind: 'column' | 'group',
+  ): CellGridInsertion | null {
+    const last = layout.groups.at(-1);
+    if (!scroller || !last) return null;
+    const across =
+      x - scroller.getBoundingClientRect().left - scroller.clientLeft + scroller.scrollLeft;
+    const before = (stretches: readonly { start: number; width: number }[]) => {
+      const index = stretches.findIndex(({ start, width }) => start + width / 2 > across);
+      return index < 0 ? stretches.length : index;
+    };
+    if (kind === 'group') return { kind, index: before(layout.groups) };
+    const group = layout.groups.find(({ start, width }) => across < start + width) ?? last;
+    return { kind, group: group.id, index: before(group.columns) };
+  }
+
+  /** The edge an axis is held at, -1 for its start and 1 for its end, and since when. */
+  interface EdgeHold {
+    side: number;
+    since: number;
+  }
+
+  let heldAcross: EdgeHold | undefined;
+  let heldDown: EdgeHold | undefined;
+  let nearedAt = 0;
+
+  /** Which end of a stretch a point in it is near: -1 for the start, 1 for the end, else 0. */
+  function sideOf(at: number, from: number, to: number): number {
+    if (at < from || at >= to) return 0;
+    if (at - from < EDGE_PX && at - from <= to - at) return -1;
+    return to - at <= EDGE_PX ? 1 : 0;
+  }
+
+  /** The wait goes on while the same side is held, and starts again otherwise. */
+  function holdAt(held: EdgeHold | undefined, side: number, now: number): EdgeHold | undefined {
+    if (side === 0) return undefined;
+    return held?.side === side ? held : { side, since: now };
+  }
+
+  /**
+   * Call once a frame while something is dragged. Scrolls the way of an edge of the cells that the
+   * point in window coordinates has stayed near, and answers whether it scrolled.
+   */
+  export function scrollNear(x: number, y: number, axes: 'both' | 'inline' = 'both'): boolean {
+    const now = performance.now();
+    // A gap between calls means another drag, whose waits start afresh.
+    if (now - nearedAt > EDGE_WAIT_MS) heldAcross = heldDown = undefined;
+    nearedAt = now;
+    const point = pointInView(x, y);
+    const endWidth = rowEnd || corner ? rowEndWidth : 0;
+    const acrossSide = point ? sideOf(point.left, 0, point.node.clientWidth - endWidth) : 0;
+    const downSide =
+      point && axes === 'both'
+        ? sideOf(point.top, headHeight, point.node.clientHeight - footHeight)
+        : 0;
+    heldAcross = holdAt(heldAcross, acrossSide, now);
+    heldDown = holdAt(heldDown, downSide, now);
+    if (!point) return false;
+
+    const { node } = point;
+    const stepOf = (held: EdgeHold | undefined) =>
+      held && now - held.since >= EDGE_WAIT_MS ? held.side * EDGE_STEP_PX : 0;
+    const fromLeft = node.scrollLeft;
+    const fromTop = node.scrollTop;
+    node.scrollBy(stepOf(heldAcross), stepOf(heldDown));
+    // Ahead of the scroll event, so that the rows are drawn in this frame.
+    scrollLeft = node.scrollLeft;
+    scrollTop = node.scrollTop;
+    return scrollLeft !== fromLeft || scrollTop !== fromTop;
   }
 
   /** The element of a place as it is drawn now, or null. */
@@ -462,9 +642,9 @@
     if (place) onpress?.(place, event);
   }
 
-  /** A press on a button leaves focus where it is. */
+  /** A press on a button or a grip leaves focus where it is. */
   function onmousedown(event: MouseEvent) {
-    if ((event.target as Element).closest('button')) event.preventDefault();
+    if ((event.target as Element).closest('button, [role="separator"]')) event.preventDefault();
   }
 
   function oncontextmenu(event: MouseEvent) {
@@ -590,6 +770,22 @@
                 </div>
               {:else}
                 {@render columnHeader(column.id)}
+                {#if onresizecolumn}
+                  <div class="sizer">
+                    <ResizeGrip
+                      orientation="vertical"
+                      label="Resize {column.label}"
+                      value={column.width}
+                      min={MIN_COLUMN_PX}
+                      max={Number.MAX_SAFE_INTEGER}
+                      focusable={false}
+                      onresize={(width, final, modifiers) =>
+                        onresizecolumn(column.id, width, final, modifiers)}
+                      onrestore={() => onrestorecolumn?.(column.id)}
+                      {...oncancelresize ? { oncancel: oncancelresize } : {}}
+                    />
+                  </div>
+                {/if}
               {/if}
             </div>
           {:else}
@@ -607,6 +803,17 @@
           <div class="placed end" aria-hidden="true" style:--cell-grid-line={layout.endLine}></div>
         {/if}
       </div>
+      <!-- In the head, which stays at the top of the view however far the rows have scrolled. -->
+      {#if mark}
+        <div
+          class="insertion"
+          aria-hidden="true"
+          data-insertion={mark.kind}
+          style:--cell-grid-at="{mark.at}px"
+          style:--cell-grid-from="{mark.from}px"
+          style:--cell-grid-reach="{Math.max(0, viewHeight - mark.from)}px"
+        ></div>
+      {/if}
     </div>
     <div class="body" style:--cell-grid-body="{rowCount * CELL_ROW_HEIGHT_PX}px">
       {#each rows as row (row.key)}
@@ -628,9 +835,10 @@
               data-grid-place="cell"
               data-grid-column={column.id}
               data-active={row.index === activeRow && column.id === activeCell ? '' : undefined}
+              data-target={isTarget?.(column.id, row.index) ? '' : undefined}
               style:--cell-grid-line={column.line}
             >
-              {@render cell(column.id, row.index)}
+              <div class="content">{@render cell(column.id, row.index)}</div>
             </div>
           {/each}
           {#if rowEnd}
@@ -722,6 +930,24 @@
     initial-value: 0;
   }
 
+  @property --cell-grid-at {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0;
+  }
+
+  @property --cell-grid-from {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0;
+  }
+
+  @property --cell-grid-reach {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0;
+  }
+
   @layer components {
     .scroller {
       inline-size: 100%;
@@ -766,8 +992,30 @@
       color: var(--card-foreground);
     }
 
+    /* Over the foot, which the insertion line reaches past. */
     .head {
       inset-block-start: 0;
+      z-index: 3;
+    }
+
+    .insertion {
+      position: absolute;
+      z-index: 2;
+      inset-block-start: var(--cell-grid-from);
+      inset-inline-start: max(0%, var(--cell-grid-at) - var(--space-cell) / 2);
+      inline-size: var(--space-cell);
+      block-size: var(--cell-grid-reach);
+      background: var(--foreground);
+      pointer-events: none;
+    }
+
+    /* Centred on the header's end edge. */
+    .sizer {
+      position: absolute;
+      z-index: 1;
+      inset-block: 0;
+      inset-inline-end: 0;
+      translate: 50%;
     }
 
     .foot {
@@ -847,6 +1095,13 @@
       outline-offset: calc(-1 * var(--size-ring));
     }
 
+    .content {
+      display: grid;
+      grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+      min-inline-size: 0;
+      min-block-size: 0;
+    }
+
     /* The empty face is drawn below what the snippet draws, and the ring above it. */
     .cell::before,
     .cell::after {
@@ -891,6 +1146,20 @@
 
     .scroller .cell[aria-selected='true']:not([data-active])::after {
       border-color: var(--muted-foreground);
+    }
+
+    .cell[data-target] > .content {
+      opacity: 0.4;
+    }
+
+    .cell[data-target]::before {
+      background: var(--accent);
+    }
+
+    /* Over whatever ring a selected cell has. */
+    .scroller .cell[data-target][aria-selected]::after {
+      border: var(--size-accent-line) dashed var(--foreground);
+      box-shadow: none;
     }
 
     /* The ring already shows where focus is. */

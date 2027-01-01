@@ -2,14 +2,17 @@
   import { defineMeta } from '@storybook/svelte-vite';
   import type { Snippet } from 'svelte';
   import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+  import { trackPointer, type PointerPoint } from '../../../utils/track-pointer.js';
   import Button from '../../atoms/button/Button.svelte';
   import IconButton from '../../atoms/icon-button/IconButton.svelte';
   import Select from '../../atoms/select/Select.svelte';
   import TextField from '../../atoms/text-field/TextField.svelte';
   import NumberField from '../../molecules/number-field/NumberField.svelte';
+  import DragLayer from '../drag-layer/DragLayer.svelte';
   import CellGrid, {
     type CellGridColumn,
     type CellGridGroup,
+    type CellGridInsertion,
     type CellGridMove,
     type CellGridPlace,
   } from './CellGrid.svelte';
@@ -173,6 +176,62 @@
     );
   }
 
+  /** Where a drag was let go. */
+  interface Dropped {
+    over: CellGridPlace | null;
+    insertion: CellGridInsertion | null;
+    copy: boolean;
+  }
+
+  const dropped = fn<(drop: Dropped) => void>();
+  const overed = fn<(place: CellGridPlace | null) => void>();
+  const resized =
+    fn<(column: string, width: number, final: boolean, modifiers: { alt: boolean }) => void>();
+  const restored = fn<(column: string) => void>();
+  const cancelled = fn<() => void>();
+
+  interface Point {
+    x: number;
+    y: number;
+  }
+
+  const coords = ({ x, y }: Point) => ({ clientX: x, clientY: y });
+
+  function centre(element: Element): Point {
+    const { left, top, width, height } = box(element);
+    return { x: left + width / 2, y: top + height / 2 };
+  }
+
+  /** Presses on an element and moves, in one session, so that the button stays held. */
+  async function pickUp(target: Element, to: Point) {
+    dropped.mockClear();
+    overed.mockClear();
+    const user = userEvent.setup();
+    await user.pointer([
+      { keys: '[MouseLeft>]', target, coords: coords(centre(target)) },
+      { target: document.body, coords: coords(to) },
+    ]);
+    return {
+      user,
+      moveTo: (point: Point) => user.pointer({ target: document.body, coords: coords(point) }),
+      release: () => user.pointer([{ keys: '[/MouseLeft]', target: document.body }]),
+    };
+  }
+
+  const layerIn = (canvasElement: HTMLElement) =>
+    canvasElement.querySelector<HTMLElement>('[popover][data-effect]');
+
+  const lineIn = (canvasElement: HTMLElement) =>
+    canvasElement.querySelector<HTMLElement>('[data-insertion]');
+
+  const targetsIn = (canvasElement: HTMLElement) =>
+    Array.from(canvasElement.querySelectorAll('[data-target]'), (cell) =>
+      cell.getAttribute('aria-label'),
+    );
+
+  /** Just above the foot, inside the edge that scrolls. */
+  const bottomEdge = (grid: HTMLElement) => box(within(grid).getAllByRole('row').at(-1)!).top - 8;
+
   const { Story } = defineMeta({
     title: 'Organisms/CellGrid',
     component: CellGrid,
@@ -285,6 +344,110 @@
     }
     return step(place, move, openColumns(WIDE), ROWS);
   }
+
+  type Carried =
+    | { kind: 'cells'; from: Cell; cells: readonly Cell[] }
+    | { kind: 'column'; column: string }
+    | { kind: 'group'; group: string };
+
+  interface Drag {
+    carried: Carried;
+    groups: readonly CellGridGroup[];
+    point: PointerPoint;
+    over: CellGridPlace | null;
+    insertion: CellGridInsertion | null;
+  }
+
+  let sheet = $state<ReturnType<typeof CellGrid>>();
+  let drag = $state.raw<Drag | null>(null);
+  let widths = $state<Record<string, number>>({});
+
+  /** The cells a drag of cells would fill: those carried, moved as far as the one pressed. */
+  const targets = $derived.by(() => {
+    if (drag?.carried.kind !== 'cells' || drag.over?.kind !== 'cell') return new Set<string>();
+    const { from, cells } = drag.carried;
+    const columns = openColumns(drag.groups);
+    const across = columns.indexOf(drag.over.column) - columns.indexOf(from.column);
+    const down = drag.over.row - from.row;
+    return new Set(
+      cells.map(({ column, row }) => `${columns[columns.indexOf(column) + across]} ${row + down}`),
+    );
+  });
+
+  const layer = $derived.by(() => {
+    if (!drag) return null;
+    const { carried, point, over } = drag;
+    const refused = carried.kind === 'cells' && over?.kind !== 'cell';
+    const effect: 'move' | 'copy' | 'refused' = refused
+      ? 'refused'
+      : point.ctrlKey
+        ? 'copy'
+        : 'move';
+    const label =
+      carried.kind === 'cells'
+        ? nameOf(carried.from.column, carried.from.row)
+        : capitalized(carried.kind === 'column' ? carried.column : carried.group);
+    const more = carried.kind === 'cells' ? carried.cells.length - 1 : 0;
+    return { x: point.x, y: point.y, effect, label, more };
+  });
+
+  /** A press on a selected cell takes the whole selection. */
+  function carriedBy(place: CellGridPlace, options: Options): Carried | null {
+    if (place.kind === 'column') return { kind: 'column', column: place.column };
+    if (place.kind === 'group') return { kind: 'group', group: place.group };
+    if (place.kind !== 'cell') return null;
+    const from = { column: place.column, row: place.row };
+    const isSelected = options.isSelected ?? (() => false);
+    const cells = isSelected(from.column, from.row)
+      ? openColumns(options.groups ?? GROUPS).flatMap((column) =>
+          Array.from({ length: options.rowCount ?? ROWS }, (_, row) => ({ column, row })).filter(
+            ({ row }) => isSelected(column, row),
+          ),
+        )
+      : [from];
+    return { kind: 'cells', from, cells };
+  }
+
+  /** The app's side of a drag. */
+  function press(options: Options, place: CellGridPlace, event: PointerEvent) {
+    const carried = carriedBy(place, options);
+    if (!carried) return;
+    const groups = options.groups ?? GROUPS;
+    trackPointer(event, {
+      onstart: (point) => {
+        drag = { carried, groups, point, over: null, insertion: null };
+      },
+      onframe: (point) => {
+        if (!sheet) return;
+        sheet.scrollNear(point.x, point.y, carried.kind === 'cells' ? 'both' : 'inline');
+        const over = sheet.locate(point.x, point.y);
+        const insertion =
+          carried.kind === 'cells' ? null : sheet.insertionAt(point.x, point.y, carried.kind);
+        drag = { carried, groups, point, over, insertion };
+        overed(over);
+      },
+      ondrop: (point) => {
+        dropped({
+          over: drag?.over ?? null,
+          insertion: drag?.insertion ?? null,
+          copy: point.ctrlKey,
+        });
+        drag = null;
+      },
+      oncancel: () => (drag = null),
+    });
+  }
+
+  /** The app holds the widths, and passes them back through `groups`. */
+  const sized = $derived(
+    GROUPS.map((group) => ({
+      ...group,
+      columns: group.columns.map((column) => ({
+        ...column,
+        width: widths[column.id] ?? column.width,
+      })),
+    })),
+  );
 </script>
 
 {#snippet cellText(column: string, row: number)}
@@ -907,6 +1070,390 @@
 >
   {#snippet template(args)}
     {@render between('inside', args, { cell: buttonCell })}
+  {/snippet}
+</Story>
+
+{#snippet dragging(args: HarnessArgs, options: Options = {})}
+  {#snippet groupName(group: string)}
+    <span>{(options.groups ?? GROUPS).find(({ id }) => id === group)?.label}</span>
+  {/snippet}
+  {#snippet columnName(column: string)}
+    <span>{headingOf(column, options.groups ?? GROUPS)}</span>
+  {/snippet}
+  <div class="stage">
+    <CellGrid
+      bind:this={sheet}
+      label={args.label}
+      groups={options.groups ?? GROUPS}
+      rowCount={options.rowCount ?? ROWS}
+      rowEndWidth={48}
+      tailWidth={48}
+      active={null}
+      isSelected={options.isSelected ?? (() => false)}
+      cellLabel={nameOf}
+      groupHeader={groupName}
+      columnHeader={columnName}
+      cell={cellText}
+      groupFooter={clearFoot}
+      rowEnd={runRow}
+      corner={cornerName}
+      tail={addGroup}
+      isTarget={(column, row) => targets.has(`${column} ${row}`)}
+      insertion={drag?.insertion ?? null}
+      onpress={(place, event) => press(options, place, event)}
+    />
+  </div>
+  {#if layer}
+    <DragLayer {...layer} />
+  {/if}
+{/snippet}
+
+<Story
+  name="Dragging a cell"
+  play={async ({ canvas, canvasElement }) => {
+    const charlie = canvas.getByRole('gridcell', { name: 'Charlie 3' });
+    const alpha = canvas.getByRole('gridcell', { name: 'Alpha 1' });
+    const held = await pickUp(alpha, centre(charlie));
+    await waitFor(() => expect(targetsIn(canvasElement)).toEqual(['Charlie 3']));
+    await expect(layerIn(canvasElement)).toHaveAttribute('data-effect', 'move');
+    await held.release();
+    await expect(dropped).toHaveBeenLastCalledWith({
+      over: { kind: 'cell', column: 'charlie', row: 2 },
+      insertion: null,
+      copy: false,
+    });
+    await waitFor(() => expect(layerIn(canvasElement)).toBeNull());
+    await expect(targetsIn(canvasElement)).toEqual([]);
+  }}
+>
+  {#snippet template(args)}
+    {@render dragging(args)}
+  {/snippet}
+</Story>
+
+<Story
+  name="Dragging several"
+  play={async ({ canvas, canvasElement }) => {
+    const alpha = canvas.getByRole('gridcell', { name: 'Alpha 1' });
+    const held = await pickUp(alpha, centre(canvas.getByRole('gridcell', { name: 'Charlie 3' })));
+    await waitFor(() =>
+      expect(targetsIn(canvasElement)).toEqual(['Charlie 3', 'Delta 3', 'Charlie 4', 'Delta 4']),
+    );
+    await expect(layerIn(canvasElement)).toHaveTextContent(/Alpha 1\s*\+3/);
+    await held.release();
+  }}
+>
+  {#snippet template(args)}
+    {@render dragging(args, {
+      isSelected: (column, row) => (column === 'alpha' || column === 'bravo') && row < 2,
+    })}
+  {/snippet}
+</Story>
+
+<Story
+  name="Held at the edge"
+  play={async ({ canvas, canvasElement }) => {
+    const grid = canvas.getByRole('grid');
+    const alpha = canvas.getByRole('gridcell', { name: 'Alpha 1' });
+    await waitFor(() => expect(canvas.getByRole('gridcell', { name: 'Alpha 6' })).toBeVisible());
+    const edge = { x: centre(alpha).x, y: bottomEdge(grid) };
+    const held = await pickUp(alpha, edge);
+    await waitFor(() => expect(grid.scrollTop).toBeGreaterThan(10 * ROW_PX), { timeout: 5000 });
+    await expect(canvas.queryByRole('gridcell', { name: 'Alpha 1' })).toBeNull();
+
+    await held.release();
+    const drawn = canvasElement.ownerDocument
+      .elementFromPoint(edge.x, edge.y)
+      ?.closest('[role="gridcell"]');
+    const over = dropped.mock.lastCall?.[0].over;
+    await expect(over?.kind).toBe('cell');
+    if (over?.kind !== 'cell') return;
+    await expect(drawn).toHaveAccessibleName(nameOf(over.column, over.row));
+    await expect(over.row).toBeGreaterThan(10);
+  }}
+>
+  {#snippet template(args)}
+    {@render dragging(args, { rowCount: 200 })}
+  {/snippet}
+</Story>
+
+<Story
+  name="Passing the edge quickly"
+  play={async ({ canvas }) => {
+    const grid = canvas.getByRole('grid');
+    const alpha = canvas.getByRole('gridcell', { name: 'Alpha 1' });
+    await waitFor(() => expect(canvas.getByRole('gridcell', { name: 'Alpha 6' })).toBeVisible());
+    const { x } = centre(alpha);
+    const held = await pickUp(alpha, { x, y: box(grid).bottom + 40 });
+    // In across the bottom edge, long enough for a frame to see it there.
+    await held.moveTo({ x, y: bottomEdge(grid) });
+    await waitFor(() =>
+      expect(overed).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'cell' })),
+    );
+    await held.moveTo(centre(canvas.getByRole('gridcell', { name: 'Alpha 3' })));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await expect(grid.scrollTop).toBe(0);
+    await held.release();
+  }}
+>
+  {#snippet template(args)}
+    {@render dragging(args, { rowCount: 200 })}
+  {/snippet}
+</Story>
+
+<Story
+  name="Cancelled"
+  play={async ({ canvas, canvasElement }) => {
+    const alpha = canvas.getByRole('gridcell', { name: 'Alpha 1' });
+    const held = await pickUp(alpha, centre(canvas.getByRole('gridcell', { name: 'Charlie 3' })));
+    await waitFor(() => expect(targetsIn(canvasElement)).toEqual(['Charlie 3']));
+    await held.user.keyboard('{Escape}');
+    await waitFor(() => expect(layerIn(canvasElement)).toBeNull());
+    await expect(targetsIn(canvasElement)).toEqual([]);
+    await held.release();
+    await expect(dropped).not.toHaveBeenCalled();
+  }}
+>
+  {#snippet template(args)}
+    {@render dragging(args)}
+  {/snippet}
+</Story>
+
+<Story
+  name="Copying"
+  play={async ({ canvas, canvasElement }) => {
+    const alpha = canvas.getByRole('gridcell', { name: 'Alpha 1' });
+    const held = await pickUp(alpha, centre(canvas.getByRole('gridcell', { name: 'Charlie 2' })));
+    const effect = (name: string) =>
+      waitFor(() => expect(layerIn(canvasElement)).toHaveAttribute('data-effect', name));
+    await effect('move');
+    await held.user.keyboard('{Control>}');
+    await effect('copy');
+    await held.user.keyboard('{/Control}');
+    await effect('move');
+    await held.user.keyboard('{Control>}');
+    await held.release();
+    await held.user.keyboard('{/Control}');
+    await expect(dropped).toHaveBeenLastCalledWith(expect.objectContaining({ copy: true }));
+  }}
+>
+  {#snippet template(args)}
+    {@render dragging(args)}
+  {/snippet}
+</Story>
+
+<Story
+  name="Reordering columns"
+  play={async ({ canvas, canvasElement }) => {
+    const grid = canvas.getByRole('grid');
+    const header = (name: string) => canvas.getByRole('columnheader', { name });
+    const { y } = centre(header('Bravo'));
+    const lineAt = (x: number) =>
+      waitFor(() => {
+        const line = box(lineIn(canvasElement)!);
+        return expect(Math.abs(line.left + line.width / 2 - x)).toBeLessThanOrEqual(2);
+      });
+
+    const held = await pickUp(header('Bravo'), { x: box(header('Alpha')).left + 8, y });
+    await lineAt(box(grid).left);
+    // From under the group headers to the bottom.
+    const line = box(lineIn(canvasElement)!);
+    await expect(Math.abs(line.top - box(header('Alpha')).top)).toBeLessThanOrEqual(1);
+    await expect(Math.abs(line.bottom - box(grid).bottom)).toBeLessThanOrEqual(1);
+
+    await held.moveTo({ x: box(header('Charlie')).right - 8, y });
+    await lineAt(box(header('Delta')).left);
+    await held.moveTo({ x: box(header('Delta')).right + 40, y });
+    await lineAt(box(header('Delta')).right);
+    await held.release();
+    await expect(dropped).toHaveBeenLastCalledWith(
+      expect.objectContaining({ insertion: { kind: 'column', group: 'second', index: 2 } }),
+    );
+    await waitFor(() => expect(lineIn(canvasElement)).toBeNull());
+  }}
+>
+  {#snippet template(args)}
+    {@render dragging(args)}
+  {/snippet}
+</Story>
+
+<Story
+  name="Reordering groups"
+  play={async ({ canvas, canvasElement }) => {
+    const grid = canvas.getByRole('grid');
+    const first = canvas.getByRole('columnheader', { name: 'First group' });
+    const second = canvas.getByRole('columnheader', { name: 'Second group' });
+    const { y } = centre(second);
+    // The middle of the gap after each group, and the grid's start before the first.
+    const lineBefore = (index: number) =>
+      waitFor(() => {
+        const at = [box(grid).left, box(first).right + 3, box(second).right + 3][index]!;
+        const line = box(lineIn(canvasElement)!);
+        return expect(Math.abs(line.left + line.width / 2 - at)).toBeLessThanOrEqual(2);
+      });
+
+    const held = await pickUp(second, { x: box(first).left + 8, y });
+    await lineBefore(0);
+    const line = box(lineIn(canvasElement)!);
+    await expect(Math.abs(line.top - box(grid).top)).toBeLessThanOrEqual(1);
+    await expect(Math.abs(line.bottom - box(grid).bottom)).toBeLessThanOrEqual(1);
+    await held.moveTo({ x: box(first).right - 8, y });
+    await lineBefore(1);
+    await held.moveTo({ x: box(second).right + 40, y });
+    await lineBefore(2);
+    await held.release();
+    await expect(dropped).toHaveBeenLastCalledWith(
+      expect.objectContaining({ insertion: { kind: 'group', index: 2 } }),
+    );
+  }}
+>
+  {#snippet template(args)}
+    {@render dragging(args)}
+  {/snippet}
+</Story>
+
+<Story
+  name="Into an empty group"
+  play={async ({ canvas, canvasElement }) => {
+    const alpha = canvas.getByRole('columnheader', { name: 'Alpha' });
+    const spare = canvas.getByRole('columnheader', { name: 'Spare group' });
+    const held = await pickUp(alpha, { x: centre(spare).x, y: centre(alpha).y });
+    await waitFor(() => {
+      const line = box(lineIn(canvasElement)!);
+      return expect(Math.abs(line.left + line.width / 2 - box(spare).left)).toBeLessThanOrEqual(2);
+    });
+    await held.release();
+    await expect(dropped).toHaveBeenLastCalledWith(
+      expect.objectContaining({ insertion: { kind: 'column', group: 'spare', index: 0 } }),
+    );
+  }}
+>
+  {#snippet template(args)}
+    {@render dragging(args, { groups: WITH_EMPTY })}
+  {/snippet}
+</Story>
+
+<Story
+  name="Over a folded column"
+  play={async ({ canvas, canvasElement }) => {
+    const grid = canvas.getByRole('grid');
+    const alpha = canvas.getByRole('gridcell', { name: 'Alpha 1' });
+    const bravo = canvas.getByRole('columnheader', { name: 'Bravo' });
+    const charlie = canvas.getByRole('columnheader', { name: 'Charlie' });
+    await waitFor(() => expect(bravo).toBeVisible());
+    const below = bottomEdge(grid);
+    const held = await pickUp(alpha, { x: centre(bravo).x, y: below });
+    const over = (place: CellGridPlace | null) =>
+      waitFor(() => expect(overed).toHaveBeenLastCalledWith(place));
+    // Past the last row, the strip is still its column.
+    await over({ kind: 'column', column: 'bravo' });
+    await expect(layerIn(canvasElement)).toHaveAttribute('data-effect', 'refused');
+
+    const rowEnd = canvas.getAllByRole('rowheader')[0]!;
+    const first = canvas.getByRole('columnheader', { name: 'First group' });
+    const asked: [Point, CellGridPlace | null][] = [
+      [{ x: centre(charlie).x, y: below }, null],
+      [centre(rowEnd), { kind: 'row', row: 0 }],
+      // The gap between the two groups.
+      [{ x: box(first).right + 3, y: centre(alpha).y }, null],
+      [centre(first), { kind: 'group', group: 'first' }],
+      [centre(charlie), { kind: 'column', column: 'charlie' }],
+      [centre(canvas.getByRole('button', { name: 'Add' })), { kind: 'tail' }],
+      [
+        centre(canvas.getByRole('button', { name: 'Clear second' })),
+        { kind: 'foot', group: 'second' },
+      ],
+      [{ x: centre(alpha).x, y: box(grid).bottom + 40 }, null],
+    ];
+    for (const [point, place] of asked) {
+      await held.moveTo(point);
+      await over(place);
+    }
+    await held.release();
+  }}
+>
+  {#snippet template(args)}
+    {@render dragging(args, { groups: FOLDED, rowCount: 2 })}
+  {/snippet}
+</Story>
+
+<Story
+  name="Resizing a column"
+  play={async ({ canvas }) => {
+    for (const spy of [resized, restored, cancelled]) spy.mockClear();
+    const grip = canvas.getByRole('separator', { name: 'Resize Alpha' });
+    const header = canvas.getByRole('columnheader', { name: 'Alpha' });
+    await expect(grip).not.toHaveAttribute('tabindex');
+    const width = (px: number) => waitFor(() => expect(box(header).width).toBe(px));
+    const { x, y } = centre(grip);
+    const press = (by: number) => [
+      { keys: '[MouseLeft>]', target: grip, coords: coords({ x, y }) },
+      { target: grip, coords: coords({ x: x + by, y }) },
+    ];
+
+    const user = userEvent.setup();
+    await user.pointer(press(40));
+    await expect(resized).toHaveBeenLastCalledWith('alpha', 104, false, { alt: false });
+    await width(104);
+    await user.keyboard('{Alt>}');
+    await user.pointer({ target: grip, coords: coords({ x: x + 50, y }) });
+    await user.pointer({ keys: '[/MouseLeft]', target: grip });
+    await user.keyboard('{/Alt}');
+    await expect(resized).toHaveBeenLastCalledWith('alpha', 114, true, { alt: true });
+    await width(114);
+
+    await user.dblClick(grip);
+    await expect(restored).toHaveBeenLastCalledWith('alpha');
+    await width(64);
+
+    resized.mockClear();
+    const from = centre(grip);
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: grip, coords: coords(from) },
+      { target: grip, coords: coords({ x: from.x + 30, y }) },
+    ]);
+    await width(94);
+    await user.keyboard('{Escape}');
+    await expect(cancelled).toHaveBeenCalledTimes(1);
+    await user.pointer({ keys: '[/MouseLeft]', target: grip });
+    await width(64);
+    await expect(resized).not.toHaveBeenCalledWith('alpha', expect.anything(), true, {
+      alt: false,
+    });
+  }}
+>
+  {#snippet template(args)}
+    {#snippet groupName(group: string)}
+      <span>{GROUPS.find(({ id }) => id === group)?.label}</span>
+    {/snippet}
+    {#snippet columnName(column: string)}
+      <span>{capitalized(column)}</span>
+    {/snippet}
+    <div class="stage">
+      <CellGrid
+        label={args.label}
+        groups={sized}
+        rowCount={ROWS}
+        active={null}
+        isSelected={() => false}
+        cellLabel={nameOf}
+        groupHeader={groupName}
+        columnHeader={columnName}
+        cell={cellText}
+        onresizecolumn={(column, width, final, modifiers) => {
+          widths[column] = width;
+          resized(column, width, final, modifiers);
+        }}
+        onrestorecolumn={(column) => {
+          delete widths[column];
+          restored(column);
+        }}
+        oncancelresize={() => {
+          widths = {};
+          cancelled();
+        }}
+      />
+    </div>
   {/snippet}
 </Story>
 

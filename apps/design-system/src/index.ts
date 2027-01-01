@@ -72,6 +72,7 @@ export {
   default as CellGrid,
   type CellGridColumn,
   type CellGridGroup,
+  type CellGridInsertion,
   type CellGridMove,
   type CellGridPlace,
 } from './components/organisms/cell-grid/CellGrid.svelte';
@@ -79,6 +80,7 @@ export {
   default as ContextMenu,
   type MenuEntry,
 } from './components/organisms/context-menu/ContextMenu.svelte';
+export { default as DragLayer } from './components/organisms/drag-layer/DragLayer.svelte';
 
 export { default as AppShell } from './components/templates/app-shell/AppShell.svelte';
 export { default as SettingsLayout } from './components/templates/settings-layout/SettingsLayout.svelte';

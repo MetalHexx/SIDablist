@@ -28,6 +28,8 @@
     onsort?: ((column: string) => void) | undefined;
     onrange?: ((start: number, end: number) => void) | undefined;
     onleave?: (() => void) | undefined;
+    onrowpress?: ((id: string, event: PointerEvent) => void) | undefined;
+    onactivate?: ((id: string) => void) | undefined;
   }
 
   const KEYS = [
@@ -55,6 +57,11 @@
     'entered',
     'enteredEmpty',
     'pane',
+    'pickedUp',
+    'fixed',
+    'enterActivates',
+    'plusMinus',
+    'takenKey',
   ] as const;
   type Key = (typeof KEYS)[number];
 
@@ -162,6 +169,9 @@
 
   const LOADED = tuneRows(TUNES, []);
 
+  const grabbable = (rows: readonly TreeGridRow[]) =>
+    rows.map((row) => ({ ...row, grabbable: true }));
+
   function listOf(rows: readonly TreeGridRow[]): Source {
     return { rowCount: rows.length, rowAt: (index) => rows[index] ?? null };
   }
@@ -200,6 +210,7 @@
 </script>
 
 <script lang="ts">
+  import type { Attachment } from 'svelte/attachments';
   import { SvelteSet } from 'svelte/reactivity';
 
   const PAGE = 20;
@@ -254,6 +265,15 @@
     rowCount: 8,
     rowAt: (index) => (index < 2 ? LOADED[index] : null),
   };
+
+  /** Takes Enter and plus before the grid hears them, as an app's own shortcuts would. */
+  const takeKeys: Attachment<HTMLElement> = (node) => {
+    const take = (event: KeyboardEvent) => {
+      if (event.key === 'Enter' || event.key === '+') event.preventDefault();
+    };
+    node.addEventListener('keydown', take, true);
+    return () => node.removeEventListener('keydown', take, true);
+  };
 </script>
 
 {#snippet harness(
@@ -283,6 +303,8 @@
       }}
       {onrange}
       onleave={args.onleave}
+      onrowpress={args.onrowpress}
+      onactivate={args.onactivate}
     />
   </div>
 {/snippet}
@@ -818,6 +840,105 @@
 >
   {#snippet template(args)}
     {@render enterable('enteredEmpty', args, filesOf(0))}
+  {/snippet}
+</Story>
+
+<Story
+  name="A row picked up"
+  args={{ onrowpress: fn() }}
+  play={async ({ canvas, args }) => {
+    const row = canvas.getByRole('row', { name: /^Commando/ });
+    await userEvent.pointer({ keys: '[MouseLeft]', target: within(row).getByText('Commando') });
+    await expect(args.onrowpress).toHaveBeenLastCalledWith('commando', expect.anything());
+    await userEvent.pointer({ keys: '[MouseRight]', target: row });
+    await userEvent.click(row.querySelector('[data-chevron]')!);
+    await expect(args.onrowpress).toHaveBeenCalledTimes(1);
+    await expect(args.onexpand).toHaveBeenLastCalledWith('commando', true);
+  }}
+>
+  {#snippet template(args)}
+    {@render harness('pickedUp', args, listOf(grabbable(tuneRows(TUNES, open.pickedUp))))}
+  {/snippet}
+</Story>
+
+<Story
+  name="A row that cannot be"
+  args={{ onrowpress: fn() }}
+  play={async ({ canvas, args }) => {
+    await userEvent.click(canvas.getByRole('row', { name: /^Monty/ }));
+    await expect(args.onselect).toHaveBeenLastCalledWith('monty');
+    await expect(args.onrowpress).not.toHaveBeenCalled();
+  }}
+>
+  {#snippet template(args)}
+    {@render harness('fixed', args, listOf(tuneRows(TUNES, open.fixed)))}
+  {/snippet}
+</Story>
+
+<Story
+  name="Enter activates"
+  args={{ onactivate: fn(), onleave: fn() }}
+  play={async ({ canvas, args }) => {
+    const row = canvas.getByRole('row', { name: /^Commando/ });
+    row.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(args.onactivate).toHaveBeenLastCalledWith('commando');
+    await expect(args.onselect).not.toHaveBeenCalled();
+    await expect(args.onexpand).not.toHaveBeenCalled();
+    // Space goes on as before.
+    await userEvent.keyboard(' ');
+    await expect(args.onselect).toHaveBeenLastCalledWith('commando');
+    await expect(args.onexpand).toHaveBeenLastCalledWith('commando', true);
+    await expect(args.onactivate).toHaveBeenCalledTimes(1);
+  }}
+>
+  {#snippet template(args)}
+    {@render harness('enterActivates', args, listOf(tuneRows(TUNES, open.enterActivates)))}
+  {/snippet}
+</Story>
+
+<Story
+  name="Plus and minus"
+  play={async ({ canvas, args }) => {
+    const parent = () => canvas.getByRole('row', { name: /^Commando/ });
+    const expanded = (value: string) =>
+      waitFor(() => expect(parent()).toHaveAttribute('aria-expanded', value));
+    parent().focus();
+    await userEvent.keyboard('-');
+    await expect(args.onexpand).not.toHaveBeenCalled();
+    await userEvent.keyboard('+');
+    await expanded('true');
+    await userEvent.keyboard('-');
+    await expanded('false');
+    await userEvent.keyboard('=');
+    await expanded('true');
+    await userEvent.keyboard('+');
+    await expect(args.onexpand).toHaveBeenCalledTimes(3);
+    canvas.getByRole('row', { name: /^Monty/ }).focus();
+    await userEvent.keyboard('+-=');
+    await expect(args.onexpand).toHaveBeenCalledTimes(3);
+  }}
+>
+  {#snippet template(args)}
+    {@render harness('plusMinus', args, listOf(tuneRows(TUNES, open.plusMinus)))}
+  {/snippet}
+</Story>
+
+<Story
+  name="A key taken elsewhere"
+  play={async ({ canvas, args }) => {
+    canvas.getByRole('row', { name: /^Commando/ }).focus();
+    await userEvent.keyboard('{Enter}+');
+    await expect(args.onselect).not.toHaveBeenCalled();
+    await expect(args.onexpand).not.toHaveBeenCalled();
+    await userEvent.keyboard('=');
+    await expect(args.onexpand).toHaveBeenLastCalledWith('commando', true);
+  }}
+>
+  {#snippet template(args)}
+    <div {@attach takeKeys}>
+      {@render harness('takenKey', args, listOf(tuneRows(TUNES, open.takenKey)))}
+    </div>
   {/snippet}
 </Story>
 
