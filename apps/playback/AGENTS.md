@@ -39,7 +39,16 @@ or code, that a small 6502 driver plays as a register script, one step at a time
   timeout, rejected when the link is replaced; `putBytes` is refused.
 - `src/analysis.worker.ts` and `src/analysis/` — the `worker_threads` worker and its main-thread
   side (`createWorkerAnalysis`: the `TuneIndexer`, the deck's `AnalysisScanner` and `ping`). The worker
-  file is at the `src/` root, beside `process.ts`, so `dist/` and the bundle resolve it alike.
+  file is at the `src/` root, beside `process.ts`, so `dist/` and the bundle resolve it alike. It
+  passes each message to `handleWork`.
+- `src/work/` — the jobs the worker does (`handleWork`: ping, index, a deck's scan, open, replay) and
+  `createWorkPool`, which runs them off the thread that plays: one thread that opens tunes and a
+  limited few that scan and replay. What something waits for (`now`) goes before what is only to have
+  ready (`ahead`).
+- `src/engine/tune-shelf.ts` — `createTuneShelf`: the tunes asked for, on their way to ready (bytes,
+  scan record, opened), with their facts. A fetched tune goes first; bytes the interface gave win over
+  storage's and need no storage. Specs run it over `src/testing/inline-work.ts`, the pool with no
+  thread.
 - `src/__fixtures__/sids.ts` — real HVSC tunes (one SID, many SIDs, FM) for the specs.
 - `src/timing/timing-meter.ts` — jitter, worst gap, late frames and drift from the port's releases.
 - `src/runtime/` — `createNodeTime`, `createNodeWake` (a self-correcting `setTimeout` loop), `stall`
@@ -66,8 +75,8 @@ or code, that a small 6502 driver plays as a register script, one step at a time
   over node-midi's fake output, the real clock, wake and timers. It is the only spec that sees the
   port's clock conversion and the deck's start-up through the host, so it runs on real time with
   bounds that leave room for a busy machine.
-- The analysis worker is a compiled file: specs that start it use `aWorkerAnalysis()` (the built
-  `dist/analysis.worker.js`), and the `test` script builds first, as node-midi's does. Vitest cannot
+- The analysis worker is a compiled file: specs that start it point at the built
+  `dist/analysis.worker.js`, and the `test` script builds first, as node-midi's does. Vitest cannot
   start a `.ts` file as a `worker_threads` worker.
 - Relative imports carry `.js` extensions; specs sit beside the module as `*.spec.ts`.
 
@@ -88,8 +97,13 @@ or code, that a small 6502 driver plays as a register script, one step at a time
   `analysis` flag notices.
 - **A deck's scan sessions are negated in the worker.** The main thread and the worker each count
   session ids from 1, and the worker keeps one scan held between requests, so a deck's session that met
-  an index run's would deepen the wrong tune's scan, with no error. `analysis.worker.ts` negates the
+  an index run's would deepen the wrong tune's scan, with no error. `handleWork` negates the
   deck's; keep the two spaces apart.
+- **The number of scan threads is a measured limit** (`heavyThreads`). Every thread has the process's
+  raised priority, so more of them makes the decks' frames late. Raise it only after measuring late
+  frames with eight decks playing.
+- **A pool's request ids are its own.** Two decks number their replays alike, so a deck's id never
+  reaches a worker.
 - **The player has a wake of its own** (`playerWake`). `Wake.start` replaces the previous subscriber
   and a disposed `Dj` stops its wake, so two `Dj`s on one wake steal each other's ticks. Both wakes
   and both decks run on the one `createNodeTime()` timeline.
