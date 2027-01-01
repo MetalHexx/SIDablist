@@ -53,8 +53,12 @@ const selected = () =>
 
 /** A press and its release, with `window` standing in for the one `trackPointer` listens on. */
 function pointer(held: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean } = {}) {
+  let next: FrameRequestCallback | undefined;
   const window = Object.assign(new EventTarget(), {
-    requestAnimationFrame: () => 0,
+    requestAnimationFrame: (run: FrameRequestCallback) => {
+      next = run;
+      return 0;
+    },
     cancelAnimationFrame: () => undefined,
   });
   const at = { pointerId: 1, clientX: 0, clientY: 0 };
@@ -62,6 +66,11 @@ function pointer(held: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolea
   return {
     event: { view: window, ...at, ...keys } as unknown as PointerEvent,
     release: () => window.dispatchEvent(Object.assign(new Event('pointerup'), at, keys)),
+    /** Moves far enough to be a drag, and draws one frame of it. */
+    drag() {
+      window.dispatchEvent(Object.assign(new Event('pointermove'), at, keys, { clientX: 20 }));
+      next?.(0);
+    },
   };
 }
 
@@ -269,6 +278,33 @@ describe('a press', () => {
     view.useSlot(slot(0, 1).track, 1, 'launch-now');
     await settle();
     expect(clip(0, 1)!.face.loaded).toBe('playing');
+  });
+});
+
+describe('a drag', () => {
+  it('marks what a drop would stop on a folded track too, and no longer once it ends', async () => {
+    await open(mix());
+    const commando = slot(0, 0).track;
+    session().use(`track/${commando}/fold`);
+    await settle();
+    view.mount({
+      scrollNear: () => false,
+      locate: () => cell(1, 0),
+      insertionAt: () => null,
+      focus: () => undefined,
+    });
+
+    // Cybernoid, carried to the deck that plays Commando.
+    const held = pointer();
+    view.press(cell(2, 0), held.event);
+    expect(view.track(commando).ending).toBe(false);
+    held.drag();
+    expect(view.isTarget(slot(1, 0).track, 0)).toBe(true);
+    expect(view.track(commando).ending).toBe(true);
+
+    session().act('grid.leave');
+    expect(view.isTarget(slot(1, 0).track, 0)).toBe(false);
+    expect(view.track(commando).ending).toBe(false);
   });
 });
 

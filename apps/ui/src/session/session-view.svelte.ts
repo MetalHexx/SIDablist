@@ -3,7 +3,7 @@
  * key on the grid asks of the session.
  */
 import { untrack } from 'svelte';
-import { tuneId, type Platform, type TuneFacts } from '@live-sid/core';
+import { tuneId, type Platform, type TuneFacts, type TuneSelection } from '@live-sid/core';
 import {
   clipFace,
   controlName,
@@ -24,6 +24,7 @@ import {
   DECK_CONTROL_ROWS,
   DECK_MIN_WIDTH,
   TRACK_WIDTH,
+  clipAt,
   findDeck,
   findTrack,
   isSelected,
@@ -41,11 +42,13 @@ import {
 import {
   trackPointer,
   type CellGridGroup,
+  type CellGridInsertion,
   type CellGridMove,
   type CellGridPlace,
   type Live,
 } from '@live-sid/design-system';
 import { announce } from './announce.js';
+import { createDragging, type DragGrid, type Ghost } from './drag.svelte.js';
 import { keeper, loadedClips, waitClock } from './memory.js';
 import { createMotion, type Motion } from './motion.js';
 
@@ -122,7 +125,12 @@ export interface SessionView {
   readonly active: CellGridPlace | null;
   /** Something plays, waits or is paused. */
   readonly canStop: boolean;
+  /** What is carried beside the pointer; null while nothing is dragged. */
+  readonly ghost: Ghost | null;
+  /** Where a dragged track or deck would land. */
+  readonly insertion: CellGridInsertion | null;
   isSelected(column: string, row: number): boolean;
+  /** Whether what is dragged would fill the slot. */
   isTarget(column: string, row: number): boolean;
   /** The name of an empty slot; a filled one is named by what is in it. */
   cellLabel(column: string, row: number): string | undefined;
@@ -131,6 +139,10 @@ export interface SessionView {
   deck(group: string): ShownDeck;
   row(row: number): ShownRow;
   press(place: CellGridPlace, event: PointerEvent): void;
+  /** Follows a press on a tune outside the grid, which a drag carries onto a slot. */
+  grabTune(tune: TuneSelection, event: PointerEvent): void;
+  /** The grid drags aim at. The returned function calls off a drag and lets the grid go. */
+  mount(grid: DragGrid): () => void;
   /** A button of a clip was pressed. */
   useSlot(column: string, row: number, control: SlotControl): void;
   /** Takes the cursor to a place, for a control that took the focus itself. */
@@ -211,6 +223,8 @@ export function createSessionView(session: Session, options: { platform: Platfor
   const { platform } = options;
   const motion = createMotion();
   const waiting = waitClock();
+  let sheet: DragGrid | null = null;
+  const drag = createDragging(session, { platform, grid: () => sheet });
 
   /** Takes in what has to be known of a snapshot before anything draws it. */
   function note(next: SessionSnapshot): void {
@@ -322,7 +336,7 @@ export function createSessionView(session: Session, options: { platform: Platfor
       name: found.name,
       color: found.color,
       face,
-      ending: face.ending,
+      ending: face.ending || drag.ends(found.id),
       light: lightOf(row, found.id),
       since: face.waiting ? waiting.since(found.id) : null,
       controls: {
@@ -342,7 +356,7 @@ export function createSessionView(session: Session, options: { platform: Platfor
       if (at?.track !== column) continue;
       const face = clipFace(snapshot, deck, at.clip);
       loaded = face.loaded === 'playing' ? 'playing' : (loaded ?? face.loaded);
-      ending ||= face.ending;
+      ending ||= face.ending || drag.ends(heard.id);
     }
     return { loaded, ending };
   }
@@ -406,11 +420,14 @@ export function createSessionView(session: Session, options: { platform: Platfor
     const toggling = platform === 'mac' ? event.metaKey : event.ctrlKey;
     const how: SelectHow = event.shiftKey ? 'range' : toggling ? 'toggle' : 'only';
     const now = session.getSnapshot().selection;
+    const choose = () => session.select(slot, how);
     const oneOfSeveral = now.slots.length > 1 && isSelected(now, slot);
     // Waits for the release, so that a drag of one of several still carries them all.
-    if (oneOfSeveral && how !== 'range') {
-      trackPointer(event, { onclick: () => session.select(slot, how) });
-    } else session.select(slot, how);
+    const waits = oneOfSeveral && how !== 'range';
+    if (!waits) choose();
+    if (clipAt(session.getSnapshot().set.arranged, slot) !== null) {
+      drag.grab({ of: 'clips', from: slot }, event, waits ? choose : undefined);
+    } else if (waits) trackPointer(event, { onclick: choose });
   }
 
   function press(place: CellGridPlace, event: PointerEvent): void {
@@ -419,12 +436,12 @@ export function createSessionView(session: Session, options: { platform: Platfor
       return;
     }
     session.goTo(toCursor(place));
-    if (place.kind === 'column' && findTrack(arranged, place.column)?.track.folded) {
-      // On release, so that a drag can carry the folded track.
-      trackPointer(event, {
-        onclick: () => use({ of: 'track', track: place.column, control: 'fold' }, 0),
-      });
-    }
+    if (place.kind === 'column') {
+      const folded = findTrack(arranged, place.column)?.track.folded === true;
+      // Unfolds on release, so that a drag can carry the folded track.
+      const unfold = () => use({ of: 'track', track: place.column, control: 'fold' }, 0);
+      drag.grab({ of: 'track', track: place.column }, event, folded ? unfold : undefined);
+    } else if (place.kind === 'group') drag.grab({ of: 'deck', deck: place.group }, event);
   }
 
   function move(to: CellGridMove, extend: boolean): void {
@@ -460,9 +477,14 @@ export function createSessionView(session: Session, options: { platform: Platfor
     get canStop() {
       return canStop;
     },
+    get ghost() {
+      return drag.ghost;
+    },
+    get insertion() {
+      return drag.insertion;
+    },
     isSelected: (column, at) => isSelected(selection, { track: column, row: at }),
-    // Nothing is dragged over the grid.
-    isTarget: () => false,
+    isTarget: (column, at) => drag.isTarget(column, at),
     cellLabel(column, at) {
       const shown = findTrack(arranged, column)?.track;
       if (shown === undefined || shown.clips[at] !== undefined) return undefined;
@@ -473,6 +495,14 @@ export function createSessionView(session: Session, options: { platform: Platfor
     deck,
     row,
     press,
+    grabTune: (tune, event) => drag.grab({ of: 'tune', tune }, event),
+    mount(grid) {
+      sheet = grid;
+      return () => {
+        drag.cancel();
+        sheet = null;
+      };
+    },
     useSlot(column, at, control) {
       session.select({ track: column, row: at }, 'only');
       use({ of: 'slot', track: column, row: at, control });

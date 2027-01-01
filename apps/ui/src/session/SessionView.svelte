@@ -1,7 +1,13 @@
 <script lang="ts">
   import { keyLabel } from '@live-sid/core';
   import { readControl, type ControlRef } from '@live-sid/core/session';
-  import { CellGrid, IconButton, TooltipRegion, type CellGridPlace } from '@live-sid/design-system';
+  import {
+    CellGrid,
+    DragLayer,
+    IconButton,
+    TooltipRegion,
+    type CellGridPlace,
+  } from '@live-sid/design-system';
   import type { Attachment } from 'svelte/attachments';
   import DeckFoot from './parts/DeckFoot.svelte';
   import DeckHeader from './parts/DeckHeader.svelte';
@@ -23,6 +29,9 @@
 
   /** No frames are asked for while the view is off screen. */
   const show: Attachment = () => view.motion.show(active);
+
+  /** A drag aims at the grid, and gives it the focus after a drop. */
+  const aim: Attachment = () => (grid ? view.mount(grid) : undefined);
 
   /** Focuses the grid, where the cursor is. */
   export function focus(): void {
@@ -140,7 +149,7 @@
 
 <div class="host" {@attach show}>
   {#if view.ready}
-    <div class="session" data-area="grid" {onfocusin} {onfocusout}>
+    <div class="session" data-area="grid" {@attach aim} {onfocusin} {onfocusout}>
       <TooltipRegion>
         <CellGrid
           bind:this={grid}
@@ -152,6 +161,7 @@
           active={view.active}
           isSelected={view.isSelected}
           isTarget={view.isTarget}
+          insertion={view.insertion}
           cellLabel={view.cellLabel}
           onpress={press}
           onmove={view.move}
@@ -206,6 +216,9 @@
         </CellGrid>
       </TooltipRegion>
     </div>
+  {/if}
+  {#if view.ghost}
+    <DragLayer {...view.ghost} />
   {/if}
   <span class="visually-hidden" role="status">{view.announcement}</span>
 </div>

@@ -1,9 +1,13 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/svelte-vite';
   import { expect, userEvent, waitFor, within } from 'storybook/test';
+  import { clipFace } from '@live-sid/core/session';
   import {
     allTracks,
     clipAt,
+    findDeck,
+    findTrack,
+    placedClips,
     removeTrack,
     type Arrangement,
     type Cursor,
@@ -146,6 +150,51 @@
       .filter(({ target }) => !elementOf(target)?.closest(PAINTED))
       .map(({ target }) => placeName(target));
     return [...new Set(places)].sort();
+  }
+
+  type Stage = ReturnType<typeof stage>;
+  type User = ReturnType<typeof userEvent.setup>;
+  type Point = { x: number; y: number };
+
+  const box = (element: Element) => element.getBoundingClientRect();
+
+  function centre(element: Element): Point {
+    const { left, top, width, height } = box(element);
+    return { x: left + width / 2, y: top + height / 2 };
+  }
+
+  const coords = ({ x, y }: Point) => ({ clientX: x, clientY: y });
+
+  /** Presses on an element and moves, and keeps the button held. */
+  async function pickUp(user: User, target: Element, to: Point) {
+    await user.pointer([
+      { keys: '[MouseLeft>]', target, coords: coords(centre(target)) },
+      { target: document.body, coords: coords(to) },
+    ]);
+    return { release: () => user.pointer([{ keys: '[/MouseLeft]', target: document.body }]) };
+  }
+
+  /** What a drag draws: the ghost's layer, the slots marked and the line. */
+  function marks(canvasElement: HTMLElement) {
+    return {
+      layer: () => canvasElement.querySelector<HTMLElement>('[popover][data-effect]'),
+      targets: () => Array.from(canvasElement.querySelectorAll('[data-target]'), placeName),
+      line: () => canvasElement.querySelector<HTMLElement>('[data-insertion]'),
+    };
+  }
+
+  /** What `marks` calls a slot. */
+  const slotName = ({ track }: Stage, place: number, row: number) => `cell ${track(place)} ${row}`;
+
+  const nameAt = ({ arranged, track }: Stage, place: number, row: number) =>
+    clipAt(arranged(), { track: track(place), row })?.name;
+
+  /** Selects Commando and Monty on the Run, one below the other in the first track. */
+  async function selectTwo(user: User, { cell }: Stage) {
+    await user.click(within(cell(0, 0)).getByText('Commando'));
+    await user.keyboard('{Shift>}');
+    await user.click(within(cell(0, 1)).getByText('Monty on the Run'));
+    await user.keyboard('{/Shift}');
   }
 
   const { Story } = defineMeta({
@@ -548,5 +597,322 @@
 
     await userEvent.keyboard('{Alt>}1{/Alt}');
     await waitFor(() => expect(cell(0, 2)).toHaveFocus());
+  }}
+/>
+
+<Story
+  template={app}
+  name="A drag over an empty slot"
+  loaders={over(mix)}
+  play={async ({ canvasElement, loaded }) => {
+    const shown = stage(canvasElement, loaded);
+    const { cell, playing } = shown;
+    const { layer, targets } = marks(canvasElement);
+    await playing(2);
+
+    const commando = within(cell(0, 0)).getByText('Commando');
+    await pickUp(userEvent.setup(), commando, centre(cell(0, 2)));
+    await waitFor(() => expect(targets()).toEqual([slotName(shown, 0, 2)]));
+    await expect(layer()).toHaveAttribute('data-effect', 'move');
+    await expect(layer()).toHaveTextContent(/^Commando$/);
+  }}
+/>
+
+<Story
+  template={app}
+  name="A drag over a clip"
+  loaders={over(mix)}
+  play={async ({ canvasElement, loaded }) => {
+    const shown = stage(canvasElement, loaded);
+    const { cell, playing } = shown;
+    const { targets } = marks(canvasElement);
+    await playing(2);
+
+    const commando = within(cell(0, 0)).getByText('Commando');
+    await pickUp(userEvent.setup(), commando, centre(cell(2, 0)));
+    await waitFor(() => expect(targets()).toEqual([slotName(shown, 2, 0)]));
+    await expect(within(cell(2, 0)).getByRole('img', { name: 'About to stop' })).toBeVisible();
+  }}
+/>
+
+<Story
+  template={app}
+  name="Two clips dropped on another deck"
+  loaders={over(mix)}
+  play={async ({ canvasElement, loaded }) => {
+    const shown = stage(canvasElement, loaded);
+    const { cell, grid, playback, playing } = shown;
+    const { layer, targets } = marks(canvasElement);
+    const user = userEvent.setup();
+    await playing(2);
+    await selectTwo(user, shown);
+
+    const commando = within(cell(0, 0)).getByText('Commando');
+    const held = await pickUp(user, commando, centre(cell(2, 0)));
+    await waitFor(() => expect(targets()).toEqual([slotName(shown, 2, 0), slotName(shown, 2, 1)]));
+    await expect(layer()).toHaveTextContent(/^Commando\s*\+1$/);
+    await expect(within(cell(2, 0)).getByRole('img', { name: 'About to stop' })).toBeVisible();
+    // Still playing: a drag only says what a drop would stop.
+    await expect(playback.playing()).toHaveLength(2);
+
+    await held.release();
+    await waitFor(() => expect(layer()).toBeNull());
+    await expect(targets()).toEqual([]);
+    await expect(nameAt(shown, 2, 0)).toBe('Commando');
+    await expect(nameAt(shown, 2, 1)).toBe('Monty on the Run');
+    await expect(nameAt(shown, 0, 0)).toBeUndefined();
+    await expect(nameAt(shown, 0, 1)).toBeUndefined();
+    await playing(1);
+    await expect(within(cell(2, 0)).getByRole('button', { name: 'Pause' })).toBeVisible();
+    await expect(grid()).toContainElement(document.activeElement as HTMLElement);
+  }}
+/>
+
+<Story
+  template={app}
+  name="Ctrl leaves the originals"
+  loaders={over(mix)}
+  play={async ({ canvasElement, loaded }) => {
+    const shown = stage(canvasElement, loaded);
+    const { cell, playing } = shown;
+    const { layer, targets } = marks(canvasElement);
+    const user = userEvent.setup();
+    await playing(2);
+    await selectTwo(user, shown);
+
+    await user.keyboard('{Control>}');
+    const commando = within(cell(0, 0)).getByText('Commando');
+    const held = await pickUp(user, commando, centre(cell(1, 0)));
+    await waitFor(() => expect(targets()).toEqual([slotName(shown, 1, 0), slotName(shown, 1, 1)]));
+    const effect = (name: string) =>
+      waitFor(() => expect(layer()).toHaveAttribute('data-effect', name));
+    await effect('copy');
+    await user.keyboard('{/Control}');
+    await effect('move');
+    await user.keyboard('{Control>}');
+    await effect('copy');
+    await held.release();
+    await user.keyboard('{/Control}');
+
+    await waitFor(() => expect(layer()).toBeNull());
+    for (const place of [0, 1]) {
+      await expect(nameAt(shown, place, 0)).toBe('Commando');
+      await expect(nameAt(shown, place, 1)).toBe('Monty on the Run');
+    }
+  }}
+/>
+
+<Story
+  template={app}
+  name="Ctrl pressed on a selected clip and released in place"
+  loaders={over(mix)}
+  play={async ({ canvasElement, loaded }) => {
+    const shown = stage(canvasElement, loaded);
+    const { canvas, cell, arranged, playing } = shown;
+    const { layer } = marks(canvasElement);
+    const user = userEvent.setup();
+    const selected = () => canvas.queryAllByRole('gridcell', { selected: true });
+    await playing(2);
+    await selectTwo(user, shown);
+    await waitFor(() => expect(selected()).toHaveLength(2));
+    const before = arranged();
+
+    await user.keyboard('{Control>}');
+    await user.click(within(cell(0, 1)).getByText('Monty on the Run'));
+    await waitFor(() => expect(selected()).toEqual([cell(0, 0)]));
+    await user.keyboard('{/Control}');
+    await expect(layer()).toBeNull();
+    await expect(arranged()).toBe(before);
+  }}
+/>
+
+<Story
+  template={app}
+  name="A group past the last track"
+  loaders={over(mix)}
+  play={async ({ canvasElement, loaded }) => {
+    const shown = stage(canvasElement, loaded);
+    const { cell, arranged, playing } = shown;
+    const { layer, targets } = marks(canvasElement);
+    const user = userEvent.setup();
+    await playing(2);
+    await user.click(within(cell(2, 0)).getByText('Cybernoid'));
+    await user.keyboard('{Shift>}');
+    await user.click(within(cell(3, 1)).getByText('R-Type'));
+    await user.keyboard('{/Shift}');
+    const before = arranged();
+
+    const cybernoid = within(cell(2, 0)).getByText('Cybernoid');
+    const held = await pickUp(user, cybernoid, centre(cell(4, 0)));
+    await waitFor(() => expect(layer()).toHaveAttribute('data-effect', 'refused'));
+    await expect(targets()).toEqual([]);
+    await held.release();
+
+    await waitFor(() => expect(layer()).toBeNull());
+    await expect(arranged()).toBe(before);
+  }}
+/>
+
+<Story
+  template={app}
+  name="A track into another deck"
+  loaders={over(mix)}
+  play={async ({ canvasElement, loaded }) => {
+    const { canvas, arranged, playing } = stage(canvasElement, loaded);
+    const { layer, line } = marks(canvasElement);
+    const header = (name: string) => canvas.getByRole('columnheader', { name });
+    const names = () => arranged().decks.map((deck) => deck.tracks.map(({ name }) => name));
+    await playing(2);
+
+    // The near half of Track 4, which is before it.
+    const fourth = header('Track 4');
+    const to = { x: box(fourth).left + box(fourth).width / 4, y: centre(fourth).y };
+    const handle = within(header('Track 1')).getByText('Track 1');
+    const held = await pickUp(userEvent.setup(), handle, to);
+    await waitFor(() => expect(line()).toHaveAttribute('data-insertion', 'column'));
+    await expect(layer()).toHaveTextContent(/^Track 1$/);
+    await held.release();
+
+    await waitFor(() => expect(line()).toBeNull());
+    await expect(names()).toEqual([['Track 2'], ['Track 3', 'Track 1', 'Track 4', 'Track 5']]);
+  }}
+/>
+
+<Story
+  template={app}
+  name="A deck past another"
+  loaders={over(mix)}
+  play={async ({ canvasElement, loaded }) => {
+    const { canvas, arranged, playing } = stage(canvasElement, loaded);
+    const { layer, line } = marks(canvasElement);
+    const header = (name: string) => canvas.getByRole('columnheader', { name });
+    await playing(2);
+
+    const second = header('Deck 2');
+    const to = { x: box(second).right - 8, y: centre(second).y };
+    const handle = within(header('Deck 1')).getByText('Deck 1');
+    const held = await pickUp(userEvent.setup(), handle, to);
+    await waitFor(() => expect(line()).toHaveAttribute('data-insertion', 'group'));
+    await expect(layer()).toHaveTextContent(/^Deck 1$/);
+    await held.release();
+
+    await waitFor(() => expect(layer()).toBeNull());
+    await expect(arranged().decks.map(({ number }) => number)).toEqual([2, 1]);
+  }}
+/>
+
+<Story
+  template={app}
+  name="A drag held at an edge scrolls"
+  loaders={over(long)}
+  play={async ({ canvasElement, loaded }) => {
+    const shown = stage(canvasElement, loaded);
+    const { cell, foot, grid, track, arranged, playing } = shown;
+    const { layer } = marks(canvasElement);
+    await playing(3);
+    await waitFor(() => expect(inView(grid(), cell(3, 24))).toBe(true));
+
+    // Green Beret, playing above the selected row, held just over the foot.
+    const clip = clipAt(arranged(), { track: track(3), row: 23 })!;
+    const source = within(cell(3, 23)).getByText(clip.name);
+    const footTop = box(foot(1).getByRole('combobox').closest('[data-grid-place]')!).top;
+    const rowHeight = box(cell(3, 23)).height;
+    const from = grid().scrollTop;
+    const edge = { x: centre(cell(3, 23)).x, y: footTop - 8 };
+    const held = await pickUp(userEvent.setup(), source, edge);
+    await waitFor(() => expect(grid().scrollTop).toBeGreaterThan(from + 8 * rowHeight), {
+      timeout: 5000,
+    });
+    await held.release();
+
+    await waitFor(() => expect(layer()).toBeNull());
+    const [row] = Object.entries(findTrack(arranged(), track(3))!.track.clips).find(
+      ([, there]) => there.id === clip.id,
+    )!;
+    await expect(Number(row)).toBeGreaterThan(30);
+  }}
+/>
+
+<Story
+  template={app}
+  name="Escape, a lost window and undo each call a drag off"
+  loaders={over(mix)}
+  play={async ({ canvasElement, loaded }) => {
+    const shown = stage(canvasElement, loaded);
+    const { core, cell, arranged, playing } = shown;
+    const { layer, targets } = marks(canvasElement);
+    const { session } = core;
+    const user = userEvent.setup();
+    await playing(2);
+    // Something for an undo to take back, were the key to reach it.
+    session.color(3);
+    const before = arranged();
+
+    const ways = [
+      () => user.keyboard('{Escape}'),
+      () => window.dispatchEvent(new Event('blur')),
+      () => user.keyboard('{Control>}z{/Control}'),
+    ];
+    for (const callOff of ways) {
+      const commando = within(cell(0, 0)).getByText('Commando');
+      const held = await pickUp(user, commando, centre(cell(2, 0)));
+      await waitFor(() => expect(targets()).toEqual([slotName(shown, 2, 0)]));
+      const { selection } = session.getSnapshot();
+
+      await callOff();
+      await waitFor(() => expect(layer()).toBeNull());
+      await expect(targets()).toEqual([]);
+      await held.release();
+      await expect(arranged()).toBe(before);
+      // The press did nothing else: Escape left the selection as it was.
+      await expect(session.getSnapshot().selection).toBe(selection);
+    }
+  }}
+/>
+
+<Story
+  template={app}
+  name="A playing clip dragged"
+  loaders={over(mix)}
+  play={async ({ canvasElement, loaded }) => {
+    const shown = stage(canvasElement, loaded);
+    const { core, cell, arranged, track, playing } = shown;
+    const { layer } = marks(canvasElement);
+    const { session } = core;
+    const user = userEvent.setup();
+    await playing(2);
+
+    const commando = clipAt(arranged(), { track: track(0), row: 0 })!;
+    /** How it is shown loaded, each time the session says anything. */
+    const seen: (string | null)[] = [];
+    const off = session.subscribe(() => {
+      const snapshot = session.getSnapshot();
+      const at = placedClips(snapshot.set.arranged).get(commando.id)!;
+      seen.push(clipFace(snapshot, findDeck(snapshot.set.arranged, at.deck)!, commando).loaded);
+    });
+
+    async function drag(from: Element, onto: Element) {
+      const held = await pickUp(
+        user,
+        within(from as HTMLElement).getByText('Commando'),
+        centre(onto),
+      );
+      await held.release();
+      await waitFor(() => expect(layer()).toBeNull());
+    }
+
+    await drag(cell(0, 0), cell(1, 0));
+    await waitFor(() =>
+      expect(within(cell(1, 0)).getByRole('button', { name: 'Pause' })).toBeVisible(),
+    );
+    await expect(seen.length).toBeGreaterThan(0);
+    await expect(seen.filter((loaded) => loaded !== 'playing')).toEqual([]);
+
+    await drag(cell(1, 0), cell(2, 1));
+    await waitFor(() =>
+      expect(within(cell(2, 1)).getByRole('button', { name: 'Pause' })).toBeVisible(),
+    );
+    await playing(1);
+    off();
   }}
 />
