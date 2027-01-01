@@ -1,6 +1,8 @@
 <script module lang="ts">
   import { defineMeta } from '@storybook/svelte-vite';
+  import type { ComponentProps } from 'svelte';
   import { expect, fn, userEvent } from 'storybook/test';
+  import TempoBar from '../session/TempoBar.svelte';
   import ShellTopBar from './ShellTopBar.svelte';
 
   const { Story } = defineMeta({
@@ -75,3 +77,47 @@
     await expect(canvas.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
   }}
 />
+
+<!-- Too narrow for everything: the tempo group gives way. -->
+{#snippet narrow(args: ComponentProps<typeof ShellTopBar>)}
+  <div class="stage" style:--stage-width="640px">
+    <ShellTopBar {...args}>
+      {#snippet tempo()}
+        <TempoBar
+          platform={args.platform}
+          control={(control) => control}
+          state={(control) => ({
+            enabled: true,
+            on: false,
+            value: control === 'bpm' ? 120 : 2,
+            range: { min: 40, max: 250, step: 0.1 },
+          })}
+          onuse={() => {}}
+        />
+      {/snippet}
+    </ShellTopBar>
+  </div>
+{/snippet}
+
+<Story
+  name="Tempo and transport, narrow"
+  template={narrow}
+  play={async ({ canvas }) => {
+    const toolbar = canvas.getByRole('toolbar', { name: 'Tempo and transport' });
+    const clip = toolbar.closest('.tempo')!.getBoundingClientRect();
+    const views = canvas.getByRole('radiogroup', { name: 'View' }).getBoundingClientRect();
+    const settings = canvas.getByRole('button', { name: 'Settings' }).getBoundingClientRect();
+    const bar = toolbar.closest('[data-window-controls]')!.getBoundingClientRect();
+    await expect(toolbar.getBoundingClientRect().right).toBeGreaterThan(clip.right);
+    await expect(clip.right).toBeLessThanOrEqual(views.left);
+    await expect(settings.right).toBeLessThanOrEqual(bar.right);
+  }}
+/>
+
+<style>
+  @layer components {
+    .stage {
+      inline-size: var(--stage-width);
+    }
+  }
+</style>

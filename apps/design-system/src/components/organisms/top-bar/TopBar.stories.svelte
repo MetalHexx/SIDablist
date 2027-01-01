@@ -49,3 +49,41 @@
     await expect(appRegion(canvasElement.querySelector('[data-window-controls]'))).not.toBe('drag');
   }}
 />
+
+<!-- The start is wider than half the bar, and still has room beside the end. -->
+{#snippet lopsided(args: Omit<ComponentProps<typeof TopBar>, 'start' | 'center' | 'end'>)}
+  <div class="stage">
+    <TopBar {...args}>
+      {#snippet start()}
+        <div class="wide">Sessions</div>
+      {/snippet}
+      {#snippet end()}
+        <IconButton label="Settings" icon="gear" />
+      {/snippet}
+    </TopBar>
+  </div>
+{/snippet}
+
+<Story
+  name="Nothing in the centre"
+  template={lopsided}
+  play={async ({ canvas }) => {
+    const wide = canvas.getByText('Sessions').getBoundingClientRect();
+    const end = canvas.getByRole('button', { name: 'Settings' }).getBoundingClientRect();
+    const stage = canvas.getByText('Sessions').closest('.stage')!.getBoundingClientRect();
+    await expect(wide.width).toBeGreaterThan(stage.width / 2);
+    await expect(wide.right).toBeLessThanOrEqual(end.left);
+  }}
+/>
+
+<style>
+  @layer components {
+    .stage {
+      inline-size: calc(var(--size-search) + var(--size-list-min));
+    }
+
+    .wide {
+      inline-size: var(--size-search);
+    }
+  }
+</style>
