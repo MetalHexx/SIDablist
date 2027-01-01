@@ -45,7 +45,7 @@ process talk directly.
   skill), `log-filter.mjs`, `measure-browser.mjs` (times the Browser's interactions in the running
   app over CDP; see `docs/live-sid-browser-performance.md`) and `measure-session.mjs` (launches the
   built app itself, plays eight decks under a busy screen and holds late frames, launches and drawn
-  frames to their bars; see `docs/live-sid-session-performance.md`). The second imports
+  frames to their bars; see `docs/live-sid-session-performance.md`). `measure-session.mjs` imports
   `e2e/launch.ts` and `e2e/fixtures/beat-sid.ts`, which Node runs by stripping their types: keep
   them to types that erase. It reads `__liveSidDev` (`session`, `timing`, `resetTiming`,
   `addFolder`, `snapshot`), the session grid's roles and `data-grid-*` and `data-control`

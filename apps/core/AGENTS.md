@@ -112,6 +112,12 @@ the session's type.
   new shape with no compile error. Raise `SET_VERSION` when an old one would read differently, and run
   `pnpm --filter @live-sid/core test`.
 
+- **Changed `COLOR_COUNT`, `COLOR_HUES` or `FACTORY_COLORS` (`set/defaults.ts`)?** They are places
+  among the design system's swatches, which core does not import: a count the kit does not paint
+  leaves a clip with no color. Match `apps/design-system`'s `tokens/swatches.ts` and run
+  `pnpm --filter @live-sid/ui test`. Detail:
+  [`apps/design-system/AGENTS.md`](../design-system/AGENTS.md).
+
 - **Changed `SessionSnapshot` or `Session`?** The page draws from the one and acts through the other,
   by identity, through `AppCore.session`; a renamed member compiles here and breaks the renderer.
   Rebuild core, then run `pnpm --filter @live-sid/ui typecheck` and `test`. Detail:

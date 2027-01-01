@@ -680,9 +680,10 @@ rate` specs in `player/create-sid-player.spec.ts` catch it.
   differ from straight play, with no compile error. Run `pnpm --filter @sidablist/dj test`, whose
   rewind-exactness spec catches it. Detail: [`libs/dj/AGENTS.md`](../dj/AGENTS.md).
 - **Changed `loadTune`'s `start`, `placeAt`, `runSilently`, `resendRegisters` or `lastCallCycles`?**
-  No other package uses these yet, so a change in what one leaves on the player (position,
-  transport, the gate-off owed, dirty registers) shows only in
-  `player/create-sid-player.start.spec.ts`. Run it. Detail:
+  `libs/dj` takes a tune opened elsewhere into a deck, moves it while it is held and sends a far end
+  what it missed through these, so a change in what one leaves on the player (position, transport,
+  the gate-off owed, dirty registers) starts or moves a deck wrong with no compile error. Run
+  `player/create-sid-player.start.spec.ts`, build, then run `pnpm --filter @sidablist/dj test`. Detail:
   [`player/sid-player.ts`](./src/player/sid-player.ts).
 - **Changed `TimeSource` or `EngineLog` (`ports/time.ts`, `ports/log.ts`)?** `libs/node-midi`'s port
   options take both: `NodeMidiPortOptions.time` is the timeline every `send` timestamp is on, and a

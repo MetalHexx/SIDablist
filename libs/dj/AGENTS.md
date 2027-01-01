@@ -1,9 +1,10 @@
 # dj
 
-The DJ logic over a deck's playhead: when and where it goes, in industry DJ terms (decks, loops, cues,
-slip, the live looper, the hand and rewind). It is its own module because it sits above `libs/core`,
-`libs/analysis`, `libs/clock` and its callers, and must know no application: a host sends it plain
-messages and supplies everything environmental.
+The DJ logic: a deck over one playhead (when and where it goes, in industry DJ terms: decks, loops,
+cues, slip, the live looper, the hand and rewind) and the mix desk that plays several together. It is
+its own module because it sits above `libs/core`, `libs/analysis` and `libs/clock` and below its
+callers, and must know no application: a host sends it plain messages and supplies everything
+environmental.
 
 ## How it works
 
@@ -543,6 +544,16 @@ messages and supplies everything environmental.
   `load-failed`)?** `apps/playback` builds the desk on those plugs, sends it commands, reads each
   `update`'s `position` and stops on `load-failed`, so a changed shape breaks it with no compile
   error where a field is only read. Run `pnpm --filter @live-sid/playback test`. Detail:
+  [`apps/playback/AGENTS.md`](../../apps/playback/AGENTS.md).
+- **Changed what a `MixCommand` does, or what `MixPicture`, `MixStarted`, `heardAt` or `stands`
+  says?** `apps/playback`'s engine drives the mix desk and builds everything the app shows from those,
+  so a field that keeps its type and changes its meaning compiles and reports the wrong deck, place
+  or state. Build this package, then run `pnpm --filter @live-sid/playback test`. Detail:
+  [`apps/playback/AGENTS.md`](../../apps/playback/AGENTS.md).
+- **Changed `openTune` or `OpenedTune` (`open-tune.ts`)?** `apps/playback` opens tunes on a worker
+  thread and posts the result to the thread that plays, so a class instance, a function or a shared
+  buffer in it compiles and breaks at run time. Keep it plain data, build, and run
+  `pnpm --filter @live-sid/playback test`. Detail:
   [`apps/playback/AGENTS.md`](../../apps/playback/AGENTS.md).
 
 ## Commands

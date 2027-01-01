@@ -38,6 +38,10 @@ starting at a moment and a beat and running at one tempo. `testing/` holds spec-
   `tsconfig.base.json`, so it goes red where the workspace stays green. Keep the need inside the
   directory, or raise the boundary as a decision. Detail:
   [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml).
+- **Changed the beat map (`beatAt`, `timeOf`, `nextLine`, what a tempo change or a placed beat keeps)
+  or `TempoLead`?** `libs/dj` takes a following deck's due times and the moment a start comes in from
+  this map, and the clock's own specs stay green while those land a frame off its lines. Build this
+  package, then run `pnpm --filter @sidablist/dj test`. Detail: [`libs/dj/AGENTS.md`](../dj/AGENTS.md).
 
 ## Commands
 

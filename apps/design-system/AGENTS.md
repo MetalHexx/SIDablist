@@ -121,6 +121,11 @@ SvelteKit documentation. Here's how to use the available tools effectively:
   `sizes.json`, so a CSS-only change leaves gaps or overlaps as the list scrolls. Change the token and
   its twin together and run the package's tests. The same holds for any row that is not an item, such
   as `Tree`'s separator with or without a heading: it must be exactly one row high.
+- **Changed how many swatches there are, or their order (`styling/tokens/swatches.ts`)?** A set
+  stores a color as a place among them, and `apps/core` states their number and hues itself
+  (`set/defaults.ts`), so stored colors change or point at nothing. Change both and run
+  `pnpm --filter @live-sid/ui test`, whose `session/color-count.test.ts` holds the counts together.
+  Detail: [`apps/core/AGENTS.md`](../core/AGENTS.md).
 - **Renamed or removed a token?** Every component and `apps/ui` names tokens as plain strings, so
   nothing fails to compile and the value silently falls back to nothing. Run `pnpm lint` and the
   package's tests.

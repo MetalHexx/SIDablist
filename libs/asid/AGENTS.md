@@ -89,10 +89,12 @@ DOM type.
   rather than a workaround local to this one. Add or extend a case there and re-run
   `sink/conformance.spec.ts` here to confirm it now passes. Detail:
   [`libs/core/AGENTS.md`](../core/AGENTS.md).
-- **Changed the sink's `passedCount`, `replaceFrom`, `deliver` or `reset` (`sink/asid-sink.ts`)?**
-  `libs/dj` rewinds a deck on those counts and runs one spec against this sink, so a deck can redo
-  or lose frames on the wire with no compile error. Run `pnpm --filter @sidablist/dj test`, which
-  includes `src/proof/asid-sink.spec.ts`. Detail: [`libs/dj/AGENTS.md`](../dj/AGENTS.md).
+- **Changed the sink's `passedCount`, `replaceFrom`, `deliver`, `deliverNow`, `reset`, `end`,
+  `holdMs` or `capabilities.scheduleAheadMs` (`sink/asid-sink.ts`)?** `libs/dj` rewinds a deck and
+  joins a take-over on those counts, and its mix desk silences a device and times what is heard
+  through the rest, so frames are redone, lost or heard off their line with no compile error. Build
+  this package, then run `pnpm --filter @sidablist/dj test`. Detail:
+  [`libs/dj/AGENTS.md`](../dj/AGENTS.md).
 - **Changed the `MidiOutputPort` contract (`sink/midi-output-port.ts`): `send`'s rule that bytes are
   valid only during the call, `cancelPending`'s return, or `supportsCancel`?** `libs/node-midi`'s
   port implements it for Node, behind a release thread, so a changed meaning compiles there and

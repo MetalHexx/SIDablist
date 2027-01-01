@@ -64,6 +64,9 @@ and looping: voice 1, voice 2, voice 3, then the filter. It sounds right on a 65
 
 ## Conventions
 
+- The engine knows decks, devices, tunes and clips, never a grid, a track, a row or a set. Lint
+  bans `@live-sid/core/set` and `@live-sid/core/session` here; what the engine needs to know goes
+  into its contract in `apps/core`.
 - The tune is PAL, 50 Hz, one song, play once per frame; playback corrects pitch for an NTSC
   device's clock through the deck's `targetClockHz`.
 - What sounds right on both chips: plain waveforms (no combined waveforms), full sustain, moderate

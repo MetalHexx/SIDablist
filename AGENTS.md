@@ -12,22 +12,22 @@ the writes. Nothing here synthesizes sound.
 
 Filled in as libraries land — a module missing from this table is a module no agent will route to.
 
-| Module               | Owns                                                                                                                                                                                                                                                                                        | Detail                                                           |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `libs/core`          | The timeline engine: parsing a `.sid` file (PSID and RSID, header versions 1 to 5), running a tune's own 6502 code and turning its register writes into `SidFrame`s.                                                                                                                        | [`libs/core/AGENTS.md`](./libs/core/AGENTS.md)                   |
-| `libs/clock`         | The musical clock: a tempo, a beat and a bar, and when the next line falls, led by one source at a time.                                                                                                                                                                                    | [`libs/clock/AGENTS.md`](./libs/clock/AGENTS.md)                 |
-| `libs/asid`          | The ASID wire format and its MIDI scheduling — one `SidSink` implementation.                                                                                                                                                                                                                | [`libs/asid/AGENTS.md`](./libs/asid/AGENTS.md)                   |
-| `libs/node-midi`     | The native MIDI transport under Node: lists outputs without opening them, opens one on request, and releases each scheduled packet at its moment from a release thread of its own. `libs/asid`'s `MidiOutputPort` for a host that is not a browser.                                         | [`libs/node-midi/AGENTS.md`](./libs/node-midi/AGENTS.md)         |
-| `libs/analysis`      | Turns a scanned tune's register stream into its persisted `TuneIndexRecord` — the detectors, plus the scan ladder that decides how deep to scan — and the frame arithmetic over a beat grid, the loop-editing math and BPM.                                                                 | [`libs/analysis/AGENTS.md`](./libs/analysis/AGENTS.md)           |
-| `libs/tunes`         | The DJ's knowledge of a tune: identity, reference, `Playable`, named loop markers, sets and tune memory with the rules that edit them, the `TuneStore`/`TuneIndexer`/`LoopPositionsStore`/`SetStore`/`TuneMemoryStore` ports a host supplies, and the index-once-per-hash-and-subtune rule. | [`libs/tunes/AGENTS.md`](./libs/tunes/AGENTS.md)                 |
-| `libs/dj`            | The DJ logic over a deck's playhead: decks, loops, cues, slip, the live looper, the hand, tune-shaping (the numbered settings: offsets, holds, mutes, pitch and locks) and rewind, speaking industry DJ terms and knowing no application.                                                   | [`libs/dj/AGENTS.md`](./libs/dj/AGENTS.md)                       |
-| `apps/core`          | Live SID's framework-free core: the model, the key map, the layout and device rules, the device-type interface, the collection and player records and rules, the set and the session that performs it, and the message contract between the UI and the playback and storage processes.      | [`apps/core/AGENTS.md`](./apps/core/AGENTS.md)                   |
-| `apps/storage`       | Live SID's storage process: settings, devices, layout and window state, and the music collection read from folders (with HVSC's documents, the browse index and the tune store), in a `node:sqlite` database, served over message links.                                                    | [`apps/storage/AGENTS.md`](./apps/storage/AGENTS.md)             |
-| `apps/playback`      | Live SID's playback process: owns the MIDI devices; runs the performance engine behind the page's link and the built-in test tune, each deck on ASID; scans tunes on worker threads; reports activity, timing and late frames.                                                              | [`apps/playback/AGENTS.md`](./apps/playback/AGENTS.md)           |
-| `apps/desktop`       | Live SID's thin Electron main: the VS Code-style window, the playback and storage utility processes and the ports between them and the page, security, window state, the minimal macOS menu and the smoke check. Never in the path between the UI and either process.                       | [`apps/desktop/AGENTS.md`](./apps/desktop/AGENTS.md)             |
-| `apps/ui`            | Live SID's renderer: the Svelte 5 shell over the app core, with the top bar, the views, the Browser (collection tree and tune table), the Track Strip and the Developer panel with its player, the key map, theming and zoom, and the settings dialog with its Library page.                | [`apps/ui/AGENTS.md`](./apps/ui/AGENTS.md)                       |
-| `apps/design-system` | A generic component kit that knows nothing of the app: the two-tier tokens, themes as data, the closed global style set in cascade layers, the stylelint rules that keep components on tokens, and the Svelte components built on them, the virtualised `Tree` and `TreeGrid` among them.   | [`apps/design-system/AGENTS.md`](./apps/design-system/AGENTS.md) |
-| `apps/storybook`     | The design system's workbench: Storybook with every story also run as a test in headless Chromium, with its `play` function and the accessibility check, in the Dark theme.                                                                                                                 | [`apps/storybook/AGENTS.md`](./apps/storybook/AGENTS.md)         |
+| Module               | Owns                                                                                                                                                                                                                                                                                                                                                 | Detail                                                           |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `libs/core`          | The timeline engine: parsing a `.sid` file (PSID and RSID, header versions 1 to 5), running a tune's own 6502 code, turning its register writes into `SidFrame`s, and the timeline over them: position, tempo, loops, jumps and restore points.                                                                                                      | [`libs/core/AGENTS.md`](./libs/core/AGENTS.md)                   |
+| `libs/clock`         | The musical clock: a tempo, a beat and a bar, and when the next line falls, led by one source at a time.                                                                                                                                                                                                                                             | [`libs/clock/AGENTS.md`](./libs/clock/AGENTS.md)                 |
+| `libs/asid`          | The ASID wire format and its MIDI scheduling, taking back frames not yet released where the host asks for that: one `SidSink` implementation.                                                                                                                                                                                                        | [`libs/asid/AGENTS.md`](./libs/asid/AGENTS.md)                   |
+| `libs/node-midi`     | The native MIDI transport under Node: lists outputs without opening them, opens one on request, and releases each scheduled packet at its moment from a release thread of its own. `libs/asid`'s `MidiOutputPort` for a host that is not a browser.                                                                                                  | [`libs/node-midi/AGENTS.md`](./libs/node-midi/AGENTS.md)         |
+| `libs/analysis`      | Turns a scanned tune's register stream into its persisted `TuneIndexRecord` — the detectors, plus the scan ladder that decides how deep to scan — and the frame arithmetic over a beat grid, the loop-editing math and BPM.                                                                                                                          | [`libs/analysis/AGENTS.md`](./libs/analysis/AGENTS.md)           |
+| `libs/tunes`         | The DJ's knowledge of a tune: identity, reference, `Playable`, named loop markers, sets and tune memory with the rules that edit them, the `TuneStore`/`TuneIndexer`/`LoopPositionsStore`/`SetStore`/`TuneMemoryStore` ports a host supplies, and the index-once-per-hash-and-subtune rule.                                                          | [`libs/tunes/AGENTS.md`](./libs/tunes/AGENTS.md)                 |
+| `libs/dj`            | The DJ logic: a deck over one playhead (loops, cues, slip, the live looper, the hand, tune-shaping by numbered settings, and rewind) and the mix desk over several (take-overs, starts on a line, lead, follow and tempo on a beat clock), speaking industry DJ terms and knowing no application.                                                    | [`libs/dj/AGENTS.md`](./libs/dj/AGENTS.md)                       |
+| `apps/core`          | Live SID's framework-free core: the model, the key map, the layout and device rules, the device-type interface, the collection and player records and rules, the set and the session that performs it, the names of the controls, the performance engine's contract, and the message contract between the UI and the playback and storage processes. | [`apps/core/AGENTS.md`](./apps/core/AGENTS.md)                   |
+| `apps/storage`       | Live SID's storage process: settings, devices, layout and window state, and the music collection read from folders (with HVSC's documents, the browse index and the tune store), in a `node:sqlite` database, served over message links.                                                                                                             | [`apps/storage/AGENTS.md`](./apps/storage/AGENTS.md)             |
+| `apps/playback`      | Live SID's playback process: owns the MIDI devices; runs the performance engine behind the page's link and the built-in test tune, each deck on ASID; scans and opens tunes on worker threads; reports activity, timing and late frames. It knows decks, devices, tunes and clips, never a set.                                                      | [`apps/playback/AGENTS.md`](./apps/playback/AGENTS.md)           |
+| `apps/desktop`       | Live SID's thin Electron main: the VS Code-style window, the playback and storage utility processes and the ports between them and the page, security, window state, the minimal macOS menu and the smoke check. Never in the path between the UI and either process.                                                                                | [`apps/desktop/AGENTS.md`](./apps/desktop/AGENTS.md)             |
+| `apps/ui`            | Live SID's renderer: the Svelte 5 shell over the app core, with the top bar and its tempo and transport, the views, Session View's grid, the Browser (collection tree and tune table), the Track Strip and the Developer panel with its player, the key map, theming and zoom, and the settings dialog with its Library and Playback pages.          | [`apps/ui/AGENTS.md`](./apps/ui/AGENTS.md)                       |
+| `apps/design-system` | A generic component kit that knows nothing of the app: the two-tier tokens, themes as data, the closed global style set in cascade layers, the stylelint rules that keep components on tokens, and the Svelte components built on them, the virtualised `Tree`, `TreeGrid` and `CellGrid` among them.                                                | [`apps/design-system/AGENTS.md`](./apps/design-system/AGENTS.md) |
+| `apps/storybook`     | The design system's workbench: Storybook with every story also run as a test in headless Chromium, with its `play` function and the accessibility check, in the Dark theme.                                                                                                                                                                          | [`apps/storybook/AGENTS.md`](./apps/storybook/AGENTS.md)         |
 
 ## Invariants
 
@@ -39,25 +39,26 @@ Not an aspiration — a checked property. CI builds _and tests_ each of them wit
 installed. If a change to either seems to need a package, either the change is wrong or the boundary
 moved, and moving the boundary is a decision rather than an import.
 
-### `libs/core` and `libs/clock` touch no browser global
+### `libs/core`, `libs/clock`, `libs/asid` and `libs/dj` touch no browser global
 
-No `window`, `document`, `navigator`, `localStorage`, and no `performance`, `Date`, `console`,
-timers (`setTimeout`, `setInterval`, `setImmediate`, `requestAnimationFrame`), `process`, `globalThis`,
-`self`, `fetch`, `Buffer`, `new Worker(...)`, or Node builtin import in `libs/core/src`,
-`libs/clock/src`, `libs/asid/src` or `libs/dj/src` outside what is outside the main path by design
-(specs, the `testing/` folders, `libs/asid/src/web-midi/`, `libs/dj/src/browser/`,
-`allocation-harness.ts`, `measure-allocation.ts` and `replay.worker.ts`): time, timers, the log, the
-platform and the worker come from the host. Everything environmental arrives through an injected
-port. Lint enforces it; the no-dependency CI build catches what lint misses. A library that quietly
-assumes a browser or Node cannot run under Node, under Electron, or in a test without one.
-`libs/node-midi` holds to the four browser names (`window`, `document`, `navigator`, `localStorage`)
-only, because it is a host adapter that reads `performance` and builds a `Worker` by design.
+On their main paths: no `window`, `document`, `navigator`, `localStorage`, and no `performance`,
+`Date`, `console`, timers (`setTimeout`, `setInterval`, `setImmediate`, `requestAnimationFrame`),
+`process`, `globalThis`, `self`, `fetch`, `Buffer`, `new Worker(...)`, or Node builtin import in their
+`src/`, except in what is outside the main path by design (specs, the `testing/` folders,
+`libs/asid/src/web-midi/`, `libs/dj/src/browser/`, `allocation-harness.ts`, `measure-allocation.ts`
+and `replay.worker.ts`): time, timers, the log, the platform and the worker come from the host.
+Everything environmental arrives through an injected port. Lint enforces it; the no-dependency CI
+build catches what lint misses. A library that quietly assumes a browser or Node cannot run under
+Node, under Electron, or in a test without one. `libs/node-midi` holds to the four browser names
+(`window`, `document`, `navigator`, `localStorage`) only, because it is a host adapter that reads
+`performance` and builds a `Worker` by design.
 
 ### Dependencies point inward, and the package manager enforces it
 
-Sinks and analysis depend on `core`. `core` depends on none of them and does not know they exist.
-That is why they are separate packages rather than folders in one — a reverse import is a circular
-dependency the package manager rejects, not a convention someone has to remember.
+Sinks and analysis depend on `core`. `core` and `clock` depend on no package of ours and do not know
+the others exist. `dj` stands on `core`, `analysis` and `clock` and is handed its sink, so it depends
+on none. That is why they are separate packages rather than folders in one — a reverse import is a
+circular dependency the package manager rejects, not a convention someone has to remember.
 
 ### The app sits beside the library, never inside it
 
@@ -121,8 +122,8 @@ improvise the format.
 ## Further reading
 
 - [`docs/architecture.md`](./docs/architecture.md) — the _why_ behind every invariant above: the
-  premise, why the dependency arrows point one way, the two seams, how a consumer reads core, and
-  the PAL/NTSC correction. Read it before restructuring a library, adding one, or drawing a new
+  premise, why the dependency arrows point one way, the five layers of a performance, the two seams,
+  how a consumer reads core, and the PAL/NTSC correction. Read it before restructuring a library, adding one, or drawing a new
   boundary — not for a routine edit.
 - [`docs/live-sid-proof.md`](./docs/live-sid-proof.md) — the manual timing proof and the packaged-build
   check for Live SID on a TeensyROM. Follow it when a change moves timing, the release path or the
