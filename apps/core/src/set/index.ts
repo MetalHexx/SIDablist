@@ -5,3 +5,6 @@ export * from './find.js';
 export * from './edits.js';
 export * from './groups.js';
 export * from './history.js';
+export * from './selection.js';
+export * from './launch.js';
+export * from './sound.js';

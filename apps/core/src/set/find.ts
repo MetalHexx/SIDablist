@@ -47,6 +47,11 @@ export function filledRows(track: SetTrack): readonly number[] {
     .sort((x, y) => x - y);
 }
 
+/** A deck's clips, leftmost track first, then topmost. */
+export function deckClips(deck: SetDeck): readonly SetClip[] {
+  return deck.tracks.flatMap((track) => filledRows(track).map((row) => track.clips[row]));
+}
+
 /** The lowest row any track has a clip in; -1 when there is none. */
 export function lastFilledRow(a: Arrangement): number {
   return allTracks(a).reduce((last, track) => Math.max(last, filledRows(track).at(-1) ?? -1), -1);
