@@ -7,6 +7,7 @@ export {
   type SwatchHue,
 } from './styling/tokens/swatches.js';
 export type { Live } from './utils/live.js';
+export { trackPointer, type PointerGesture, type PointerPoint } from './utils/track-pointer.js';
 
 export { default as Badge, type BadgeVariant } from './components/atoms/badge/Badge.svelte';
 export {
@@ -28,6 +29,7 @@ export { default as SectionHeading } from './components/atoms/section-heading/Se
 export { default as Switch } from './components/atoms/switch/Switch.svelte';
 export { default as TextField } from './components/atoms/text-field/TextField.svelte';
 export { default as Tooltip } from './components/atoms/tooltip/Tooltip.svelte';
+export { default as TooltipRegion } from './components/atoms/tooltip/TooltipRegion.svelte';
 
 export {
   default as SegmentedControl,
@@ -49,6 +51,8 @@ export { default as NavItem } from './components/molecules/nav-item/NavItem.svel
 export { default as ListRow } from './components/molecules/list-row/ListRow.svelte';
 export { default as StatRow } from './components/molecules/stat-row/StatRow.svelte';
 export { default as StepIndicator } from './components/molecules/step-indicator/StepIndicator.svelte';
+export { default as NumberField } from './components/molecules/number-field/NumberField.svelte';
+export { default as Toolbar } from './components/molecules/toolbar/Toolbar.svelte';
 
 export { default as Panel } from './components/organisms/panel/Panel.svelte';
 export { default as Dialog } from './components/organisms/dialog/Dialog.svelte';
