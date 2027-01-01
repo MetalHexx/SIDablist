@@ -33,6 +33,7 @@
   ],
   "dependencies": {
     "@sidablist/analysis": "workspace:*",
+    "@sidablist/clock": "workspace:*",
     "@sidablist/core": "workspace:*"
   },
   "devDependencies": {

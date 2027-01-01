@@ -2,8 +2,8 @@
 
 The DJ logic over a deck's playhead: when and where it goes, in industry DJ terms (decks, loops, cues,
 slip, the live looper, the hand and rewind). It is its own module because it sits above `libs/core`,
-`libs/analysis` and its callers, and must know no application: a host sends it plain messages and
-supplies everything environmental.
+`libs/analysis`, `libs/clock` and its callers, and must know no application: a host sends it plain
+messages and supplies everything environmental.
 
 ## How it works
 
@@ -18,6 +18,8 @@ supplies everything environmental.
   both desks run.
 - `src/deck/` — one deck. `deck.ts` is the deck: the command log, the flush and rewind, loading, taps,
   events and the picture. Around it: `driven-clock.ts` (the engine's `FrameClock`, ticked only by the deck),
+  `pace.ts` (`DeckPace`: following a beat clock, whose beats then give the due times, and coming back
+  onto the beat or leaving it),
   `sink-tap.ts` (the engine's `SidSink`, mapping the output's counts onto stream frames),
   `restore-ring.ts` (the restore points), `reshape.ts` (the frames kept beside them, and shaping the
   held ones again when a setting that only shapes the output changes), `deck-state.ts` (`DeckState`, the package's own saved state),

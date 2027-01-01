@@ -26,6 +26,7 @@ import {
   type HeldGrid,
   type NoteStarts,
 } from '@sidablist/analysis';
+import type { BeatClock, BeatClockChange } from '@sidablist/clock';
 import type {
   DeckCommand,
   DeckId,
@@ -94,6 +95,7 @@ import {
   tuneFrameOf,
   type LoopsHost,
 } from './loops.js';
+import { DeckPace } from './pace.js';
 import { Changes, HeldFrames, ReshapeLog, Reshaper } from './reshape.js';
 import { NOTHING_APPLIED, RestoreRing, type RestoreSlot } from './restore-ring.js';
 import {
@@ -135,6 +137,8 @@ export interface DeckOptions {
    * nothing leaves them out and keeps a much smaller restore ring.
    */
   readonly loops?: boolean;
+  /** The clock the deck's pace can follow. A deck given none runs on its own speed only. */
+  readonly beatClock?: BeatClock;
 }
 
 /** What a host knows about an opened tune as it puts it in a deck. */
@@ -166,6 +170,9 @@ const RESOLUTIONS: Readonly<Record<number, HotCueResolution>> = {
 };
 
 const NO_FRAME = Number.MAX_SAFE_INTEGER;
+
+/** The pace change a moved clock beat logs. */
+const followMovedBeat = (pace: DeckPace): void => pace.beatMoved();
 
 /** What `Deck.reshape` returns when the held frames cannot be shaped again and nothing was changed. */
 const NO_RESHAPE = -1;
@@ -265,6 +272,9 @@ function endsLoop(command: DeckCommand): boolean {
  * (`finishBefore`, `release`), take over a sink left playing (`join`), and move to another output
  * while it plays (`lift`, `setDown`).
  *
+ * A deck given a beat clock can follow it: its pace (`pace`, changed through `repace`) then takes
+ * the due times from the clock's beats.
+ *
  * The package never subscribes to the engine: its listeners run inside the tick, and a call back
  * into the engine, or a save, from there breaks the engine's contract. All the deck's logic runs
  * between ticks.
@@ -274,6 +284,8 @@ function endsLoop(command: DeckCommand): boolean {
  */
 export class Deck {
   readonly player: SidPlayer;
+  /** The deck's pace, to read from. A change goes through `repace`. */
+  readonly pace: DeckPace;
 
   private deckId: DeckId;
   /** Whether reports reach the host: a deck readying the next tune keeps them to itself. */
@@ -290,6 +302,7 @@ export class Deck {
   private readonly slip: DeckSlip;
   private readonly hand: DeckHand;
   private readonly live: DeckLiveLoop;
+  private readonly leaveBeatClock: (() => void) | null;
 
   private ring: RestoreRing | null = null;
   /** The frames rendered lately and the reshapes made since they were saved; made and dropped with the ring. */
@@ -420,7 +433,8 @@ export class Deck {
   ) {
     this.deckId = id;
     this.loopCaptures = options.loops ?? true;
-    this.clock = new DrivenClock(plugs.time, this.state.cells);
+    const beatClock = options.beatClock ?? null;
+    this.clock = new DrivenClock(plugs.time, this.state.cells, beatClock);
     this.tap = new SinkTap(
       () => this.state.stream,
       () => this.held,
@@ -436,6 +450,11 @@ export class Deck {
       ...(plugs.log === undefined ? {} : { log: plugs.log }),
     });
     this.player.setRepeatTrack(true);
+    this.pace = new DeckPace(this.player, this.state, this.clock, beatClock, {
+      endFrame: () => this.runLimit(),
+      warn: (message) => this.plugs.log?.warn(`dj: deck ${this.id}: ${message}`),
+    });
+    this.leaveBeatClock = beatClock?.onChange((change) => this.beatClockChanged(change)) ?? null;
     this.slip = new DeckSlip(this.player, this.state);
     this.hand = new DeckHand(this.player, this.state, this.slip);
     this.loops = new DeckLoops(this.player, this.state, this.loopsHost(), this.slip);
@@ -1057,6 +1076,22 @@ export class Deck {
     this.schedule();
   }
 
+  /**
+   * Makes `change` to the deck's pace on the next frame to render, logged so a rewind makes it again.
+   * It goes the way a command does, so a deck waiting on its engine makes it once that has settled.
+   */
+  repace(change: (pace: DeckPace) => void): void {
+    if (this.disposed) return;
+    const entry = this.log.push(null, null);
+    if (entry === null) {
+      this.plugs.log?.warn(`dj: refused a pace change: the command log of deck ${this.id} is full`);
+      return;
+    }
+    entry.pace = change;
+    entry.from = this.state.stream;
+    this.schedule();
+  }
+
   /** The package's wake: renders ahead into the output and flushes what has arrived. */
   wake(nowMs: number): void {
     if (this.disposed || this.busy) return;
@@ -1070,7 +1105,8 @@ export class Deck {
 
   /**
    * A deck far behind skips ahead rather than render a burst of frames that fell due long ago. A
-   * deck at its end is not behind: nothing is due.
+   * deck at its end is not behind: nothing is due. A paced deck is anchored where it skipped to, and
+   * its restore point is saved again to hold that.
    */
   private catchUpTo(nowMs: number): void {
     if (
@@ -1080,6 +1116,7 @@ export class Deck {
     ) {
       this.clock.skipTo(nowMs);
       this.catchUp = true;
+      if (this.pace.stalled() && this.ring !== null) this.seedCurrent(this.ring);
     }
   }
 
@@ -1087,6 +1124,7 @@ export class Deck {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.leaveBeatClock?.();
     this.clock.stop();
     this.player.dispose();
     this.replayRunner.dispose();
@@ -1337,6 +1375,7 @@ export class Deck {
     const player = this.player;
     player.restoreState(slot.engine);
     this.state.restoreFrom(slot.deck);
+    this.pace.restored();
     this.watermark = slot.appliedThrough;
     const reshapes = this.reshapes;
     if (reshapes === null) return;
@@ -1482,6 +1521,7 @@ export class Deck {
     const dueMs = clock.nextDueMs;
     const clamped = this.catchUp;
     this.catchUp = false;
+    const before = this.player.getPosition();
     const held = this.held;
     const kept = held === null ? null : held.open(frame, state.lastHandOffs);
     this.player.keepFrameInputs(kept === null ? null : kept.inputs);
@@ -1492,7 +1532,7 @@ export class Deck {
       held.close();
     }
 
-    this.afterTick(frame);
+    this.afterTick(frame, before);
     const ring = this.ring;
     if (ring !== null) this.capture(ring.slotAfter(frame), frame, NOTHING_APPLIED);
     this.watermark = NOTHING_APPLIED;
@@ -1507,17 +1547,18 @@ export class Deck {
   }
 
   /**
-   * The package's logic between ticks, for the frame that just rendered. The engine's snapshot is
-   * read first (by identity: nothing published changed when it is the one last read), then what
-   * the frame showed: a hand-off or a wrap ends the running loop's pass, a hand-off is the queued
-   * target running now (the only way a landing from the queue is learnt), a loop change that is no
-   * longer pending has landed, and a waiting seek or jump whose target became ready is fixed to land
-   * on the next frame, and a throw that reached the deck's speed hands the record back. The
-   * restore point is saved after. The wrap is seen as the playhead moving back; a lap's phase
-   * moves only with it. A running live loop follows the engine too: it ends when the engine's loop
-   * is gone, and a shrink the engine took on becomes its bounds.
+   * The package's logic between ticks, for the frame that just rendered, with the playhead at
+   * `before` as its tick began. The engine's snapshot is read first (by identity: nothing published
+   * changed when it is the one last read), then what the frame showed: a hand-off or a wrap ends the
+   * running loop's pass, a hand-off is the queued target running now (the only way a landing from
+   * the queue is learnt), a loop change that is no longer pending has landed, and a waiting seek or
+   * jump whose target became ready is fixed to land on the next frame, and a throw that reached the
+   * deck's speed hands the record back. The restore point is saved after. The wrap is seen as the
+   * playhead moving back; a lap's phase moves only with it. A running live loop follows the engine
+   * too: it ends when the engine's loop is gone, and a shrink the engine took on becomes its bounds.
+   * The pace is last, as an align moves the playhead.
    */
-  private afterTick(frame: number): void {
+  private afterTick(frame: number, before: number): void {
     const state = this.state;
     const player = this.player;
     const snapshot = player.getSnapshot();
@@ -1544,7 +1585,8 @@ export class Deck {
     }
     if (state.liveOn) this.live.afterTick(snapshot);
     const position = player.getPosition();
-    if (position < state.cells[LAST_POSITION]) {
+    const last = state.cells[LAST_POSITION];
+    if (position < last) {
       state.cells[LAP]++;
       if (snapshot.loop !== null) passEnded = true;
     }
@@ -1552,6 +1594,7 @@ export class Deck {
     if (passEnded) this.resolvePassEnds(frame);
     const settling = this.hand.afterTick();
     if (settling !== null) this.settleOn(settling);
+    this.pace.afterTick(before, last);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -1573,6 +1616,7 @@ export class Deck {
     if (entry.seq > this.watermark) this.watermark = entry.seq;
     const command = entry.command;
     if (command === null) {
+      if (entry.pace !== null) this.pace.make(entry.pace, entry);
       if (entry.muted !== null) this.player.setOutputGain(entry.muted ? 0 : 1);
       if (entry.record !== null) {
         this.player.setRegisterRecord(entry.record);
@@ -2177,16 +2221,38 @@ export class Deck {
   }
 
   /**
-   * After a `begin` (the engine's `play()` has resolved), saves the restore point for the state
-   * before the run's first frame. It already holds the commands applied on that frame, and
-   * records the last of them, so a rewind to it never applies the `play` twice.
+   * After a `begin` (the engine's `play()` has resolved), starts the pace and saves the restore point
+   * for the state before the run's first frame. It already holds the commands applied on that
+   * frame, and records the last of them, so a rewind to it never applies the `play` twice.
    */
   private afterBegin(): void {
     if (this.tap.beginCount === this.beginSeen) return;
     this.beginSeen = this.tap.beginCount;
-    if (!this.clock.started || this.ring === null) return;
+    if (!this.clock.started) return;
+    this.pace.started();
+    if (this.ring === null) return;
     this.runStart = this.state.stream;
     this.capture(this.ring.startRun(this.runStart), this.runStart - 1, this.watermark);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // The beat clock
+
+  /**
+   * The beat clock changed, between ticks. A following deck takes the new map at once, and after a
+   * moved beat goes after it on the next frame to render.
+   */
+  private beatClockChanged(change: BeatClockChange): void {
+    if (this.disposed || change === 'lead') return;
+    this.pace.mapChanged(change);
+    if (change === 'beat' && this.pace.following) this.repace(followMovedBeat);
+  }
+
+  /** The tune frame a deck running forward in silence must stop short of, or Infinity. */
+  private runLimit(): number {
+    const snapshot = this.player.getSnapshot();
+    const trackEnd = snapshot.repeatTrack ? null : snapshot.basis.trackEndFrame;
+    return Math.min(this.endFrame, trackEnd ?? Number.POSITIVE_INFINITY);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -2390,6 +2456,7 @@ export class Deck {
     this.opened = null;
     this.openedIntervalUs = Number.POSITIVE_INFINITY;
     this.endFrame = Number.POSITIVE_INFINITY;
+    this.pace.reset();
     if (this.keepsRing) {
       this.ring?.forget();
     } else {

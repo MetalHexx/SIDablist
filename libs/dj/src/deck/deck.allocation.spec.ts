@@ -1,3 +1,4 @@
+import { createBeatClock } from '@sidablist/clock';
 import { describe, expect, it } from 'vitest';
 import type { JumpTarget } from '../messages/commands.js';
 import { SETTING } from '../messages/setting-table.js';
@@ -86,6 +87,64 @@ describe('the frame path', { timeout: LONG_RUN_MS }, () => {
     expect(scavenges).toBe(0);
     expect(heapGrowthBytes, `grew ${heapGrowthBytes}`).toBeLessThan(ALLOCATION_NOISE_BYTES);
     rig.dispose();
+  });
+});
+
+/**
+ * How much more a frame a deck that follows a clock may measure than one that does not: half of one
+ * boxed double, so anything boxed for every frame shows.
+ */
+const FOLLOWING_BYTES_A_FRAME = 8;
+
+describe('the frame path of a deck that follows a clock', { timeout: LONG_RUN_MS }, () => {
+  /** A quiet rig playing on a deck given a beat clock, following it or left on its own speed. */
+  async function paced(follows: boolean) {
+    const rig = new Rig({ quiet: true });
+    const clock = createBeatClock({ bpm: 125 });
+    const { deck, sink } = rig.openDeck('a', 60, { beatClock: clock });
+    deck.receive({ kind: 'load', deck: 'a', tune: 'still-time', subtune: 1, ends: 'stopped' });
+    await rig.settle();
+    if (follows) {
+      const grid = { beatFrames: 24, beatOneFrame: 0, startFrame: 0, endFrame: null };
+      deck.repace((pace) => {
+        pace.grid = grid;
+        pace.follow(clock.beatAt(rig.time.ms));
+      });
+    }
+    deck.receive({ kind: 'play', deck: 'a' });
+    await rig.settle();
+    rig.advance(500);
+    return { rig, deck, sink };
+  }
+
+  it('allocates no more over plain play than a deck that does not follow', async () => {
+    const measured: number[] = [];
+    for (const follows of [false, true]) {
+      const { rig, deck, sink } = await paced(follows);
+      const { time } = rig;
+
+      const { heapGrowthBytes, scavenges } = await measureAllocation(
+        () => {
+          for (let i = 0; i < FRAMES; i++) {
+            time.ms += 20;
+            sink.advanceTo(time.ms);
+            deck.wake(time.ms);
+          }
+        },
+        { warmup: WARMUP_FRAMES },
+      );
+
+      expect(deck.pace.following).toBe(follows);
+      expect(scavenges).toBe(0);
+      expect(heapGrowthBytes, `grew ${heapGrowthBytes}`).toBeLessThan(ALLOCATION_NOISE_BYTES);
+      measured.push(heapGrowthBytes);
+      rig.dispose();
+    }
+
+    const [plain, following] = measured;
+    expect(following, `grew ${following} against ${plain}`).toBeLessThan(
+      plain + FRAMES * FOLLOWING_BYTES_A_FRAME,
+    );
   });
 });
 

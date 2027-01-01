@@ -339,6 +339,9 @@ importers:
       '@sidablist/analysis':
         specifier: workspace:*
         version: link:../analysis
+      '@sidablist/clock':
+        specifier: workspace:*
+        version: link:../clock
       '@sidablist/core':
         specifier: workspace:*
         version: link:../core
