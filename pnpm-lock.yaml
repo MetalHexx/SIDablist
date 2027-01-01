@@ -346,6 +346,12 @@ importers:
       '@sidablist/asid':
         specifier: workspace:*
         version: link:../asid
+      '@sidablist/node-midi':
+        specifier: workspace:*
+        version: link:../node-midi
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
       typescript:
         specifier: ^6.0.3
         version: 6.0.3

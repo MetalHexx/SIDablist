@@ -61,8 +61,12 @@ supplies everything environmental.
 - `src/proof/` — specs only, across the whole package: `equivalence.spec.ts` (a deck against a bare
   engine, with and without a settings list off home, and two decks told the same commands),
   `determinism.spec.ts` (a run replayed from its `landed` events, taps and their `grid-fitted` events
-  included), `asid-sink.spec.ts` (the real ASID sink over a fake port) and
-  `rules-easy-to-lose.spec.ts` (the behaviours a rewrite drops quietly).
+  included), `asid-sink.spec.ts` (the real ASID sink over a fake port),
+  `take-over.realtime.spec.ts` (the mix desk's take-over on `libs/node-midi`'s real release thread
+  and real time: the next tune's first frame on time and nothing on the wire between the gate-off and
+  it) and `rules-easy-to-lose.spec.ts` (the behaviours a rewrite drops quietly).
+- `scripts/bench-open.mjs` — the manual bench of what giving a deck a tune costs the thread that
+  plays, run from `dist`.
 
 ## Conventions
 
@@ -474,7 +478,21 @@ supplies everything environmental.
 pnpm --filter @sidablist/dj build
 pnpm --filter @sidablist/dj test
 pnpm --filter @sidablist/dj typecheck
+node libs/dj/scripts/bench-open.mjs [<folder of .sid files>] [--limit 500]
 ```
+
+The tests and the typecheck take `@sidablist/node-midi` built (`pnpm --filter @sidablist/node-midi
+build`), for the real-time spec. A spec timed on the real clock is named `*.realtime.spec.ts`:
+`vitest.config.ts` runs those after the others, which would otherwise make them late.
+
+`bench-open.mjs` times today's `load` over a playing tune against readying and starting an opened
+one, on the deck's thread. Re-run it after changing `load`, `putOpened` or the take-over. Figures in
+milliseconds at the 50th / 90th / 99th percentile, on a Ryzen 9 3900X, Windows 11, Node 24:
+
+| Tunes                                  | `load`         | Opened         |
+| -------------------------------------- | -------------- | -------------- |
+| Bundled, 100 loads                     | 4.5 / 8 / 11   | 0.85 / 2 / 8.5 |
+| 500 of HVSC (474 timed, 26 not opened) | 2.3 / 4.8 / 16 | 0.62 / 2 / 11  |
 
 ## Further reading
 
