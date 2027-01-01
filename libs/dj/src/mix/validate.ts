@@ -76,14 +76,15 @@ const COMMANDS = {
   unready: oneDeck,
   start: {
     deck: false,
-    fields: ['starts', 'beats'],
+    fields: ['starts', 'beats', 'keepTempo'],
     check(o, kind) {
       const seen = new Set<unknown>();
       list(kind, 'starts', o.starts, ['deck', 'from'], (start, at) => {
         once(kind, `${at}.deck`, start.deck, seen);
         oneOf(kind, `${at}.from`, start.from, STARTS_FROM);
       });
-      oneOf(kind, 'beats', o.beats, [0]);
+      integerAtLeast(kind, 'beats', o.beats, 0);
+      if (o.keepTempo !== undefined) bool(kind, 'keepTempo', o.keepTempo);
     },
   },
   cancel: oneDeck,

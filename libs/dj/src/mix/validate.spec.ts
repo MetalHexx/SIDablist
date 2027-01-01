@@ -18,8 +18,8 @@ const SAMPLES: Readonly<Record<MixCommand['kind'], readonly [MixCommand, unknown
   ready: [READY, { ...READY, subtune: 0 }, 'subtune'],
   unready: [{ kind: 'unready', deck: 'a' }, { kind: 'unready', deck: '' }, 'deck'],
   start: [
-    { kind: 'start', starts: [{ deck: 'a', from: 'next' }], beats: 0 },
-    { kind: 'start', starts: [{ deck: 'a', from: 'next' }], beats: 4 },
+    { kind: 'start', starts: [{ deck: 'a', from: 'next' }], beats: 4, keepTempo: true },
+    { kind: 'start', starts: [{ deck: 'a', from: 'next' }], beats: 1.5 },
     'beats',
   ],
   cancel: [{ kind: 'cancel', deck: 'a' }, { kind: 'cancel' }, 'deck'],
@@ -70,6 +70,11 @@ describe('validateMix', () => {
     ['ready: grid.extra ', { ...READY, grid: { beatFrames: 8, beatOneFrame: 0, extra: 1 } }],
     ['ready: grid.startFrame ', { ...READY, grid: { ...READY.grid, startFrame: -1 } }],
     ['start: starts ', { kind: 'start', starts: [], beats: 0 }],
+    ['start: beats ', { kind: 'start', starts: [{ deck: 'a', from: 'top' }], beats: -1 }],
+    [
+      'start: keepTempo ',
+      { kind: 'start', starts: [{ deck: 'a', from: 'top' }], beats: 0, keepTempo: 1 },
+    ],
     ['start: starts[0].from ', { kind: 'start', starts: [{ deck: 'a' }], beats: 0 }],
     ['start: starts[0].at ', { kind: 'start', starts: [{ deck: 'a', at: 1 }], beats: 0 }],
     [

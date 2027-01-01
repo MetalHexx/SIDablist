@@ -1,9 +1,10 @@
+import type { BeatClock } from '@sidablist/clock';
 import type { SidSink } from '@sidablist/core';
 import type { Deck } from '../deck/deck.js';
 import type { DeckId } from '../messages/commands.js';
 import type { Heard } from '../plugs.js';
 import type { StartFrom } from './commands.js';
-import type { MixDeckPicture } from './reports.js';
+import type { MixDeckPicture, MixStarted } from './reports.js';
 import type { DeckTempoPicture, TuneTempo } from './tempo-desk.js';
 
 type State = MixDeckPicture['state'];
@@ -19,6 +20,8 @@ export interface Decided {
   readonly next: NextTune | null;
   /** The start the deck is waiting in; null with none. */
   readonly waiting: StartFrom | null;
+  /** When the line that start waits for falls as heard; null with none. */
+  readonly plan: { readonly lineAtMs: number | null };
   readonly apart: boolean;
 }
 
@@ -29,6 +32,25 @@ export interface Fired {
   /** The readied tune it used up, shown as readied until then. */
   readonly next: NextTune | null;
   readonly tune: TuneTempo;
+  /** The clock beat it was fixed on; NaN with none. */
+  readonly line: number;
+  /** When that falls as heard, which a moved tempo moves until it has passed; null with none. */
+  lineAtMs: number | null;
+  /** Whether the line is one it was started on, which `started` names. */
+  readonly onLine: boolean;
+  /** The tune frame of the first beat it is heard on; NaN for a tune with no beat. */
+  readonly firstBeat: number;
+}
+
+/** A start whose tune is still to be heard on its first beat. */
+interface Awaited {
+  readonly fired: Fired;
+  /** The lap the tune came in on, which it may leave before it reaches the beat. */
+  readonly lap: number;
+  /** The next stream frame to look at. */
+  frame: number;
+  /** When its first frame was stamped; NaN until that is heard. */
+  atMs: number;
 }
 
 /** A change that is heard only once the frame due at `dueMs` is. */
@@ -54,6 +76,8 @@ interface Stretch {
   untilMs: number;
   /** Frames due at or after this were taken back from the tune, and are never heard. */
   beforeMs: number;
+  /** The start that brought the tune in, until `started` is sent for it or never can be. */
+  awaited: Awaited | null;
 }
 
 /** A turn that has ended is kept while a host may still ask about it: this many turns back. */
@@ -61,8 +85,8 @@ const STRETCHES_KEPT = 4;
 
 /**
  * One deck of the desk as it is heard, which trails what has been decided: a frame is heard at its
- * due time plus the sink's schedule-ahead, while whatever halts the deck silences it at once.
- * Reading it allocates nothing.
+ * due time plus the sink's schedule-ahead, while whatever halts the deck silences it at once. It
+ * also says when a started tune is first heard on its beat. Reading it allocates nothing.
  */
 export class HeardDeck {
   /** The sink of the output the deck plays on, or last did. */
@@ -83,6 +107,12 @@ export class HeardDeck {
   /** Oldest first. */
   private readonly stretches: Stretch[] = [];
 
+  /** `reports` takes each `started` as its beat is heard, for the desk to send. */
+  constructor(
+    private readonly id: DeckId,
+    private readonly reports: MixStarted[],
+  ) {}
+
   private get aheadMs(): number {
     return this.sink?.capabilities.scheduleAheadMs ?? 0;
   }
@@ -97,9 +127,11 @@ export class HeardDeck {
     return this.state === 'playing';
   }
 
-  /** Whether a change is still to be heard. */
+  /** Whether a change, or the first beat of a start, is still to be heard. */
   get pending(): boolean {
-    return this.coming.length > 0 || !Number.isNaN(this.muteDueMs);
+    if (this.coming.length > 0 || !Number.isNaN(this.muteDueMs)) return true;
+    for (const stretch of this.stretches) if (stretch.awaited !== null) return true;
+    return false;
   }
 
   /** Whether the tune's end has been rendered and not yet heard. */
@@ -119,7 +151,12 @@ export class HeardDeck {
       last.untilMs = fromMs;
       if (gaveWayMs !== null) last.beforeMs = Math.min(last.beforeMs, gaveWayMs);
     }
-    this.add(deck, fired.tag, deck.frontier, fromMs);
+    this.add(deck, fired.tag, deck.frontier, fromMs, {
+      fired,
+      lap: deck.lap,
+      frame: deck.frontier,
+      atMs: Number.NaN,
+    });
     this.coming.push({
       dueMs: fromMs,
       state: 'playing',
@@ -148,10 +185,11 @@ export class HeardDeck {
   ): void {
     this.coming.length = 0;
     this.fired = null;
+    this.tellStarted(nowMs);
     const atMs = nowMs - this.aheadMs;
     this.quiet(atMs);
     const fromMs = Math.max(dueMs, atMs);
-    this.add(deck, tag, fromFrame, fromMs);
+    this.add(deck, tag, fromFrame, fromMs, null);
     this.coming.push({
       dueMs: fromMs,
       state: 'playing',
@@ -216,6 +254,8 @@ export class HeardDeck {
     this.heldLap = deck === null ? 0 : deck.lap;
     this.muted = this.muteTo;
     this.muteDueMs = Number.NaN;
+    // A beat heard before this is still reported, though no wake has looked at it yet.
+    this.tellStarted(nowMs);
     this.quiet(nowMs - this.aheadMs);
   }
 
@@ -250,7 +290,18 @@ export class HeardDeck {
       this.muted = this.muteTo;
       this.muteDueMs = Number.NaN;
     }
+    this.tellStarted(nowMs);
     return ended;
+  }
+
+  /** The clock has changed: a line a start was fixed on, and that is still ahead, moves with it. */
+  lineMoved(clock: BeatClock, nowMs: number): void {
+    const ahead = this.aheadMs;
+    for (let i = -1; i < this.stretches.length; i++) {
+      const fired = i < 0 ? this.fired : this.stretches[i].awaited?.fired;
+      if (fired == null || fired.lineAtMs === null || fired.lineAtMs - ahead <= nowMs) continue;
+      fired.lineAtMs = clock.timeOf(fired.line) + ahead;
+    }
   }
 
   /** `MixDj.heardAt`, for this deck. */
@@ -298,7 +349,11 @@ export class HeardDeck {
     }
     const from = decided.waiting ?? this.fired?.from ?? null;
     if (picture.waiting === null) return from === null;
-    return picture.waiting.from === from && picture.waiting.tag === this.waitingTag(decided);
+    return (
+      picture.waiting.from === from &&
+      picture.waiting.tag === this.waitingTag(decided) &&
+      picture.waiting.lineAtMs === this.lineAt(decided)
+    );
   }
 
   /** The deck's picture but for what the tempo desk says of it. */
@@ -312,10 +367,43 @@ export class HeardDeck {
       error: this.error,
       held: Number.isNaN(this.heldFrame) ? null : { frame: this.heldFrame, lap: this.heldLap },
       next: next === null ? null : { ...next },
-      waiting: from === null ? null : { from, tag: this.waitingTag(decided), lineAtMs: null },
+      waiting:
+        from === null
+          ? null
+          : { from, tag: this.waitingTag(decided), lineAtMs: this.lineAt(decided) },
       muted: this.muted,
       apart: decided.apart,
     };
+  }
+
+  /**
+   * `MixDj.stands`, but for the tempo: the deck as `decided`. What halts a deck is heard at once, so
+   * the reason it failed and the place it is held are the heard ones.
+   */
+  stands(
+    decided: Decided & { readonly state: State; readonly muted: boolean },
+  ): Omit<MixDeckPicture, keyof DeckTempoPicture> {
+    const { state, next, waiting } = decided;
+    const held = state === 'playing' || Number.isNaN(this.heldFrame);
+    return {
+      deck: decided.id,
+      state,
+      tag: decided.tag,
+      error: state === 'failed' ? this.error : null,
+      held: held ? null : { frame: this.heldFrame, lap: this.heldLap },
+      next: next === null ? null : { ...next },
+      waiting:
+        waiting === null
+          ? null
+          : { from: waiting, tag: this.waitingTag(decided), lineAtMs: decided.plan.lineAtMs },
+      muted: decided.muted,
+      apart: decided.apart,
+    };
+  }
+
+  /** When the line of the deck's waiting start, or else of its fired one, falls as heard. */
+  private lineAt(decided: Decided): number | null {
+    return decided.waiting !== null ? decided.plan.lineAtMs : (this.fired?.lineAtMs ?? null);
   }
 
   /** The tag of the tune the deck's waiting start, or else its fired one, starts. */
@@ -324,7 +412,13 @@ export class HeardDeck {
     return (decided.waiting === 'next' ? decided.next?.tag : decided.tag) ?? '';
   }
 
-  private add(deck: Deck, tag: string, fromFrame: number, fromMs: number): void {
+  private add(
+    deck: Deck,
+    tag: string,
+    fromFrame: number,
+    fromMs: number,
+    awaited: Awaited | null,
+  ): void {
     this.stretches.push({
       deck,
       tag,
@@ -332,8 +426,43 @@ export class HeardDeck {
       fromMs,
       untilMs: Number.POSITIVE_INFINITY,
       beforeMs: Number.POSITIVE_INFINITY,
+      awaited,
     });
     if (this.stretches.length > STRETCHES_KEPT) this.stretches.shift();
+  }
+
+  /**
+   * Reports every start whose first beat has been heard by `nowMs`, and gives up on one whose turn
+   * ends before it. Allocates nothing while none is reported.
+   */
+  private tellStarted(nowMs: number): void {
+    const ahead = this.aheadMs;
+    for (const stretch of this.stretches) {
+      const awaited = stretch.awaited;
+      if (awaited === null) continue;
+      const { deck } = stretch;
+      const { fired } = awaited;
+      const untilMs = Math.min(stretch.untilMs, stretch.beforeMs);
+      for (; awaited.frame < deck.frontier; awaited.frame++) {
+        const dueMs = deck.dueOf(awaited.frame);
+        if (dueMs >= untilMs || dueMs + ahead > nowMs) break;
+        if (Number.isNaN(awaited.atMs)) awaited.atMs = dueMs + ahead;
+        const beatless = Number.isNaN(fired.firstBeat);
+        if (!beatless && !deck.playedBy(awaited.frame, fired.firstBeat, awaited.lap)) continue;
+        this.reports.push({
+          kind: 'started',
+          deck: this.id,
+          tag: fired.tag,
+          from: fired.from,
+          atMs: awaited.atMs,
+          lineAtMs: fired.onLine ? fired.lineAtMs : null,
+          beatAtMs: beatless ? null : dueMs + ahead,
+        });
+        stretch.awaited = null;
+        break;
+      }
+      if (untilMs + ahead <= nowMs) stretch.awaited = null;
+    }
   }
 
   /** Forgets what was to be heard from the frames due at or after `dueMs`, which never will be. */
@@ -362,6 +491,7 @@ export class HeardDeck {
   private quiet(atMs: number): void {
     for (let i = this.stretches.length - 1; i >= 0; i--) {
       const stretch = this.stretches[i];
+      stretch.awaited = null;
       if (stretch.fromMs >= atMs) this.stretches.splice(i, 1);
       else stretch.untilMs = Math.min(stretch.untilMs, atMs);
     }

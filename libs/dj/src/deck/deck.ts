@@ -214,6 +214,8 @@ const HISTORY_FRAMES = 512;
 
 /** How far past a moment a frame's due time may be and still count as due by it: float noise. */
 const DUE_TOLERANCE_MS = 1e-6;
+/** Float noise in a tune frame worked out from a grid, which holds fractions of a frame. */
+const FRAME_TOLERANCE = 1e-6;
 
 /** The mark at which a run of taps first fits a grid. */
 const FIT_FROM_TAPS = 4;
@@ -531,6 +533,21 @@ export class Deck {
     return frame < this.state.stream
       ? this.sentDueMs[frame % HISTORY_FRAMES]
       : this.clock.nextDueMs;
+  }
+
+  /**
+   * Whether stream frame `frame`, delivered lately, played tune frame `tuneFrame` or one past it, or
+   * belongs to a later lap than `lap`.
+   */
+  playedBy(frame: number, tuneFrame: number, lap: number): boolean {
+    const slot = frame % HISTORY_FRAMES;
+    // The position kept with a frame is the one its play call left, one past the frame it played.
+    return this.sentLap[slot] !== lap || this.sentPosition[slot] - 1 >= tuneFrame - FRAME_TOLERANCE;
+  }
+
+  /** How long the last frame rendered lasts, in milliseconds. */
+  get frameMs(): number {
+    return this.clock.lastStepUs / 1000;
   }
 
   /** The playhead, in tune frames. */

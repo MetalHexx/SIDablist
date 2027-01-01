@@ -31,12 +31,17 @@ export type MixCommand =
       readonly ratio: TempoRatio | null;
     }
   | { readonly kind: 'unready'; readonly deck: DeckId }
-  /** Starts every deck named together, once the tunes they start are ready. */
+  /**
+   * Starts every deck named together, once the tunes they start are ready, with every tune's first
+   * beat on one line. With nothing playing the start does not wait, and gives the mix its beat.
+   */
   | {
       readonly kind: 'start';
       readonly starts: readonly { readonly deck: DeckId; readonly from: StartFrom }[];
-      /** 0: at once. */
-      readonly beats: 0;
+      /** The line waited for is the next whole multiple of this many beats; 0: at once. */
+      readonly beats: number;
+      /** Leaves the mix's tempo as it is where the start would bring its tune's own. */
+      readonly keepTempo?: boolean;
     }
   /**
    * `cancel` takes the deck out of a start still waiting; `pause` and `stop` hold its tune where it

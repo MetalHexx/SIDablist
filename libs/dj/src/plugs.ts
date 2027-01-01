@@ -3,7 +3,7 @@ import type { AnalysisScanner } from '@sidablist/analysis';
 import type { DeckId, DjInbound } from './messages/commands.js';
 import type { DjReport } from './messages/reports.js';
 import type { MixCommand } from './mix/commands.js';
-import type { MixReport } from './mix/reports.js';
+import type { MixDeckPicture, MixReport } from './mix/reports.js';
 import type { OpenedTune } from './open-tune.js';
 
 /** The host's wake-up: calls `onWake` about every `periodUs`, and keeps doing so on a hidden page. */
@@ -52,7 +52,7 @@ export interface Dj {
 export interface MixDjPlugs extends DjPlugs {
   /** Resolves a tune to one opened with `openTune`, away from the thread that plays. */
   readonly fetchOpened: (tune: string, subtune: number) => Promise<OpenedTune>;
-  /** Receives the mix's pictures, none of them ahead of the sound. */
+  /** Receives the mix's pictures and the starts heard, none of them ahead of the sound. */
   readonly mixReport: (message: MixReport) => void;
   /** Whether restore points keep loop images; default true. */
   readonly loops?: boolean;
@@ -84,6 +84,13 @@ export interface Heard {
  */
 export interface MixDj extends Dj {
   mix(command: MixCommand): void;
+  /**
+   * The deck as the desk has decided it now, not as it is heard; null for an unknown deck. It
+   * differs from the deck in the picture only while something decided is still to be heard, as a
+   * tune whose take-over is fixed is. Read it in the turn of the command before it: a host decides
+   * from this and shows the picture.
+   */
+  stands(deck: DeckId): MixDeckPicture | null;
   /**
    * Fills `into` with what the deck's output sounds at `atMs`, on the `TimeSource` timeline. False
    * for a silent deck and before a tune's first frame, leaving `into` alone. Allocates nothing.

@@ -6,7 +6,7 @@ import type { DeckId, TrackLoop } from '../messages/commands.js';
 import type { DjReport } from '../messages/reports.js';
 import type { MixCommand, StartFrom, TempoRatio } from '../mix/commands.js';
 import { createMixDj } from '../mix/mix-dj.js';
-import type { MixDeckPicture, MixPicture } from '../mix/reports.js';
+import type { MixDeckPicture, MixPicture, MixStarted } from '../mix/reports.js';
 import { openTune, type OpenedTune } from '../open-tune.js';
 import type { DeckOutput, Heard, MixDj } from '../plugs.js';
 import { FakeTime, ManualWake } from './harness.js';
@@ -75,6 +75,7 @@ export class MixRig {
   readonly time = new FakeTime();
   readonly wake = new ManualWake();
   readonly pictures: MixPicture[] = [];
+  readonly starteds: MixStarted[] = [];
   readonly reports: DjReport[] = [];
   readonly warnings: string[] = [];
   readonly fetches: string[] = [];
@@ -98,7 +99,10 @@ export class MixRig {
           this.reports.push(message.kind === 'update' ? { ...message } : message);
         }
       },
-      mixReport: (message) => void this.pictures.push(message),
+      mixReport: (message) => {
+        if (message.kind === 'mix') this.pictures.push(message);
+        else this.starteds.push(message);
+      },
       log: {
         warn: (message) => void this.warnings.push(message),
         error: (message) => void this.warnings.push(message),
@@ -192,8 +196,14 @@ export class MixRig {
     });
   }
 
+  /** Starts the decks named together, at once. */
   start(...starts: readonly (readonly [DeckId, StartFrom])[]): void {
-    this.mix({ kind: 'start', starts: starts.map(([deck, from]) => ({ deck, from })), beats: 0 });
+    this.startOn(0, ...starts);
+  }
+
+  /** Starts the decks named together, on a line of `beats`. */
+  startOn(beats: number, ...starts: readonly (readonly [DeckId, StartFrom])[]): void {
+    this.mix({ kind: 'start', starts: starts.map(([deck, from]) => ({ deck, from })), beats });
   }
 
   /** Readies tune `mark` on the deck, starts it and plays it for `ms`. */
@@ -210,12 +220,16 @@ export class MixRig {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
   }
 
-  /** Moves time on by `ms` in steps, firing the wake at each. */
+  /**
+   * Moves time on by `ms` in steps, firing the wake at each. Each wake is a turn of its own, as a
+   * host's is, so what one sets off has settled before the next.
+   */
   async run(ms: number, stepMs = 5): Promise<void> {
     await this.settle();
     for (let passed = 0; passed < ms; passed += stepMs) {
       this.time.ms += stepMs;
       this.wake.fire();
+      await new Promise<void>((resolve) => setImmediate(resolve));
     }
     await this.settle();
   }

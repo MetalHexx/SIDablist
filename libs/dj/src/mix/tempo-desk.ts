@@ -107,7 +107,8 @@ export type DeckTempoPicture = Pick<
  *
  * A tempo set lands a lookahead ahead, on every deck at once, so no deck renders anything again.
  * The clock's beat moves from before any deck's next frame, as a beat numbered below a placed one
- * is answered from what came before it.
+ * is answered from what came before it. The first sound of a mix has no frame to keep: its tempo and
+ * beat are set from now.
  */
 export class TempoDesk<S extends TempoSlot> {
   readonly clock: BeatClock = createBeatClock();
@@ -146,6 +147,11 @@ export class TempoDesk<S extends TempoSlot> {
 
   get hold(): 'beat' | 'tempo' {
     return this.holding;
+  }
+
+  /** Moves on with everything the desk changes, the clock and what its decks are told included. */
+  get revision(): number {
+    return this.changes;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -221,6 +227,59 @@ export class TempoDesk<S extends TempoSlot> {
   }
 
   // ---------------------------------------------------------------------------------------------
+  // Ahead of a start
+
+  /** The ratio a tune started now would be counted as; one carried on keeps its own in reach. */
+  ratioFor(tune: TuneTempo, beat: Beat, from: StartFrom): TempoRatio {
+    if (from === 'here' && this.reaches(beat, tune.ratio)) return tune.ratio;
+    if (tune.asked !== null && this.reaches(beat, tune.asked)) return tune.asked;
+    return this.pick(beat);
+  }
+
+  /** Whether a tune with `beat`, counted as `ratio`, would keep to the mix on `slot`. */
+  followsAt(slot: S, beat: Beat, ratio: TempoRatio): boolean {
+    return slot.follows && !slot.apart && this.reaches(beat, ratio);
+  }
+
+  /** `preferred`, or else the first ratio that puts the tune's tempo inside the mix's limits. */
+  fit(beat: Beat, preferred: TempoRatio): TempoRatio {
+    const fits = (ratio: TempoRatio): boolean => {
+      const bpm = beat.bpm * CLOCK_BEATS[ratio];
+      return bpm >= MIX_MIN_BPM * (1 - TOLERANCE) && bpm <= MIX_MAX_BPM * (1 + TOLERANCE);
+    };
+    return fits(preferred) ? preferred : (RATIOS.find(fits) ?? preferred);
+  }
+
+  /**
+   * Makes the tempo of `tune`, counted as `ratio`, the mix's from now on, for the first sound of a
+   * mix: nothing plays that it could turn back.
+   */
+  bring(tune: TuneTempo, beat: Beat, ratio: TempoRatio): void {
+    if (tune.asked !== ratio) tune.asked = null;
+    tune.ratio = ratio;
+    const bpm = clamp(beat.bpm * CLOCK_BEATS[ratio], MIX_MIN_BPM, MIX_MAX_BPM);
+    if (Math.abs(bpm - this.clock.bpm) > bpm * TOLERANCE) this.land(bpm, this.time.now());
+  }
+
+  /**
+   * Names the beat that falls now, numbering the beats afresh for the first sound of a mix. Placed
+   * now and not at a beat still to come: the clock answers for a time before a placement from the
+   * old count.
+   */
+  place(beat: number): void {
+    this.lead.placeBeat(beat, this.time.now());
+    this.changes++;
+  }
+
+  /**
+   * Gives the lead to a deck about to start as the first sound of a mix, which is paced by the clock
+   * from its first frame: the clock has its tempo and beat already, or keeps its own.
+   */
+  appoint(deck: DeckId): void {
+    if (deck !== this.leading) this.retake(deck);
+  }
+
+  // ---------------------------------------------------------------------------------------------
   // What the decks do
 
   /** `slot` has been marked apart: it follows no longer, and keeps the speed it has. */
@@ -231,22 +290,27 @@ export class TempoDesk<S extends TempoSlot> {
     this.changed();
   }
 
-  /** `deck` is about to start `tune` for `slot`, and is still held. */
-  starting(slot: S, tune: TuneTempo, deck: Deck, from: StartFrom): void {
+  /**
+   * `deck` is about to start `tune` for `slot`, and is still held. Its first frame is due on the
+   * clock's beat `atBeat`, which a following tune's pace is anchored to.
+   */
+  starting(slot: S, tune: TuneTempo, deck: Deck, from: StartFrom, atBeat: number): void {
     slot.tune = tune;
     if (tune.beat === null) return;
     // A tune carried on keeps its ratio; one that starts has it counted.
     if (from !== 'here' || !this.reaches(tune.beat, tune.ratio)) this.count(tune, tune.beat);
     tune.pace = 'own';
     tune.speed = 1;
-    this.put(slot, this.holding === 'beat', deck);
+    this.put(slot, this.holding === 'beat', deck, atBeat);
   }
 
-  /** The start `starting` prepared is under way. */
-  started(slot: S): void {
+  /**
+   * The start `starting` prepared is under way. With `brings`, a leader that does not follow brings
+   * the new tune's speed with it; without, the clock is already as the start is to leave it.
+   */
+  started(slot: S, brings: boolean): void {
     if (slot.tune !== null) slot.tune.since = ++this.starts;
-    // A leader that does not follow brings the new tune's speed with it.
-    if (slot.id === this.leading) this.takeUp(slot);
+    if (brings && slot.id === this.leading) this.takeUp(slot);
     this.changed();
   }
 
@@ -348,66 +412,70 @@ export class TempoDesk<S extends TempoSlot> {
     return this.reachAt(MAX_TEMPO, MIX_MAX_BPM);
   }
 
-  deckPicture(slot: S): DeckTempoPicture {
+  /** What the desk says of a deck as heard, or with `decided` as it has been decided. */
+  deckPicture(slot: S, decided = false): DeckTempoPicture {
+    const tune = decided ? slot.tune : slot.heard.tune;
+    const playing = decided ? slot.state === 'playing' : slot.heard.playing;
     return {
       follows: slot.follows,
-      bpm: this.bpmOf(slot),
-      ratio: this.ratioOf(slot),
-      onBeat: this.onBeat(slot),
-      canFollow: this.canFollow(slot),
-      canLead: slot.heard.tune?.beat != null,
-      canHalve: this.canStep(slot, SLOWER),
-      canDouble: this.canStep(slot, FASTER),
+      bpm: this.bpmOf(tune, decided ? this.clock.bpm : this.heard[0]),
+      ratio: this.ratioOf(tune),
+      onBeat: this.onBeat(slot, tune, playing),
+      canFollow: this.canFollow(tune),
+      canLead: tune?.beat != null,
+      canHalve: this.canStep(slot, tune, SLOWER),
+      canDouble: this.canStep(slot, tune, FASTER),
     };
   }
 
   /** Whether `picture` still says what `deckPicture` would. */
   matches(picture: MixDeckPicture, slot: S): boolean {
+    const tune = slot.heard.tune;
     return (
       picture.follows === slot.follows &&
-      picture.bpm === this.bpmOf(slot) &&
-      picture.ratio === this.ratioOf(slot) &&
-      picture.onBeat === this.onBeat(slot) &&
-      picture.canFollow === this.canFollow(slot) &&
-      picture.canLead === (slot.heard.tune?.beat != null) &&
-      picture.canHalve === this.canStep(slot, SLOWER) &&
-      picture.canDouble === this.canStep(slot, FASTER)
+      picture.bpm === this.bpmOf(tune, this.heard[0]) &&
+      picture.ratio === this.ratioOf(tune) &&
+      picture.onBeat === this.onBeat(slot, tune, slot.heard.playing) &&
+      picture.canFollow === this.canFollow(tune) &&
+      picture.canLead === (tune?.beat != null) &&
+      picture.canHalve === this.canStep(slot, tune, SLOWER) &&
+      picture.canDouble === this.canStep(slot, tune, FASTER)
     );
   }
 
-  private bpmOf(slot: S): number | null {
-    const tune = slot.heard.tune;
+  private bpmOf(tune: TuneTempo | null, mixBpm: number): number | null {
     if (tune === null || tune.beat === null) return null;
     const own = tune.beat.bpm;
     if (tune.pace === 'own') return own * tune.speed;
     // Past its reach a deck plays at the limit of its speed.
-    return clamp(this.heard[0] / CLOCK_BEATS[tune.ratio], MIN_TEMPO * own, MAX_TEMPO * own);
+    return clamp(mixBpm / CLOCK_BEATS[tune.ratio], MIN_TEMPO * own, MAX_TEMPO * own);
   }
 
-  private ratioOf(slot: S): TempoRatio | null {
-    const tune = slot.heard.tune;
+  private ratioOf(tune: TuneTempo | null): TempoRatio | null {
     return tune === null || tune.beat === null ? null : tune.ratio;
   }
 
-  private onBeat(slot: S): boolean {
-    const tune = slot.heard.tune;
-    if (!slot.heard.playing || tune === null || tune !== slot.tune) return false;
+  private onBeat(slot: S, tune: TuneTempo | null, playing: boolean): boolean {
+    if (!playing || tune === null || tune !== slot.tune) return false;
     if (tune.beat === null || tune.pace === 'own') return false;
     const off = slot.mix.playing?.pace.offBeat() ?? null;
     // Within half a play call of it, in the clock's beats.
     return off !== null && Math.abs(off) <= CLOCK_BEATS[tune.ratio] / tune.beat.grid.beatFrames / 2;
   }
 
-  private canFollow(slot: S): boolean {
-    const beat = slot.heard.tune?.beat;
+  private canFollow(tune: TuneTempo | null): boolean {
+    const beat = tune?.beat;
     if (beat == null) return false;
     return (
       this.reaches(beat, 'half') || this.reaches(beat, 'normal') || this.reaches(beat, 'double')
     );
   }
 
-  private canStep(slot: S, step: Readonly<Record<TempoRatio, TempoRatio | null>>): boolean {
-    const tune = slot.heard.tune;
+  private canStep(
+    slot: S,
+    tune: TuneTempo | null,
+    step: Readonly<Record<TempoRatio, TempoRatio | null>>,
+  ): boolean {
     if (tune === null || tune.beat === null) return false;
     if (!slot.follows && slot.id !== this.leading) return false;
     const next = step[tune.ratio];
@@ -594,9 +662,15 @@ export class TempoDesk<S extends TempoSlot> {
 
   /**
    * Puts on the tune's deck what the desk says of it: follow, ratio and hold, or its own speed.
-   * `align` brings a following tune onto the beat.
+   * `align` brings a following tune onto the beat. A paced deck's next frame falls on `atBeat`, or
+   * with none on the clock's beat at the moment it is due.
    */
-  private put(slot: S, align: boolean, deck: Deck | null = slot.mix.playing): void {
+  private put(
+    slot: S,
+    align: boolean,
+    deck: Deck | null = slot.mix.playing,
+    atBeat = Number.NaN,
+  ): void {
     const tune = slot.tune;
     if (tune?.beat == null || deck === null) return;
     this.changes++;
@@ -622,7 +696,7 @@ export class TempoDesk<S extends TempoSlot> {
         deckPace.ratio = ratio;
         // Setting the hold again would drop an align still owed.
         if (deckPace.hold !== hold) deckPace.hold = hold;
-        deckPace.follow(clock.beatAt(deck.nextDueMs));
+        deckPace.follow(Number.isNaN(atBeat) ? clock.beatAt(deck.nextDueMs) : atBeat);
         if (aligns) deckPace.align();
       }),
     );

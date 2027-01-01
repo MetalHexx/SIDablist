@@ -37,14 +37,15 @@ messages and supplies everything environmental.
   plays, with images across its first beat. A deck takes one with `putOpened` (no init, no register
   record), moves it with `placeAt` and starts it at a named moment with `startAt`; those are the
   package's own, not messages.
-- `src/mix/` — the mix desk. `mix-dj.ts` (`createMixDj`: the decks as decided, the commands, waiting
-  starts, outputs given and a failed deck), `heard.ts` (`HeardDeck`: one deck as heard, which its
-  picture and `heardAt` read), `mix-deck.ts` (`MixDeck`: the two `Deck`s behind one deck id, one
+- `src/mix/` — the mix desk. `mix-dj.ts` (`createMixDj`: the decks as decided, the commands,
+  outputs given and a failed deck), `starts.ts` (`StartDesk`: the starts that wait, for their tunes
+  and then for the moment each deck has to come in, and the first sound of a mix), `heard.ts`
+  (`HeardDeck`: one deck as heard, which its picture, `heardAt` and `started` read), `mix-deck.ts` (`MixDeck`: the two `Deck`s behind one deck id, one
   playing and one ready, and the only thing that moves a sink between them: the take-over, hold, and
   lifting a tune off one output and setting it down on another), `tempo-desk.ts` (`TempoDesk`: the
   mix's beat clock and tempo, who leads it, and the follow, ratio and hold each deck's tune is told),
   `lead-rules.ts` (who leads, as pure functions), `commands.ts` (`MixCommand`), `reports.ts`
-  (`MixPicture`), `validate.ts` (`validateMix`) and `gate-off.ts`.
+  (`MixPicture`, `MixStarted`), `validate.ts` (`validateMix`) and `gate-off.ts`.
 - `src/heavy-work/inline.ts` — `createInlineHeavyWork`, replay and scan on the calling thread, for Node,
   tests and the bench.
 - `src/index.ts` — the main path's public surface. Browser-only files live under `src/browser/` and
@@ -59,7 +60,8 @@ messages and supplies everything environmental.
   for frame), and a seek to a frame with no prepared image compares equal only while no other rewind
   lands before the image is ready, because a ready landing is fixed when a deck first sees the image
   ready, so the two decks fix it on different frames), `mix-rig.ts` (the mix desk on real ASID sinks
-  over `wire-port.ts`) and `measure-allocation.ts` (a copy of core's, which core does not export).
+  over `wire-port.ts`, whose `run` yields between wakes: a deck a wake starts is still settling until
+  the turn ends) and `measure-allocation.ts` (a copy of core's, which core does not export).
   `src/__fixtures__/` holds the tunes cleared for redistribution (`still-time`, `insid3-out`); no
   other HVSC tune goes in this package.
 - `src/proof/` — specs only, across the whole package: `equivalence.spec.ts` (a deck against a bare
@@ -168,7 +170,25 @@ messages and supplies everything environmental.
   sound by up to the lookahead and the sink's `scheduleAheadMs`; pictures and `heardAt` read
   `HeardDeck`, which keeps due times and adds the schedule-ahead when read. A start is heard at its
   first frame, whatever halts a deck at once. A command that changes what sounds tells both, and a
-  refusal is judged on the decided side alone.
+  refusal is judged on the decided side alone. A host is given the decided side by `stands`: a new
+  field of the picture needs its decided answer there too, or a host acts on the tune just replaced.
+- **A wake starts, then renders, then shows.** `StartDesk.run` hands each due start to its take-over
+  before the decks render; the picture and `started` come last, from what has been heard. A start is
+  fixed only within its lookahead and one frame of the outgoing tune, so until then a moved tempo
+  moves it: its moments are made again only when `TempoDesk.revision` moves, so anything new that
+  changes when a tune has to come in counts itself there or calls `StartDesk.invalidate`.
+- **The first sound of a mix places its beat at now, with a number below 0.** `BeatClock.timeOf`
+  answers a beat below a placed one from the old count, so placing beat 0 at the moment it falls
+  gives every lead-in before it a moment from that count. The beat named for now is a hair under the
+  longest lead-in, because a pace's own arithmetic can come out an ulp under it, and `align` then
+  moves the first frame far into the past. Lines chosen before a placement are chosen again.
+- **Silence is judged by the wake or the microtask, never inside the command that made it.** A host
+  that stops every deck sends one `stop` a deck in one turn, and a start waiting on the last of them
+  must be cancelled by its own `stop`, not set off by the others'. A command sends off at once only
+  the start it makes itself; `StartDesk.leave` starts nothing.
+- **The lead is not settled while a first sound is still coming in** (`StartDesk.gathering`). The
+  deck appointed to it may have the shorter lead-in and not have started, and settling would pass the
+  lead to one that has, which would bring its own tempo over the one just brought.
 - **The mix's pictures work the tempo values out again only when `TempoDesk.stirred` says so:** it
   counted a change, a frame was rendered or the heard tempo moved. Computing them at every wake boxes
   numbers. A new path that changes what a picture says of tempo counts itself, or is reported late.
@@ -474,7 +494,8 @@ messages and supplies everything environmental.
   and [`src/mix/mix-dj.spec.ts`](./src/mix/mix-dj.spec.ts)
 - **Changed a type a host implements or switches over (`Dj`, `DjPlugs`, `DjInbound`, `DjReport`,
   `DeckOutput`, `DeckPicture`, or the mix desk's `MixDj`, `MixDjPlugs`, `MixCommand`, `MixPicture`,
-  `Heard`)?** Hosts live outside this repo too, so a member added to one of the plain desk's types
+  `Heard`)?** `mixReport` carries more than the picture, so a host tells them apart by `kind`.
+  Hosts live outside this repo too, so a member added to one of the plain desk's types
   breaks their build with nothing failing here: what only the mix needs goes in the mix's own types.
   A `MixCommand` change also needs its rule in `validate.ts`, which refuses unknown fields; run
   `mix/validate.spec.ts`. The browser adapter carries the plain desk only. Detail:

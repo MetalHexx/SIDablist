@@ -34,6 +34,31 @@ describe('a wake with nothing changed', { timeout: LONG_RUN_MS }, () => {
     rig.dispose();
   });
 
+  it('allocates nothing on a desk with a start waiting for a line beside a playing deck', async () => {
+    const rig = new MixRig();
+    rig.add('a', 'b');
+    await rig.play('a', 1);
+    rig.ready('b', 2, { grid: { beatFrames: 24, beatOneFrame: 3 } });
+    await rig.settle();
+    rig.startOn(64, ['b', 'next']);
+    await rig.run(200);
+    const { wake } = rig;
+    expect(rig.deck('b').waiting?.lineAtMs).toBeGreaterThan(rig.time.ms);
+    const pictures = rig.pictures.length;
+
+    const { heapGrowthBytes, scavenges } = await measureAllocation(
+      () => {
+        for (let i = 0; i < WAKES; i++) wake.fire();
+      },
+      { warmup: 4 },
+    );
+
+    expect(scavenges).toBe(0);
+    expect(heapGrowthBytes, `grew ${heapGrowthBytes}`).toBeLessThan(ALLOCATION_NOISE_BYTES);
+    expect(rig.pictures.length).toBe(pictures);
+    rig.dispose();
+  });
+
   it('allocates nothing on a desk with a deck rendering ahead and nothing due', async () => {
     const rig = new MixRig();
     rig.add('a', 'b');

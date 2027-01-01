@@ -48,6 +48,23 @@ export class MixDeck {
     return this.gaveWayMs;
   }
 
+  /** How long one frame of the sounding tune lasts, in milliseconds; 0 with none sounding. */
+  get soundingFrameMs(): number {
+    const deck = this.playingDeck;
+    return deck?.rendering === true ? deck.frameMs : 0;
+  }
+
+  /**
+   * The soonest a tune can come in, asked at `nowMs`, without `startAt` putting it back: now, but
+   * over a sounding tune not before a take-over still to sound, nor before its voices can be let go.
+   */
+  soonestStartMs(nowMs: number): number {
+    const deck = this.playingDeck;
+    if (deck?.rendering !== true) return nowMs;
+    const aheadMs = this.output?.sink.capabilities.scheduleAheadMs ?? 0;
+    return Math.max(nowMs, deck.startsAtMs, nowMs - aheadMs + LET_GO_MS);
+  }
+
   /**
    * Points the deck at an output, or takes it off with null. A tune in the deck moves to it. To
    * exchange the outputs of two decks, lift both first.
@@ -110,7 +127,8 @@ export class MixDeck {
     }
     const incoming = from === 'next' ? this.readyDeck : this.putInSpare(load);
     if (incoming === null) return Promise.resolve();
-    if (frame !== undefined) incoming.placeAt(frame);
+    // A take-over that threw may have left the readied tune placed further on.
+    if (frame !== undefined || incoming.position !== 0) incoming.placeAt(frame ?? 0);
     const started = this.takeOver(incoming, dueMs, prepare);
     // Only now: a take-over that threw leaves the readied tune where it was.
     if (from === 'next') this.readied = null;

@@ -23,7 +23,11 @@ export interface MixDeckPicture {
   readonly waiting: {
     readonly from: StartFrom;
     readonly tag: string;
-    /** When the line it waits for falls; null for a start that waits for none. */
+    /**
+     * When the line it waits for is heard, at the tempo now; for a tune carried on, the moment in
+     * the beat it waits for. Null while a tune of its start is opening, and for one that waits for
+     * none.
+     */
     readonly lineAtMs: number | null;
   } | null;
   readonly muted: boolean;
@@ -62,4 +66,22 @@ export interface MixPicture {
   readonly decks: readonly MixDeckPicture[];
 }
 
-export type MixReport = MixPicture;
+/**
+ * A tune a start brought in has been heard on its first beat, or on its first frame when it has no
+ * beat. Sent once for each deck, and never for a deck that falls silent first. The moments are the
+ * stamps the deck's port was given: due time plus the sink's schedule-ahead.
+ */
+export interface MixStarted {
+  readonly kind: 'started';
+  readonly deck: DeckId;
+  readonly tag: string;
+  readonly from: StartFrom;
+  /** When its first frame was stamped. */
+  readonly atMs: number;
+  /** When the line it was started on fell; null for one that started at once or carried on. */
+  readonly lineAtMs: number | null;
+  /** When its first beat was stamped; null for a tune with no beat. */
+  readonly beatAtMs: number | null;
+}
+
+export type MixReport = MixPicture | MixStarted;

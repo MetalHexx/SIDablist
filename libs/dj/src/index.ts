@@ -37,7 +37,7 @@ export { createMixDj } from './mix/mix-dj.js';
 export { validateMix } from './mix/validate.js';
 export { MIX_MAX_BPM, MIX_MIN_BPM } from './mix/tempo-desk.js';
 export type { MixCommand, StartFrom, TempoRatio } from './mix/commands.js';
-export type { MixDeckPicture, MixPicture, MixReport } from './mix/reports.js';
+export type { MixDeckPicture, MixPicture, MixReport, MixStarted } from './mix/reports.js';
 export { createInlineHeavyWork } from './heavy-work/inline.js';
 export { openTune } from './open-tune.js';
 export type { OpenTuneAbout, OpenedTune } from './open-tune.js';

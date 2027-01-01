@@ -157,7 +157,7 @@ describe('taking over on real time, over the real release thread', () => {
       fetchOpened: (tune) => Promise.resolve(tunes.get(tune)!),
       report: () => undefined,
       mixReport: (message) => {
-        picture = message;
+        if (message.kind === 'mix') picture = message;
       },
       log: { warn, error: warn },
     });
