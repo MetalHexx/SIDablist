@@ -676,6 +676,31 @@ describe('the lead', () => {
     rig.dispose();
   });
 
+  it.each<readonly [string, boolean]>([
+    ['a leader started again', true],
+    ['a deck that takes a free lead as it starts', false],
+  ])(
+    'is brought its own speed, not a half or double past the limits, by %s',
+    async (_, leading) => {
+      const rig = desk('a', 'b');
+      autoLead(rig);
+      await play(rig, leading ? 'a' : 'b', 1, { bpm: leading ? 125 : null });
+      tempo(rig, 200);
+      await rig.run(HEARD_MS);
+
+      // Nearest to 200 is 125 counted at half, which the mix cannot run at.
+      if (leading) rig.start(['a', 'top']);
+      else await play(rig, 'a', 2, { bpm: 125 });
+      await rig.run(1000);
+
+      expect(rig.picture().leader).toBe('a');
+      expect(rig.picture().bpm).toBeCloseTo(125, 6);
+      expect(rig.deck('a')).toMatchObject({ ratio: 'normal', bpm: expect.closeTo(125, 6) });
+      expect(spacingMs(rig, 'a')).toBeCloseTo(CALL_MS, 6);
+      rig.dispose();
+    },
+  );
+
   it.each(['beat', 'tempo'] as const)(
     'holds the clock to a leader that does not follow, with followers that hold the %s',
     async (what) => {

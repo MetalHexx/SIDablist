@@ -353,11 +353,11 @@ class MixDesk implements MixDj {
       const tag = used === null ? slot.tag : used.tag;
       const tune = (from === 'next' ? slot.readied : slot.tune) ?? new TuneTempo(null, null);
       const previous = slot.mix.playing;
-      const { startMs, beat, entry, line, onLine, lineAtMs } = slot.plan;
+      const { startMs, beat, entry, ratio, line, onLine, lineAtMs } = slot.plan;
       // Read before it moves on.
       const comesInAt = from === 'here' ? (previous?.position ?? 0) : entry;
       const started = slot.mix.startAt(from, startMs, entry > 0 ? entry : undefined, (incoming) =>
-        this.tempo.starting(slot, tune, incoming, from, beat),
+        this.tempo.starting(slot, tune, incoming, from, beat, ratio),
       );
       const deck = slot.mix.playing;
       // With nothing taken over and nothing held, the mix deck has said why.
@@ -377,7 +377,7 @@ class MixDesk implements MixDj {
         carried ? startMs : deck.startsAtMs,
         carried ? null : slot.mix.gaveWayAtMs,
       );
-      this.tempo.started(slot, brings);
+      this.tempo.started(slot, brings, onLine ? line : Number.NaN);
     });
   }
 
@@ -676,9 +676,9 @@ class MixDesk implements MixDj {
     this.sendStarted();
   }
 
-  /** Settles who leads, once any first sound of the mix has all come in. */
+  /** Settles who leads, unless a start still waits for the deck that is to. */
   private settleLead(): void {
-    if (!this.starts.gathering) this.tempo.settle();
+    if (!this.starts.holdsLead) this.tempo.settle();
   }
 
   private sendStarted(): void {
@@ -777,7 +777,7 @@ class MixDesk implements MixDj {
       playing,
       bpm: tempo.heardBpm,
       reach: { min: tempo.reachMin(), max: tempo.reachMax() },
-      leader: tempo.leader,
+      leader: tempo.heardLeader,
       autoLead: tempo.autoLead,
       hold: tempo.hold,
       decks: this.order.map((slot) => ({
@@ -792,7 +792,7 @@ class MixDesk implements MixDj {
     const tempo = this.tempo;
     return (
       picture.bpm === tempo.heardBpm &&
-      picture.leader === tempo.leader &&
+      picture.leader === tempo.heardLeader &&
       picture.autoLead === tempo.autoLead &&
       picture.hold === tempo.hold &&
       picture.reach.min === tempo.reachMin() &&

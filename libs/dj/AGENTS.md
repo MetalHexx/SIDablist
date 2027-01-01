@@ -171,7 +171,8 @@ messages and supplies everything environmental.
 - **Decided is not heard.** A command acts on what the desk has decided (`Slot`), which leads the
   sound by up to the lookahead and the sink's `scheduleAheadMs`; pictures and `heardAt` read
   `HeardDeck`, which keeps due times and adds the schedule-ahead when read. A start is heard at its
-  first frame, whatever halts a deck at once. A command that changes what sounds tells both, and a
+  first frame, whatever halts a deck at once. The picture's `leader` is the heard one too
+  (`TempoDesk.heardLeader`). A command that changes what sounds tells both, and a
   refusal is judged on the decided side alone. A host is given the decided side by `stands`: a new
   field of the picture needs its decided answer there too, or a host acts on the tune just replaced.
 - **A wake starts, then renders, then shows.** `StartDesk.run` hands each due start to its take-over
@@ -188,9 +189,18 @@ messages and supplies everything environmental.
   that stops every deck sends one `stop` a deck in one turn, and a start waiting on the last of them
   must be cancelled by its own `stop`, not set off by the others'. A command sends off at once only
   the start it makes itself; `StartDesk.leave` starts nothing.
-- **The lead is not settled while a first sound is still coming in** (`StartDesk.gathering`). The
-  deck appointed to it may have the shorter lead-in and not have started, and settling would pass the
-  lead to one that has, which would bring its own tempo over the one just brought.
+- **The lead is not settled while its deck is still to come in** (`StartDesk.holdsLead`): the deck
+  appointed by a first sound, or, with the mixer leading, the one a start brings a tempo with, once
+  others of it have come in. Settling would pass the lead to a deck already playing, which would
+  bring its own tempo over, or none. A leader that has started and then stopped passes on at once.
+- **A start that brings a tempo is planned round it** (`StartDesk.chooseBringer`, `leadMs`). A leader
+  that does not follow brings its tempo as its own deck comes in, which may be after others of the
+  start have, so they are counted at that tempo and timed on the clock as it will be. The beat then
+  moves by the whole difference (`TempoDesk.takeUp`, from `TuneTempo.line`), and a following deck
+  sends itself only to the nearest beat, so one still short of its first beat is told its line again
+  (`TempoDesk.keepToLine`), as it is when the bringer leaves the start. Until the beat has moved
+  those decks are off the current count on purpose: a tempo moved meanwhile aims them short by the
+  move still to come (`StartDesk.keepUnderWay`), never at the line itself.
 - **The mix's pictures work the tempo values out again only as far as `TempoDesk.stirred` says:**
   all of them when the desk counted a change, a tune was heard to change (`HeardDeck.turns`) or the
   heard tempo moved, and only whether a deck is on the beat when frames alone were rendered, which

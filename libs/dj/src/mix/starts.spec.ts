@@ -624,6 +624,199 @@ describe('a start into silence', () => {
   });
 });
 
+/** Holds the first beat of each deck's latest start to one line. */
+function expectOnTheLine(rig: MixRig, ...decks: DeckId[]): void {
+  const lineAtMs = heardOf(rig, decks[0]).lineAtMs!;
+  for (const deck of decks) {
+    const report = heardOf(rig, deck);
+    expect(Math.abs(report.lineAtMs! - lineAtMs), `deck ${deck}'s line`).toBeLessThan(1e-3);
+    expect(Math.abs(report.beatAtMs! - lineAtMs), `deck ${deck}'s beat`).toBeLessThan(1e-3);
+  }
+}
+
+describe('a leader that brings its tempo on a line', () => {
+  type Shape = Omit<Load, 'deck' | 'mark'>;
+  /** Comes in 0.9 of a beat ahead at its own tempo, and half as far again at 24 frames a beat. */
+  const SLOWER: Shape = { beatFrames: 40, beatOneFrame: 36, ratio: 'normal' };
+
+  /** Readies a beatless tune and plays it, so that the mixer leads with something playing. */
+  async function mixerLeading(rig: MixRig): Promise<void> {
+    await ready(rig, { deck: 'c', mark: 9 });
+    rig.start(['c', 'next']);
+    await rig.run(730);
+  }
+
+  /**
+   * Deck a leads without following, and takes over from itself on a line with b, which follows and
+   * starts again from its top.
+   */
+  async function takingOver(
+    rig: MixRig,
+    oldFrames: number,
+    leader: Shape,
+    follower: Shape,
+  ): Promise<void> {
+    rig.mix({ kind: 'auto-lead', on: true });
+    await ready(rig, { deck: 'a', mark: 1, beatFrames: oldFrames });
+    rig.start(['a', 'next']);
+    await rig.run(730);
+    follow(rig, 'b');
+    await ready(rig, { deck: 'b', mark: 2, ...follower });
+    rig.start(['b', 'next']);
+    await rig.run(1500);
+    await ready(rig, { deck: 'a', mark: 3, ...leader });
+    rig.startOn(4, ['a', 'next'], ['b', 'top']);
+  }
+
+  it.each<readonly [string, number, Shape, Shape]>([
+    ['slower, the follower after it', 24, SLOWER, { beatFrames: 24 }],
+    ['slower, the follower before it', 24, SLOWER, { beatFrames: 40, beatOneFrame: 38 }],
+    ['slower, the follower just after it', 24, SLOWER, { beatFrames: 40, beatOneFrame: 28 }],
+    ['faster', 40, { beatFrames: 17, beatOneFrame: 16 }, { beatFrames: 24 }],
+    [
+      'to where the follower is counted otherwise',
+      40,
+      { beatFrames: 30, beatOneFrame: 23 },
+      { beatFrames: 24, beatOneFrame: 23 },
+    ],
+  ])(
+    'taking over from itself has every first beat on it: %s',
+    async (_, oldFrames, leader, follower) => {
+      const rig = desk('a', 'b');
+      await takingOver(rig, oldFrames, leader, follower);
+      await rig.run(9000);
+
+      expectOnTheLine(rig, 'a', 'b');
+      expect(rig.picture()).toMatchObject({
+        leader: 'a',
+        decks: [{ onBeat: true }, { onBeat: true }],
+      });
+      expect(rig.picture().bpm).toBeCloseTo(bpmOf(leader.beatFrames!), 9);
+      rig.dispose();
+    },
+  );
+
+  it.each<readonly [string, readonly DeckId[], Shape]>([
+    ['alone', ['a'], { beatFrames: 24 }],
+    ['behind a follower', ['b', 'a'], { beatFrames: 40, beatOneFrame: 26, ratio: 'half' }],
+    ['before a follower', ['a', 'b'], { beatFrames: 24 }],
+  ])(
+    'takes a free lead from the mixer as it starts %s, on the line',
+    async (_, decks, follower) => {
+      const rig = desk('a', 'b', 'c');
+      rig.mix({ kind: 'auto-lead', on: true });
+      await mixerLeading(rig);
+      follow(rig, 'b');
+      await ready(rig, { deck: 'a', mark: 1, ...SLOWER }, { deck: 'b', mark: 2, ...follower });
+
+      rig.startOn(4, ...decks.map((deck) => [deck, 'next'] as const));
+      await rig.run(9000);
+
+      expectOnTheLine(rig, ...decks);
+      expect(rig.picture().leader).toBe('a');
+      expect(rig.picture().bpm).toBeCloseTo(bpmOf(40), 9);
+      rig.dispose();
+    },
+  );
+
+  /** Comes in before a leader of the `SLOWER` shape does. */
+  const AHEAD_OF_IT: Shape = { beatFrames: 40, beatOneFrame: 28, ratio: 'half' };
+
+  it.each(['beat', 'tempo'] as const)(
+    'cancelled once a follower has come in leaves that one on its line, holding the %s',
+    async (what) => {
+      const rig = desk('a', 'b');
+      rig.mix({ kind: 'hold', what });
+      await takingOver(rig, 24, SLOWER, AHEAD_OF_IT);
+      await untilFixed(rig, 'b');
+      expect(rig.dj.stands('a')!.waiting).not.toBeNull();
+
+      rig.mix({ kind: 'cancel', deck: 'a' });
+      await rig.run(6000);
+
+      expectOnTheLine(rig, 'b');
+      expect(rig.picture().bpm).toBeCloseTo(bpmOf(24), 9);
+      rig.dispose();
+    },
+  );
+
+  it.each<readonly [number, Shape]>([
+    [75, { beatFrames: 40, beatOneFrame: 38, ratio: 'half' }],
+    [90, AHEAD_OF_IT],
+  ])(
+    'still to come in when the tempo is moved to %s keeps a follower under way on its line',
+    async (bpm, follower) => {
+      const rig = desk('a', 'b');
+      await takingOver(rig, 24, SLOWER, follower);
+      await untilFixed(rig, 'b');
+      expect(rig.dj.stands('a')!.waiting).not.toBeNull();
+
+      rig.mix({ kind: 'tempo', bpm });
+      await rig.run(9000);
+
+      expectOnTheLine(rig, 'a', 'b');
+      rig.dispose();
+    },
+  );
+
+  it('handed the lead by auto-lead turned on while it comes in keeps to its line', async () => {
+    const rig = desk('a', 'c');
+    await mixerLeading(rig);
+    await ready(rig, { deck: 'a', mark: 1, ...SLOWER });
+    rig.startOn(4, ['a', 'next']);
+    await untilFixed(rig, 'a');
+
+    rig.mix({ kind: 'auto-lead', on: true });
+    await rig.run(3000);
+
+    expectOnTheLine(rig, 'a');
+    expect(rig.picture().leader).toBe('a');
+    expect(rig.picture().bpm).toBeCloseTo(bpmOf(40), 9);
+    rig.dispose();
+  });
+});
+
+describe('the lead while a first sound is still coming in', () => {
+  /** Comes in most of a beat before a tune that starts on its first. */
+  const EARLY = { beatFrames: 25, beatOneFrame: 24 };
+
+  it('is not shown on a deck before it is heard playing', async () => {
+    const rig = desk('a', 'b');
+    rig.mix({ kind: 'auto-lead', on: true });
+    follow(rig, 'b');
+    await ready(rig, { deck: 'a', mark: 1, ...EARLY }, { deck: 'b', mark: 2, beatFrames: 25 });
+
+    rig.start(['a', 'next'], ['b', 'next']);
+    await rig.run(200);
+
+    expect(rig.picture()).toMatchObject({
+      leader: null,
+      decks: [{ state: 'playing' }, { state: 'empty' }],
+    });
+    await rig.run(1000);
+    expect(rig.picture().leader).toBe('b');
+    rig.dispose();
+  });
+
+  it('passes on from a leader that has started and then paused', async () => {
+    const rig = desk('a', 'b');
+    rig.mix({ kind: 'auto-lead', on: true });
+    follow(rig, 'a');
+    await ready(rig, { deck: 'a', mark: 1, ...EARLY }, { deck: 'b', mark: 2, beatFrames: 25 });
+    rig.start(['a', 'next'], ['b', 'next']);
+    await rig.run(100);
+
+    rig.mix({ kind: 'pause', deck: 'a' });
+    await rig.run(100);
+
+    // A leading deck would narrow the reach.
+    expect(rig.picture()).toMatchObject({ leader: null, reach: { min: 40, max: 240 } });
+    await rig.run(1000);
+    expect(rig.picture().leader).toBe('b');
+    rig.dispose();
+  });
+});
+
 describe('a start still waiting when everything else falls silent', () => {
   it('happens at once when the last other deck stops, on the wake and not in the stop', async () => {
     const rig = desk('a', 'b');

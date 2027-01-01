@@ -58,7 +58,10 @@ export interface MixPicture {
   readonly bpm: number;
   /** The tempos the mix can be set to, which a leading deck narrows. */
   readonly reach: { readonly min: number; readonly max: number };
-  /** The deck that leads; null while the mixer does. */
+  /**
+   * The deck that leads; null while the mixer does. A deck given the lead before it is heard playing
+   * is named once it is, and until then the one before it is while that still plays.
+   */
   readonly leader: DeckId | null;
   readonly autoLead: boolean;
   readonly hold: 'beat' | 'tempo';

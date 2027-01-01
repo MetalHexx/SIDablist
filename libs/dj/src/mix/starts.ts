@@ -48,6 +48,8 @@ export class StartPlan {
   beat = Number.NaN;
   /** The tune frame it comes in at; 0 for its top, and for one carried on from where it is held. */
   entry = 0;
+  /** How its tune was counted in planning it; null for one planned with no beat. */
+  ratio: TempoRatio | null = null;
   /**
    * The clock beat it waits for: the one its first beat is to fall on, or for a tune carried on the
    * one it is due on. NaN for one that waits for none.
@@ -90,6 +92,15 @@ interface Group<S> {
   first: boolean;
   /** The beat its first beats line up on; NaN until chosen, and for a start at once. */
   line: number;
+  /**
+   * The member still waiting whose tune's own speed the start brings to the mix, which the others
+   * are planned round; null when it brings none.
+   */
+  bringer: S | null;
+  /** The decks of it that have been handed to their take-overs. */
+  readonly underWay: S[];
+  /** The mix's tempo its plans were last made at. */
+  bpm: number;
   /** `TempoDesk.revision` its plans were made at; -1 has them made again. */
   revision: number;
 }
@@ -99,6 +110,9 @@ interface Group<S> {
  * has a plan, made again whenever the desk changes, and is handed to its take-over once it is within
  * its lookahead and one frame of the tune it takes over from. Nothing ever starts late: a line that
  * can no longer be made gives way to the next.
+ *
+ * A leader that does not follow brings its tune's tempo as its deck comes in, which may be after
+ * others of its start have: those the clock paces are planned on the clock as it will be then.
  *
  * With no deck playing that does not stand apart, a start does not wait: it is the first sound of
  * the mix, and the clock's beats are numbered so that its line is beat 0. Whether a start already
@@ -122,11 +136,19 @@ export class StartDesk<S extends StartSlot> {
   }
 
   /**
-   * Whether the first sound of the mix is still coming in. The lead is not settled until it has: the
-   * deck appointed to it may be one still to start.
+   * Whether the lead is not to be settled yet: its deck is still to come in with the first sound of
+   * the mix, or the mixer leads while a deck that is to take the lead with its tempo waits behind
+   * others of its start.
    */
-  get gathering(): boolean {
-    for (const group of this.groups) if (group.first) return true;
+  get holdsLead(): boolean {
+    const { leader } = this.tempo;
+    for (const group of this.groups) {
+      if (leader === null) {
+        if (group.underWay.length > 0 && group.bringer !== null) return true;
+      } else if (group.first) {
+        for (const slot of group.members) if (slot.id === leader) return true;
+      }
+    }
     return false;
   }
 
@@ -153,6 +175,9 @@ export class StartDesk<S extends StartSlot> {
       keepTempo,
       first: false,
       line: Number.NaN,
+      bringer: null,
+      underWay: [],
+      bpm: Number.NaN,
       revision: -1,
     };
     for (const { slot, from } of picked) {
@@ -171,6 +196,11 @@ export class StartDesk<S extends StartSlot> {
     if (group === undefined) return;
     slot.waiting = null;
     group.members.splice(group.members.indexOf(slot), 1);
+    if (group.bringer === slot) {
+      group.bringer = null;
+      // Those already under way were planned round the tempo it is not to bring.
+      for (const other of group.underWay) this.tempo.keepToLine(other);
+    }
     if (group.members.length === 0) this.remove(group);
     else group.revision = -1;
   }
@@ -245,6 +275,7 @@ export class StartDesk<S extends StartSlot> {
   private reopen(group: Group<S>): void {
     group.first = false;
     group.line = Number.NaN;
+    group.bringer = null;
     group.revision = -1;
     for (const slot of group.members) slot.plan.lineAtMs = null;
   }
@@ -253,19 +284,33 @@ export class StartDesk<S extends StartSlot> {
     const members = group.members;
     for (let i = 0; i < members.length;) {
       const slot = members[i];
-      const within = (slot.output?.lookaheadMs ?? 0) + slot.mix.soundingFrameMs;
       const from = slot.waiting;
-      if (from === null || slot.plan.startMs - nowMs > within) {
+      if (from === null || slot.plan.startMs - nowMs > this.withinMs(slot)) {
         i++;
         continue;
       }
       members.splice(i, 1);
       slot.waiting = null;
-      this.host.fire(slot, from, !group.first && !group.keepTempo);
+      group.underWay.push(slot);
+      const brings = slot === group.bringer;
+      if (brings) {
+        group.bringer = null;
+        group.revision = -1;
+        // Ahead of any deck of its start already playing, which the rules would give a free lead.
+        this.tempo.appoint(slot.id);
+      }
+      this.host.fire(slot, from, brings || (!group.first && !group.keepTempo));
+      // Should it not have taken over, those planned round it are still brought back to the line.
+      if (brings) for (const other of group.underWay) this.tempo.keepToLine(other);
       // A leader taking over may have moved the clock under those still to go.
       if (i < members.length) this.plan(group, nowMs);
     }
     if (members.length === 0) this.remove(group);
+  }
+
+  /** How far ahead of its moment a deck is handed to its take-over. */
+  private withinMs(slot: S): number {
+    return (slot.output?.lookaheadMs ?? 0) + slot.mix.soundingFrameMs;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -296,6 +341,7 @@ export class StartDesk<S extends StartSlot> {
   private firstSound(group: Group<S>): void {
     group.first = true;
     group.line = Number.NaN;
+    group.bringer = null;
     group.revision = -1;
     const giver = group.members.find((slot) => !slot.apart && this.beatOf(slot) !== null);
     if (giver === undefined) return;
@@ -333,7 +379,7 @@ export class StartDesk<S extends StartSlot> {
   private leadBeats(group: Group<S>, slot: S): number {
     const beat = this.beatOf(slot);
     if (beat === null) return 0;
-    const ratio = this.ratioOf(slot, beat);
+    const ratio = this.ratioOf(group, slot, beat);
     const frames = this.framesToBeat(slot, beat);
     if (!this.paced(group, slot, beat, ratio)) {
       return (frames * frameMs(beat) * this.tempo.clock.bpm) / MS_PER_MINUTE;
@@ -343,11 +389,93 @@ export class StartDesk<S extends StartSlot> {
   }
 
   // ---------------------------------------------------------------------------------------------
+  // A start that brings a tempo
+
+  /**
+   * Chooses the member whose tune's own speed the start brings to the mix: a leader that does not
+   * follow, or, with the mixer leading and `auto-lead` on, the deck first to come in when it does not
+   * follow. That one is kept once others of the start have gone, as they were planned round it.
+   */
+  private chooseBringer(group: Group<S>): void {
+    const kept = group.bringer;
+    // The lead-ins below are read on the clock as it stands.
+    group.bringer = null;
+    if (group.first) return;
+    const { leader, autoLead } = this.tempo;
+    if (leader !== null) {
+      if (group.keepTempo) return;
+      const member = group.members.find((slot) => slot.id === leader);
+      if (member !== undefined && this.couldBring(member)) group.bringer = member;
+      return;
+    }
+    if (!autoLead) return;
+    // Once one has gone the choice stands: the lead may be about to pass to it.
+    if (group.underWay.length > 0) {
+      if (kept !== null && this.couldBring(kept)) group.bringer = kept;
+      return;
+    }
+    // With the mixer leading, a deck takes the lead and brings its speed whatever `keepTempo` says.
+    let first: S | null = null;
+    let mostMs = Number.NEGATIVE_INFINITY;
+    for (const slot of group.members) {
+      const beat = slot.apart ? null : this.beatOf(slot);
+      if (beat === null) continue;
+      const aheadMs = group.beats === 0 ? 0 : this.leadMs(group, slot, beat) + this.withinMs(slot);
+      // Of decks that come in together, one that follows takes the lead.
+      const tied = aheadMs > mostMs - TIME_TOLERANCE_MS && this.wouldFollow(slot);
+      if (aheadMs > mostMs + TIME_TOLERANCE_MS || tied) {
+        first = slot;
+        mostMs = aheadMs;
+      }
+    }
+    if (first !== null && this.couldBring(first)) group.bringer = first;
+  }
+
+  /** Whether the tune `slot` starts has a speed of its own to bring: not carried on, nor following. */
+  private couldBring(slot: S): boolean {
+    if (slot.waiting === 'here' || slot.apart) return false;
+    return this.beatOf(slot) !== null && !this.wouldFollow(slot);
+  }
+
+  /** The mix's tempo as the deck of `slot` is to find it on its first beat. */
+  private mixBpm(group: Group<S>, slot: S): number {
+    const { bringer } = group;
+    const beat = bringer === null || bringer === slot ? null : this.beatOf(bringer);
+    if (bringer === null || beat === null) return this.tempo.clock.bpm;
+    return beat.bpm * CLOCK_BEATS[this.ratioOf(group, bringer, beat)];
+  }
+
+  /**
+   * How long before its first beat a deck comes in. One the clock paces behind a bringer keeps the
+   * clock's tempo up to where the bringer comes in, and the bringer's from there. Before that it runs
+   * on its own speed when it cannot follow the clock's tempo.
+   */
+  private leadMs(group: Group<S>, slot: S, beat: Beat): number {
+    const ratio = this.ratioOf(group, slot, beat);
+    const frames = this.framesToBeat(slot, beat);
+    if (!this.paced(group, slot, beat, ratio)) return frames * frameMs(beat);
+    const beats = (frames * CLOCK_BEATS[ratio]) / beat.grid.beatFrames;
+    const { bpm } = this.tempo.clock;
+    const { bringer } = group;
+    const brought = bringer === null ? null : this.beatOf(bringer);
+    if (bringer === null || brought === null) return (beats * MS_PER_MINUTE) / bpm;
+    const broughtFrames = this.framesToBeat(bringer, brought);
+    const broughtBeats =
+      (broughtFrames * CLOCK_BEATS[this.ratioOf(group, bringer, brought)]) /
+      brought.grid.beatFrames;
+    const broughtMs = broughtFrames * frameMs(brought);
+    if (beats < broughtBeats) return (beats * broughtMs) / broughtBeats;
+    const before = this.tempo.followsAt(slot, beat, ratio) ? bpm : beat.bpm * CLOCK_BEATS[ratio];
+    return broughtMs + ((beats - broughtBeats) * MS_PER_MINUTE) / before;
+  }
+
+  // ---------------------------------------------------------------------------------------------
   // Plans
 
   /** Makes the plans of `group` again, when the desk has changed or a start has been missed. */
   private plan(group: Group<S>, nowMs: number): void {
     if (group.revision === this.tempo.revision && !this.missed(group, nowMs)) return;
+    this.chooseBringer(group);
     if (Number.isNaN(group.line) && group.beats > 0 && !group.first) {
       group.line = this.nextLine(group, nowMs);
     }
@@ -357,6 +485,23 @@ export class StartDesk<S extends StartSlot> {
       this.planAll(group, nowMs);
     }
     group.revision = this.tempo.revision;
+    const { bpm } = this.tempo.clock;
+    if (bpm !== group.bpm) this.keepUnderWay(group);
+    group.bpm = bpm;
+  }
+
+  /**
+   * A moved tempo moves where a bringer still waiting comes in, and with it how far the beat will
+   * then move: the decks of its start already under way are aimed afresh.
+   */
+  private keepUnderWay(group: Group<S>): void {
+    const { bringer, line, underWay } = group;
+    const beat = bringer === null ? null : this.beatOf(bringer);
+    if (underWay.length === 0 || bringer === null || beat === null || Number.isNaN(line)) return;
+    const ratio = this.ratioOf(group, bringer, beat);
+    const beats = (this.framesToBeat(bringer, beat) * CLOCK_BEATS[ratio]) / beat.grid.beatFrames;
+    const shift = line - beats - this.tempo.clock.beatAt(bringer.plan.startMs);
+    for (const slot of underWay) this.tempo.keepToLine(slot, shift);
   }
 
   private missed(group: Group<S>, nowMs: number): boolean {
@@ -395,13 +540,13 @@ export class StartDesk<S extends StartSlot> {
         least = Math.max(least, clock.beatAt(fromMs));
         continue;
       }
-      const ratio = this.ratioOf(slot, beat);
+      const ratio = this.ratioOf(group, slot, beat);
       const leadIn = leadInFrames(beat.grid);
       least = Math.max(
         least,
-        this.paced(group, slot, beat, ratio)
+        group.bringer === null && this.paced(group, slot, beat, ratio)
           ? clock.beatAt(fromMs) + (leadIn * CLOCK_BEATS[ratio]) / beat.grid.beatFrames
-          : clock.beatAt(fromMs + leadIn * frameMs(beat)),
+          : clock.beatAt(fromMs + this.leadMs(group, slot, beat)),
       );
     }
     const beats = Math.max(group.beats, 1);
@@ -416,15 +561,16 @@ export class StartDesk<S extends StartSlot> {
       const from = slot.waiting;
       const beat = slot.apart ? null : this.beatOf(slot);
       plan.entry = 0;
+      plan.ratio = beat === null ? null : this.ratioOf(group, slot, beat);
       plan.line = Number.NaN;
       plan.onLine = false;
       // A tune carried on takes the start's line only as the first sound of the mix.
       if (!slot.apart && !Number.isNaN(group.line) && (group.first || from !== 'here')) {
         this.planOnLine(group, slot, beat);
       } else if (beat !== null && from === 'here') {
-        this.planOnItsPlace(slot, beat, nowMs);
+        this.planOnItsPlace(group, slot, beat, nowMs);
       } else if (beat !== null && group.beats === 0 && !group.first) {
-        this.planFromBeatGone(slot, beat, nowMs);
+        this.planFromBeatGone(group, slot, beat, nowMs);
       } else {
         this.planNow(slot, nowMs);
       }
@@ -446,14 +592,14 @@ export class StartDesk<S extends StartSlot> {
       plan.startMs = clock.timeOf(line);
       return;
     }
-    const ratio = this.ratioOf(slot, beat);
-    const frames = this.framesToBeat(slot, beat);
-    if (this.paced(group, slot, beat, ratio)) {
-      const beats = (frames * CLOCK_BEATS[ratio]) / beat.grid.beatFrames;
+    const ratio = this.ratioOf(group, slot, beat);
+    const paced = this.paced(group, slot, beat, ratio);
+    if (paced && group.bringer === null) {
+      const beats = (this.framesToBeat(slot, beat) * CLOCK_BEATS[ratio]) / beat.grid.beatFrames;
       plan.beat = line - (carried ? placeIn(beats, Math.min(CLOCK_BEATS[ratio], 1)) : beats);
       plan.startMs = clock.timeOf(plan.beat);
     } else {
-      plan.startMs = clock.timeOf(line) - frames * frameMs(beat);
+      plan.startMs = clock.timeOf(line) - this.leadMs(group, slot, beat);
       plan.beat = clock.beatAt(plan.startMs);
     }
     if (carried) plan.line = plan.beat;
@@ -463,9 +609,9 @@ export class StartDesk<S extends StartSlot> {
    * A tune carried on, holding the beat on a following deck: when the clock next reaches the place
    * in the beat it is held at. Otherwise now.
    */
-  private planOnItsPlace(slot: S, beat: Beat, nowMs: number): void {
-    const ratio = this.ratioOf(slot, beat);
-    if (!this.holdsBeat(slot, beat, ratio)) {
+  private planOnItsPlace(group: Group<S>, slot: S, beat: Beat, nowMs: number): void {
+    const ratio = this.ratioOf(group, slot, beat);
+    if (!this.holdsBeat(group, slot, beat, ratio)) {
       this.planNow(slot, nowMs);
       return;
     }
@@ -483,9 +629,9 @@ export class StartDesk<S extends StartSlot> {
    * At once, holding the beat on a following deck: as if the tune had started on the beat just gone,
    * so it comes in part way, on the first frame still to fall due. Otherwise from its top, now.
    */
-  private planFromBeatGone(slot: S, beat: Beat, nowMs: number): void {
-    const ratio = this.ratioOf(slot, beat);
-    if (!this.holdsBeat(slot, beat, ratio)) {
+  private planFromBeatGone(group: Group<S>, slot: S, beat: Beat, nowMs: number): void {
+    const ratio = this.ratioOf(group, slot, beat);
+    if (!this.holdsBeat(group, slot, beat, ratio)) {
       this.planNow(slot, nowMs);
       return;
     }
@@ -512,20 +658,32 @@ export class StartDesk<S extends StartSlot> {
 
   /** Whether a clock will give the tune its due times from its first frame. */
   private paced(group: Group<S>, slot: S, beat: Beat, ratio: TempoRatio): boolean {
-    if (this.tempo.followsAt(slot, beat, ratio)) return true;
+    if (this.tempo.followsAt(slot, beat, ratio, this.mixBpm(group, slot))) return true;
     // A leader that does not follow runs at its own speed, which it brings, unless the clock is set.
     return slot.id === this.tempo.leader && (group.first || group.keepTempo);
   }
 
-  private holdsBeat(slot: S, beat: Beat, ratio: TempoRatio): boolean {
-    return this.tempo.hold === 'beat' && this.tempo.followsAt(slot, beat, ratio);
+  private holdsBeat(group: Group<S>, slot: S, beat: Beat, ratio: TempoRatio): boolean {
+    const bpm = this.mixBpm(group, slot);
+    return this.tempo.hold === 'beat' && this.tempo.followsAt(slot, beat, ratio, bpm);
   }
 
-  private ratioOf(slot: S, beat: Beat): TempoRatio {
+  /**
+   * How the tune `slot` starts is counted. A leader that brings its own speed and does not follow is
+   * counted as for the first sound of a mix.
+   */
+  private ratioOf(group: Group<S>, slot: S, beat: Beat): TempoRatio {
     const tune = this.tuneOf(slot);
-    return tune === null || slot.waiting === null
-      ? 'normal'
-      : this.tempo.ratioFor(tune, beat, slot.waiting);
+    const from = slot.waiting;
+    if (tune === null || from === null) return 'normal';
+    const bpm = this.mixBpm(group, slot);
+    const counted = this.tempo.ratioFor(tune, beat, from, bpm);
+    const brings =
+      from !== 'here' &&
+      (slot === group.bringer ||
+        (slot.id === this.tempo.leader && !group.first && !group.keepTempo));
+    if (!brings || this.tempo.followsAt(slot, beat, counted, bpm)) return counted;
+    return this.tempo.fit(beat, tune.asked ?? 'normal');
   }
 
   /** The tune frames from where the tune comes in to the first beat it is heard on. */

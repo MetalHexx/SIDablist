@@ -4,16 +4,16 @@
  */
 
 import type { HeldGrid } from '@sidablist/analysis';
+import type { TempoRatio } from '../deck/pace.js';
 import type { DeckId, TrackLoop } from '../messages/commands.js';
+
+export type { TempoRatio };
 
 /**
  * What a start plays: `next`, the readied tune; `top`, the tune in the deck from its start; `here`,
  * the tune in the deck, held, from where it is.
  */
 export type StartFrom = 'next' | 'top' | 'here';
-
-/** How a tune's tempo is counted against the mix's. */
-export type TempoRatio = 'half' | 'normal' | 'double';
 
 export type MixCommand =
   /**

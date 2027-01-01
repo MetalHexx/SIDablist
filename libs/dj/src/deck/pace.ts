@@ -158,11 +158,13 @@ export class DeckPace {
 
   /**
    * Brings the next frame onto the nearest beat, once. A deck that cannot be moved yet (not playing,
-   * or under the hand) does it when it can.
+   * or under the hand) does it when it can. With `line`, a tune short of its first beat is brought,
+   * however far, to where that beat falls on the clock's beat `line`; one that cannot be moved yet
+   * goes to the nearest beat.
    */
-  align(): void {
+  align(line = Number.NaN): void {
     this.state.cells[PACE_ALIGN_DUE] = 1;
-    if (this.driven.started) this.alignNow(true);
+    if (this.driven.started) this.alignNow(true, line);
   }
 
   /**
@@ -421,7 +423,7 @@ export class DeckPace {
    * Makes the align that is owed, unless the deck cannot be moved now. `release` gates the voices off
    * ahead of a run forward, for an align no lap or jump has just done that for.
    */
-  private alignNow(release: boolean): void {
+  private alignNow(release: boolean, line = Number.NaN): void {
     const state = this.state;
     const cells = state.cells;
     const player = this.player;
@@ -435,9 +437,12 @@ export class DeckPace {
     const frame = this.stepOf(grid);
     const grain = Math.min(cells[PACE_RATIO], 1);
     const beat = this.nextBeat(beats);
-    let off = this.offset(grid, position, beat);
+    const toLine = !Number.isNaN(line);
+    let off = toLine
+      ? this.offsetToLine(grid, position, beat, line)
+      : this.offset(grid, position, beat);
     // Exactly half way waits.
-    if (off <= TOLERANCE - grain / 2) off += grain;
+    if (!toLine && off <= TOLERANCE - grain / 2) off += grain;
     if (off >= -frame / 2) {
       this.dueAt(beats, beat + off);
       return;
@@ -448,11 +453,22 @@ export class DeckPace {
     // Before a run's first tick none is saved, and the engine's own is the latest.
     const cycles = cells[PACE_CYCLES] || player.lastCallCycles;
     if (count * cycles > MAX_ALIGN_CYCLES || position + count >= this.host.endFrame()) {
-      this.dueAt(beats, beat + off + grain);
+      // Waits instead, for the first beat of the grid still to come.
+      this.dueAt(beats, beat + off + grain * Math.ceil(-off / grain));
       return;
     }
     player.runSilently(count, release ? RELEASE : undefined);
     // From where the run ended: a lap inside it moves the tune other than by the count.
-    this.dueAt(beats, beat + this.offset(grid, player.getPosition(), beat + lead));
+    const ended = player.getPosition();
+    const left = toLine
+      ? this.offsetToLine(grid, ended, beat + lead, line)
+      : this.offset(grid, ended, beat + lead);
+    this.dueAt(beats, beat + left);
+  }
+
+  /** As `offset`, but all the way to the beat `line` for the tune's first. */
+  private offsetToLine(grid: HeldGrid, position: number, beat: number, line: number): number {
+    const firstBeat = grid.beatOneFrame % grid.beatFrames;
+    return line + (position - firstBeat) * this.stepOf(grid) - beat;
   }
 }
