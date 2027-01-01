@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { AppCore, ShellBridge } from '@live-sid/core';
   import { SEARCH_MAX_CHARS, VIEWS, browserShowing, keyLabel, stripShowing } from '@live-sid/core';
+  import type { ViewAsk } from '@live-sid/core/session';
   import { SearchField } from '@live-sid/design-system';
   import { onMount, tick } from 'svelte';
   import BrowserPanel from '../browser/BrowserPanel.svelte';
@@ -8,6 +9,8 @@
   import ReadingStatus from '../browser/ReadingStatus.svelte';
   import TunePane from '../browser/TunePane.svelte';
   import { createCollectionView } from '../browser/collection-view.svelte.js';
+  import SessionView from '../session/SessionView.svelte';
+  import { createSessionView } from '../session/session-view.svelte.js';
   import ShellPanels from '../shell/ShellPanels.svelte';
   import ShellTopBar from '../shell/ShellTopBar.svelte';
   import ViewPlaceholder from '../shell/ViewPlaceholder.svelte';
@@ -27,6 +30,8 @@
   // `core` is fixed for the life of the app, so one adapter serves it.
   // svelte-ignore state_referenced_locally
   const coreState = createCoreState(core);
+  // svelte-ignore state_referenced_locally
+  const sessionView = createSessionView(core.session, { platform: bridge?.platform ?? 'windows' });
 
   const snapshot = $derived(coreState.snapshot);
   const layout = $derived(snapshot.layout);
@@ -69,6 +74,36 @@
       void tick().then(() => searchBox?.focus());
     });
   });
+
+  let sessionGrid = $state<ReturnType<typeof SessionView>>();
+
+  onMount(() => core.onAsk((ask) => void answer(ask)));
+
+  /** What a key or a control asks that only the page can do. */
+  async function answer(ask: ViewAsk) {
+    switch (ask.ask) {
+      case 'focus':
+        // The view or the panel the ask has just opened has to show before it can take focus.
+        await tick();
+        if (ask.area === 'session') sessionGrid?.focus();
+        else if (ask.area === 'library') focusLibrary();
+        break;
+      case 'devices':
+        sessionGrid?.pickDevice(ask.deck);
+        break;
+      case 'subtunes': {
+        const row = collection.selectedRowId;
+        if (row !== null) collection.toggleRow(row, ask.open);
+        break;
+      }
+    }
+  }
+
+  /** The tune table, or its search box while the table has no row to stand on. */
+  function focusLibrary() {
+    if (collection.rowCount > 0) tunePane?.resume();
+    else searchBox?.focus();
+  }
 
   /** Down in the box: into the table once it shows what is typed, unless the DJ has typed or moved on. */
   async function enterTable() {
@@ -125,7 +160,17 @@
       {/snippet}
       {#snippet main()}
         {#each VIEWS as view (view)}
-          <ViewPlaceholder {view} active={layout.view === view} />
+          {#if view === 'session'}
+            <ViewPlaceholder {view} active={layout.view === view}>
+              <SessionView
+                bind:this={sessionGrid}
+                view={sessionView}
+                active={layout.view === view}
+              />
+            </ViewPlaceholder>
+          {:else}
+            <ViewPlaceholder {view} active={layout.view === view} />
+          {/if}
         {/each}
       {/snippet}
       {#snippet browser()}

@@ -1,8 +1,8 @@
 # ui (Live SID)
 
 Live SID's renderer: a Svelte 5 app over the framework-free app core (`@live-sid/core`) and the
-design system's components. It owns the shell (top bar, view placeholders, the Browser, Track
-Strip and Developer panels), the key map's wiring, theming and zoom, and the settings dialog. It
+design system's components. It owns the shell (top bar, views, the Browser, Track Strip and
+Developer panels), Session View, the key map's wiring, theming and zoom, and the settings dialog. It
 holds no model of its own: core is the authority, and persistence is a process behind a message link.
 
 ## How it works
@@ -15,6 +15,9 @@ holds no model of its own: core is the authority, and persistence is a process b
   `timing` are separate, so the high-rate streams never re-render the app.
 - `src/shell/`, `src/browser/`, `src/settings/` and `src/developer/` are presentational compositions: props and callbacks,
   never core. Each has stories, run by `apps/storybook`.
+- `src/session/` is Session View: a controller over `core.session`, which `App.svelte` hands it, draws
+  its parts in the kit's `CellGrid`. `fixtures/` runs the real app core over a scripted storage and
+  playback, for stories and tests.
 - `src/app/dev-hook.ts` puts `globalThis.__liveSidDev` on the page, only when the shell reports
   `production === false`: it reads the app for an agent and drives what CDP cannot, such as adding a
   folder without the OS picker.
@@ -33,16 +36,24 @@ holds no model of its own: core is the authority, and persistence is a process b
 - **The search box sits in the Library's header; `TunePane` is everything beside the tree.** Ctrl+F
   goes through core: it opens a folded Library and moves `AppSnapshot.searchFocus`, and `App.svelte`
   focuses the box when that number changes.
-- **In the Library, Right and Left move between the tree and the table, and Enter opens and closes.**
-  Tab switches views, so these are the keyboard's way across: `App.svelte` wires each side's `onleave`
-  to the other's way in.
+- **In the Library, Right and Left move between the tree and the table.** Tab switches views, so these
+  are the keyboard's way across: `App.svelte` wires each side's `onleave` to the other's way in. Enter
+  opens and closes in the tree; in the table it places the tune, and `+` and `-` open and close.
 - **Every tree and table question on its way carries the same search.** Storage gives a search up as
   soon as a question with another text arrives, so a new question must use the controller's current
   search and drop the replies to the old one.
 - **The renderer persists nothing.** `localStorage`, `sessionStorage` and `indexedDB` are lint errors.
-- **Escape belongs to the settings dialog.** `keyboard.ts` removes every Escape binding from the key map
-  it resolves against; the dialog's native `cancel` closes settings. A picker or tooltip open inside
-  consumes its own Escape first, as the search box does while it holds text.
+- **In settings, Escape belongs to the dialog.** `keyboard.ts` drops the map's `settings.close`
+  binding; the dialog's native `cancel` closes settings. A picker or tooltip open inside consumes its
+  own Escape first, as the search box does while it holds text.
+- **`data-area` decides where keys go.** `keyboard.ts` reads the nearest one around what has focus
+  (`grid`, `tunes`), and nothing else decides. Give an area the attribute; do not handle the map's keys
+  in a component.
+- **What the grid draws keeps its identity.** `clipFace` and its fellows build a new object each time,
+  so the session view hands back the last one while it is equal. Otherwise every cell redraws on every
+  snapshot.
+- **A moving value goes to a painter, never a prop.** Position, time and lap reach the parts as `Live`
+  values from `session/motion.ts`.
 - **Svelte 5 runes, and nothing older**, and the design system's component conventions: callback
   props, snippets, no inline `style` attribute, every rule in `@layer components`, semantic tokens only.
   The `design-system` skill holds the rules; `svelte-autofixer` must report nothing on every `.svelte`
@@ -57,6 +68,9 @@ holds no model of its own: core is the authority, and persistence is a process b
 - **Core ignores saves before it has loaded.** A key press before `loaded` is overwritten by the load.
 - **Runes in a Node test need the client build.** `vitest.environment.ts` makes tests transform as the
   client; without it `$effect.root` silently runs nothing and a test passes without asserting.
+- **The kit's barrel does not load in Node**, as it compiles every component. A Node test of a module
+  that takes a function from `@live-sid/design-system` stands that function's own module in with
+  `vi.mock`.
 - **Node refs go back to storage exactly as `tree` returned them.** Never build a path or bucket id
   in the renderer; the controller keys nodes by `nodeKey` and looks the ref up.
 - **The table never holds the whole list and never sorts.** It keeps a few pages of 200 and asks
@@ -66,6 +80,9 @@ holds no model of its own: core is the authority, and persistence is a process b
 
 ## When a change here ripples
 
+- **Changed `data-area`, `data-control` or a part's accessible names?** `keyboard.ts`, the end-to-end
+  specs in `apps/desktop/e2e/` and the measuring tools in `apps/desktop/tooling/` find things by them,
+  and break with no compile error.
 - **Moved or renamed a story file, or changed the `*.stories.svelte` naming?** The workbench's glob
   (`apps/storybook/.storybook/main.ts`) finds them: stories vanish with no error. Run
   `pnpm --filter @live-sid/storybook test`.

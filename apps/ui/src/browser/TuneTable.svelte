@@ -168,7 +168,7 @@
   }
 </script>
 
-<div class="table">
+<div class="table" data-area="tunes">
   <TreeGrid
     bind:this={grid}
     label="Tunes"

@@ -21,7 +21,11 @@ const row = (page: Page, output: string): Locator =>
 const outputSwitch = (page: Page, output: string): Locator =>
   page.getByRole('switch', { name: output, exact: true });
 
-const testButton = (page: Page): Locator => page.getByRole('button', { name: /^(Test|Stop)$/ });
+/** The settings dialog: the session grid behind it has Stop buttons of its own. */
+const settings = (page: Page): Locator => page.getByRole('dialog', { name: 'Settings' });
+
+const testButton = (page: Page): Locator =>
+  settings(page).getByRole('button', { name: /^(Test|Stop)$/ });
 
 /** Whether the top bar's output light has flashed since the app started. */
 const lightLit = (page: Page): Promise<boolean> =>
@@ -168,8 +172,8 @@ describe('devices settings', () => {
     await row(page, 'TeensyROM MIDI').getByRole('button').click();
     expect(await lightLit(page)).toBe(false);
 
-    await page.getByRole('button', { name: 'Test', exact: true }).click();
-    await page.getByRole('button', { name: 'Stop', exact: true }).waitFor();
+    await settings(page).getByRole('button', { name: 'Test', exact: true }).click();
+    await settings(page).getByRole('button', { name: 'Stop', exact: true }).waitFor();
     await expect.poll(() => lightLit(page), { timeout: 15_000 }).toBe(true);
 
     const seen = new Set<string>();
@@ -184,8 +188,8 @@ describe('devices settings', () => {
       )
       .toBeGreaterThan(1);
 
-    await page.getByRole('button', { name: 'Stop', exact: true }).click();
-    await page.getByRole('button', { name: 'Test', exact: true }).waitFor();
+    await settings(page).getByRole('button', { name: 'Stop', exact: true }).click();
+    await settings(page).getByRole('button', { name: 'Test', exact: true }).waitFor();
     await expect.poll(() => page.locator('[aria-current="step"]').count()).toBe(0);
   });
 });
