@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    MAX_DEVICE_NAME,
     TEST_STEPS,
     type ChipModel,
     type Clock,
@@ -70,7 +71,12 @@
 <div class="details">
   <FormRow label="Name" for={`${uid}-name`}>
     {#snippet control()}
-      <TextField id={`${uid}-name`} bind:value={draft} onchange={commitName} />
+      <TextField
+        id={`${uid}-name`}
+        maxlength={MAX_DEVICE_NAME}
+        bind:value={draft}
+        onchange={commitName}
+      />
     {/snippet}
   </FormRow>
   <FormRow label="Output" for={`${uid}-output`}>

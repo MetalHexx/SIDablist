@@ -1,3 +1,4 @@
+import { MAX_DEVICE_NAME } from '../devices/device-rules.js';
 import { readEngineCommand } from '../engine/read-command.js';
 import type { ChipModel, Device } from '../model/types.js';
 import type { PlaybackInbound } from './messages.js';
@@ -71,7 +72,7 @@ function readDevice(value: unknown): Device | undefined {
   if (!isRecord(value)) return undefined;
   const id = readText(value['id'], MAX_DEVICE_ID);
   const output = readText(value['output'], MAX_NAME);
-  const name = readText(value['name'], MAX_NAME);
+  const name = readText(value['name'], MAX_DEVICE_NAME);
   const chips = readChips(value['chips']);
   const { type, clock, on } = value;
   if (id === undefined || output === undefined || name === undefined || !chips) return undefined;

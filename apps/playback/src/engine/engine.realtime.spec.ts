@@ -37,12 +37,13 @@ import { aDevice, aWorkPool } from '../testing/doubles.js';
 
 const MAX_LATE_SHARE = 0.01;
 /**
- * Of the two rows launched over a playing mix. The first row, into silence, is counted by the
- * meters too, as the mix puts a line under it, and is taken off; a resume and Play from where the
- * decks stopped are not counted.
+ * Of the two launches on every deck made over a playing mix. The one before them, into silence, is
+ * counted by the meters too, as the mix puts a line under it, and is taken off; a resume and Play
+ * from where the decks stopped are not counted.
  */
 const MIN_LAUNCHES = 12;
-const MAX_LAUNCH_FRAMES = 2;
+/** What the engine promises of a launch, so not loosened as the late share is. */
+const MAX_LAUNCH_FRAMES = 1;
 
 const DECKS: readonly EngineDeck[] = Array.from({ length: 8 }, (_, index) => ({
   id: `deck-${index + 1}`,
@@ -85,12 +86,12 @@ async function until(condition: () => boolean, what: string, timeoutMs = 10_000)
   }
 }
 
-/** A clip for every deck, each row moving the tunes one deck along. */
-function row(number: number): (EngineStart & { readonly clip: EngineClip })[] {
+/** A clip for every deck, each launch moving the tunes one deck along. */
+function everyDeck(number: number): (EngineStart & { readonly clip: EngineClip })[] {
   return DECKS.map((deck, index) => ({
     deck: deck.id,
     clip: {
-      id: `row-${number}-${index + 1}`,
+      id: `launch-${number}-${index + 1}`,
       tune: TUNES[(index + number) % TUNES.length].key,
       voices: ALL_VOICES,
       ratio: null,
@@ -197,13 +198,13 @@ async function aPerformance() {
     timing: () => timing,
     timings: () => timings,
 
-    /** Launches a row and waits until it is heard on every deck. */
+    /** Launches on every deck and waits until each is heard. */
     async launch(number: number): Promise<void> {
-      const starts = row(number);
+      const starts = everyDeck(number);
       send({ kind: 'launch', wait: 4, starts });
       await until(
         () => starts.every((start) => plays(start.deck, start.clip.id)),
-        `row ${number} on every deck`,
+        `launch ${number} on every deck`,
       );
     },
 
@@ -230,7 +231,7 @@ async function aPerformance() {
 }
 
 describe('the engine with eight decks on real time', () => {
-  it('keeps time through rows, a pause, a move, a dragged tempo, a stop and Play', async () => {
+  it('keeps time through launches, a pause, a move, a dragged tempo, a stop and Play', async () => {
     const r = await aPerformance();
 
     await r.launch(1);
@@ -239,7 +240,7 @@ describe('the engine with eight decks on real time', () => {
     await r.launch(2);
     await sleep(500);
     await r.launch(3);
-    const last = row(3);
+    const last = everyDeck(3);
 
     r.send({ kind: 'pause', deck: 'deck-3' });
     await until(() => r.deck('deck-3')?.clips[0]?.status === 'paused', 'the pause');

@@ -319,6 +319,22 @@ describe('pause, restart and stop', () => {
     expect(progressOf('a')?.position).toBeLessThan(36);
   });
 
+  it('still starts from the top when a resume after a restart is cancelled', async () => {
+    await rig.run(1000);
+    rig.send({ kind: 'pause', deck: 'deck-1' });
+    rig.send({ kind: 'restart', deck: 'deck-1' });
+    rig.send({ kind: 'resume', deck: 'deck-1' });
+    rig.send({ kind: 'cancel', deck: 'deck-1' });
+    await rig.run(700);
+    expect(progressOf('a')).toMatchObject({ position: 0, framesPerMs: 0 });
+
+    rig.send({ kind: 'resume', deck: 'deck-1' });
+    await rig.run(700);
+
+    expect(rig.playing(1)).toEqual(['a']);
+    expect(progressOf('a')?.position).toBeLessThan(36);
+  });
+
   it('does not bring back a deck paused while its restart still waits', async () => {
     rig.send({ kind: 'restart', deck: 'deck-1' });
     rig.send({ kind: 'pause', deck: 'deck-1' });
@@ -388,6 +404,23 @@ describe('what Play brings back', () => {
     await play();
 
     expect([rig.playing(1), rig.playing(2)]).toEqual([[], ['b']]);
+  });
+
+  it('forgets a restart made while paused once the deck has played on', async () => {
+    rig.send({ kind: 'pause', deck: 'deck-1' });
+    await rig.run(200);
+    rig.send({ kind: 'restart', deck: 'deck-1' });
+    rig.send({ kind: 'resume', deck: 'deck-1' });
+    await rig.run(2000);
+    const before = progressOf('a')?.position ?? 0;
+    rig.send({ kind: 'stop', deck: null });
+    await rig.run(200);
+
+    rig.send({ kind: 'play', from: 'where-it-stopped' });
+    await rig.run(100);
+
+    expect(rig.playing(1)).toEqual(['a']);
+    expect(progressOf('a')?.position).toBeGreaterThan(before);
   });
 
   it('carries on what is only paused, from where it is', async () => {
@@ -488,6 +521,25 @@ describe('arranging', () => {
 
     expect([rig.deck(1).clips, waiting(2), rig.deck(3).clips]).toEqual([[], [], []]);
     expect([rig.playing(2), marks()]).toEqual([['b'], [null, 22, null]]);
+  });
+
+  it.each([
+    ['playing', [move('a', 3), move('c', 2)]],
+    ['waiting', [move('c', 2), move('a', 3)]],
+  ])('lets the waiting clip go when both move, the %s one listed first', async (_, moves) => {
+    rig.launch(8, [1, clipC]);
+    await rig.run(100);
+    expect(waiting(1)).toEqual([['c', 'line']]);
+
+    rig.arrange(THREE, moves);
+    await rig.run(6000);
+
+    expect([1, 2, 3].map((deck) => [rig.playing(deck), waiting(deck)])).toEqual([
+      [[], []],
+      [['b'], []],
+      [['a'], []],
+    ]);
+    expect(marks()).toEqual([null, 22, 11]);
   });
 
   it('lets two playing decks trade devices', async () => {

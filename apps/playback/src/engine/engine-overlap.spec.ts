@@ -34,6 +34,7 @@ const WAYS = [
   'a playing clip moved in',
   'two moved in',
   'the playing clip moved out',
+  'the playing and the latest clip moved out',
   'the clip gone',
 ] as const;
 type Way = (typeof WAYS)[number];
@@ -124,6 +125,17 @@ async function aStage() {
         if (moved !== undefined) move([[moved, (deck % DECKS.length) + 1]]);
         return;
       }
+      case 'the playing and the latest clip moved out': {
+        // The latest is the one that waits, if any does. The playing one is listed first.
+        const playing = rig.playing(deck)[0];
+        const latest = [...home].reverse().find(([id, on]) => on === deck && id !== playing)?.[0];
+        move(
+          [playing, latest].flatMap((moved, index): [string, number][] =>
+            moved === undefined ? [] : [[moved, ((deck + index) % DECKS.length) + 1]],
+          ),
+        );
+        return;
+      }
       case 'the clip gone': {
         const gone = clipOn(deck);
         if (gone === undefined) return;
@@ -173,6 +185,9 @@ async function aStage() {
     expect(decks.filter((deck) => deck.clips.length > 1)).toEqual([]);
     const reported = decks.flatMap((deck) => deck.clips.map((made) => made.id));
     expect(new Set(reported).size).toBe(reported.length);
+    // Each is where the interface last put it: a clip moved while it waited was let go.
+    const placed = decks.flatMap((deck) => deck.clips.map((made) => [made.id, deck.id]));
+    expect(placed).toEqual(reported.map((id) => [id, `deck-${home.get(id)}`]));
 
     const heard = DECKS.map((deck) => rig.playing(deck)[0]);
     // A lap's wrap closes every gate for one frame, so a sounding device is looked at twice.

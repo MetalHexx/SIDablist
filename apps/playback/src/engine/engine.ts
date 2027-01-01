@@ -98,7 +98,7 @@ interface Launch {
 interface DeckMemory {
   settings: EngineDeck;
   pending: Launch | null;
-  /** The tag of a paused clip sent back to its start. */
+  /** The tag of a paused clip sent back to its start, until the deck plays again. */
   restarted: string | null;
   failure: EngineDeckState['failure'];
 }
@@ -608,9 +608,10 @@ export function createPerformanceEngine(deps: PerformanceEngineDeps): Performanc
     for (const { clip, to } of moves) {
       lastPlayed = lastPlayed.filter((played) => played.clip !== clip || played.deck === to);
       for (const id of decks.keys()) {
-        // A deck gives up one clip to one deck: of two moves of it, the first listed stands.
-        if (id === to || carried.some((carry) => carry.from === id)) continue;
+        if (id === to) continue;
         dropWaiting(id, clip);
+        // A deck gives up one playing clip to one deck: of two moves of it, the first listed stands.
+        if (carried.some((carry) => carry.from === id)) continue;
         const stands = dj.stands(id);
         if (!stands?.tag || !holdsClip(stands.tag, clip)) continue;
         if (stands.state === 'playing') carried.push({ from: id, to, tag: stands.tag });
@@ -726,6 +727,9 @@ export function createPerformanceEngine(deps: PerformanceEngineDeps): Performanc
       const stands = dj.stands(deck.deck);
       if (deck.state === 'playing' && stands && stands.tag === deck.tag) {
         tellRatio(deck.deck, stands);
+        // Not when the start is asked for: one cancelled while it waits still starts from the top.
+        const memory = decks.get(deck.deck);
+        if (memory && stands.state === 'playing') memory.restarted = null;
       }
       ejectIfDone(deck);
     }
