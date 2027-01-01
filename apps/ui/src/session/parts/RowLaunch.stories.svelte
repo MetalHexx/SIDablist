@@ -67,7 +67,7 @@
   name="Waiting"
   args={{ since: performance.now() }}
   play={async ({ canvas, args }) => {
-    await userEvent.click(canvas.getByRole('button', { name: 'Launch row 1' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Launch row 1, waiting' }));
     await expect(args.onlaunch).toHaveBeenCalledTimes(1);
   }}
 />

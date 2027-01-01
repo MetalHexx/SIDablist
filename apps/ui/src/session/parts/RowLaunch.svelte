@@ -22,6 +22,8 @@
   let { row, enabled, since, control, platform, onlaunch, onpoint }: Props = $props();
 
   const label = $derived(`Launch row ${row + 1}`);
+  // The mark is decorative, so the name says what it shows.
+  const name = $derived(since === null ? label : `${label}, waiting`);
 </script>
 
 <div class="row-launch" data-empty={enabled ? undefined : ''}>
@@ -31,7 +33,7 @@
     size="icon"
     fill="both"
     tabindex={-1}
-    aria-label={label}
+    aria-label={name}
     aria-disabled={enabled ? undefined : true}
     data-stop=""
     data-control={control}

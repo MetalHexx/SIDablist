@@ -72,10 +72,9 @@
   data-swatch={color}
   data-loaded={face.loaded ?? undefined}
   data-light={light ?? undefined}
-  data-problem={face.problem === null ? undefined : ''}
 >
   {#if since !== null}
-    <!-- Keyed, as the flash reads `since` only when it mounts. -->
+    <!-- Keyed, as the flash takes `since` only when it starts. -->
     {#key since}
       <WaitingGlow {since} outline={face.loaded === 'playing'} />
     {/key}
@@ -235,11 +234,6 @@
 
     .clip[data-loaded='playing'] > .name {
       font-weight: var(--weight-strong);
-    }
-
-    /* Muted text does not read on the fill of a playing clip. */
-    .clip[data-problem]:not([data-loaded='playing']) > .name {
-      color: var(--muted-foreground);
     }
 
     .marks {

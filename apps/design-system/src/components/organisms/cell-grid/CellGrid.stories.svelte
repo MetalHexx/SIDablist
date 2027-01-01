@@ -482,38 +482,51 @@
 {/snippet}
 
 {#snippet clearFoot(group: string)}
-  <Button size="sm" variant="outline" tabindex={-1} data-stop="clear" aria-label="Clear {group}">
-    Clear
-  </Button>
+  <div class="inset">
+    <Button size="sm" variant="outline" tabindex={-1} data-stop="clear" aria-label="Clear {group}">
+      Clear
+    </Button>
+  </div>
 {/snippet}
 
 {#snippet lockedFoot(group: string)}
-  <Button size="sm" variant="outline" tabindex={-1} data-stop="lock" disabled={group === 'first'}>
-    Lock
-  </Button>
+  <div class="inset">
+    <Button size="sm" variant="outline" tabindex={-1} data-stop="lock" disabled={group === 'first'}>
+      Lock
+    </Button>
+  </div>
 {/snippet}
 
 {#snippet fieldFoot(group: string)}
-  {#if group === 'first'}
-    <TextField aria-label="Note" />
-  {:else}
-    <NumberField value={5} min={0} max={10} label="Level" />
-    <Button size="sm" variant="outline" tabindex={-1} onkeydown={(event) => event.preventDefault()}>
-      Hold
-    </Button>
-  {/if}
+  <div class="inset">
+    {#if group === 'first'}
+      <TextField aria-label="Note" />
+    {:else}
+      <NumberField value={5} min={0} max={10} label="Level" />
+      <Button
+        size="sm"
+        variant="outline"
+        tabindex={-1}
+        onkeydown={(event) => event.preventDefault()}
+      >
+        Hold
+      </Button>
+    {/if}
+  </div>
 {/snippet}
 
 {#snippet selectFoot(group: string)}
   {#if group === 'first'}
-    <Select
-      size="sm"
-      aria-label="Mode"
-      options={[
-        { value: 'one', label: 'One' },
-        { value: 'two', label: 'Two' },
-      ]}
-    />
+    <div class="inset">
+      <Select
+        size="sm"
+        aria-label="Mode"
+        options={[
+          { value: 'one', label: 'One' },
+          { value: 'two', label: 'Two' },
+        ]}
+      />
+    </div>
   {:else}
     {@render clearFoot(group)}
   {/if}
@@ -539,10 +552,10 @@
 
 {#snippet harness(key: Key, args: HarnessArgs, options: Options = {})}
   {#snippet groupName(group: string)}
-    <span>{(options.groups ?? GROUPS).find(({ id }) => id === group)?.label}</span>
+    <span class="inset">{(options.groups ?? GROUPS).find(({ id }) => id === group)?.label}</span>
   {/snippet}
   {#snippet columnName(column: string)}
-    <span>{headingOf(column, options.groups ?? GROUPS)}</span>
+    <span class="inset">{headingOf(column, options.groups ?? GROUPS)}</span>
   {/snippet}
   <div class="stage" data-narrow={options.narrow ? '' : undefined}>
     <CellGrid
@@ -1051,6 +1064,9 @@
     await userEvent.keyboard('{ArrowDown}');
     const run = () => canvas.getByRole('button', { name: 'Run row 3' });
     await waitFor(() => expect(run()).toHaveFocus());
+    // The active row end, and it alone, is marked, which is what draws the ring.
+    const marked = canvas.getAllByRole('rowheader').filter((end) => end.matches('[data-active]'));
+    await expect(marked).toEqual([run().closest('[role="rowheader"]')]);
     await userEvent.click(run());
     await expect(args.onpress).not.toHaveBeenCalled();
 
@@ -1122,10 +1138,10 @@
 
 {#snippet dragging(args: HarnessArgs, options: Options = {})}
   {#snippet groupName(group: string)}
-    <span>{(options.groups ?? GROUPS).find(({ id }) => id === group)?.label}</span>
+    <span class="inset">{(options.groups ?? GROUPS).find(({ id }) => id === group)?.label}</span>
   {/snippet}
   {#snippet columnName(column: string)}
-    <span>{headingOf(column, options.groups ?? GROUPS)}</span>
+    <span class="inset">{headingOf(column, options.groups ?? GROUPS)}</span>
   {/snippet}
   <div class="stage" data-narrow={options.narrow ? '' : undefined}>
     <CellGrid
@@ -1500,10 +1516,10 @@
 >
   {#snippet template(args)}
     {#snippet groupName(group: string)}
-      <span>{GROUPS.find(({ id }) => id === group)?.label}</span>
+      <span class="inset">{GROUPS.find(({ id }) => id === group)?.label}</span>
     {/snippet}
     {#snippet columnName(column: string)}
-      <span>{capitalized(column)}</span>
+      <span class="inset">{capitalized(column)}</span>
     {/snippet}
     <div class="stage">
       <CellGrid
@@ -1578,6 +1594,14 @@
 
     .stage[data-narrow] {
       inline-size: var(--size-list-max);
+    }
+
+    /* A head or foot cell is edge to edge. */
+    .inset {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      padding-inline: var(--space-3);
     }
   }
 </style>

@@ -1,17 +1,14 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { countFrom } from './flash.js';
 
   interface Props {
-    /** `performance.now()` of the launch being waited on, read once, when the glow mounts. */
+    /** `performance.now()` of the launch being waited on, read each time the flash starts. */
     since: number;
     /** The outline only, in the swatch's text color, for a surface already filled with the swatch. */
     outline?: boolean;
   }
 
   let { since, outline = false }: Props = $props();
-
-  // Taken once: a delay that moved with a render would make the flash jump.
-  const delay = untrack(() => `${since - performance.now()}ms`);
 </script>
 
 <!-- Lies behind its parent's content: the parent is positioned, isolates (`isolation: isolate`) and
@@ -19,16 +16,11 @@
 <span
   class="glow"
   data-outline={outline ? '' : undefined}
-  style:--waiting-glow-delay={delay}
+  onanimationstart={(event) => countFrom(event.currentTarget, since)}
   aria-hidden="true"
 ></span>
 
 <style>
-  @property --waiting-glow-delay {
-    syntax: '*';
-    inherits: false;
-  }
-
   @layer components {
     .glow {
       position: absolute;
@@ -39,7 +31,6 @@
       background: var(--swatch-tint-strong);
       pointer-events: none;
       animation: flash var(--motion-flash) step-end infinite;
-      animation-delay: var(--waiting-glow-delay);
     }
 
     .glow[data-outline] {

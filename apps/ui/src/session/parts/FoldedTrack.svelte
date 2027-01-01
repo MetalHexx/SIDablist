@@ -28,7 +28,7 @@
   data-light={light ?? undefined}
 >
   {#if since !== null}
-    <!-- Keyed, as the flash reads `since` only when it mounts. -->
+    <!-- Keyed, as the flash takes `since` only when it starts. -->
     {#key since}
       <WaitingGlow {since} outline={loaded === 'playing'} />
     {/key}

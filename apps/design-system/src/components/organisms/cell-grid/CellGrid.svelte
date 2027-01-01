@@ -63,6 +63,7 @@
     active: CellGridPlace | null;
     isSelected: (column: string, row: number) => boolean;
     cellLabel?: ((column: string, row: number) => string | undefined) | undefined;
+    /** Drawn edge to edge, as are a column's header and a foot: each brings its own inset and rules. */
     groupHeader: Snippet<[group: string]>;
     columnHeader: Snippet<[column: string]>;
     cell: Snippet<[column: string, row: number]>;
@@ -853,6 +854,7 @@
               tabindex="-1"
               aria-colindex={layout.endPosition}
               data-grid-place="row"
+              data-active={active?.kind === 'row' && active.row === row.index ? '' : undefined}
               style:--cell-grid-line={layout.endLine}
             >
               {@render rowEnd(row.index)}
@@ -1028,7 +1030,10 @@
       margin-block-start: auto;
     }
 
-    .head > .line,
+    .head > .line {
+      min-block-size: var(--size-fold-bar);
+    }
+
     .foot > .line {
       min-block-size: var(--size-control);
     }
@@ -1061,18 +1066,18 @@
       display: flex;
       align-items: center;
       gap: var(--space-2);
-      padding-inline: var(--space-3);
       outline-offset: calc(-1 * var(--size-ring));
     }
 
     .header {
-      border-block-end: var(--size-line) solid var(--border);
       font-weight: var(--weight-medium);
     }
 
-    .footer {
-      padding-block: var(--space-0);
-      border-block-start: var(--size-line) solid var(--border);
+    /* The tail and the corner hold a bare control. A group's and a column's header, and a foot, are
+       edge to edge: what is drawn there brings its own inset, fill and rules. */
+    .header[data-grid-place='tail'],
+    .header.end {
+      padding-inline: var(--space-3);
     }
 
     .drop {
@@ -1127,7 +1132,8 @@
     }
 
     .header[data-active]:not([data-folded])::after,
-    .drop[data-active]::after {
+    .drop[data-active]::after,
+    .row-end[data-active]::after {
       content: '';
       position: absolute;
       z-index: 1;
@@ -1138,14 +1144,21 @@
 
     .cell[aria-selected='true']::after,
     .header[data-active]:not([data-folded])::after,
-    .drop[data-active]::after {
+    .drop[data-active]::after,
+    .row-end[data-active]::after {
       border: var(--size-accent-line) solid var(--ring);
       box-shadow: inset 0 0 0 var(--size-line) var(--background);
     }
 
+    /* Where a cell's ring lies. */
+    .row-end[data-active]::after {
+      inset: var(--space-cell) var(--space-cell) 0;
+    }
+
     .scroller:focus-within .cell[aria-selected='true']::after,
     .scroller:focus-within .header[data-active]:not([data-folded])::after,
-    .scroller:focus-within .drop[data-active]::after {
+    .scroller:focus-within .drop[data-active]::after,
+    .scroller:focus-within .row-end[data-active]::after {
       border-color: var(--foreground);
     }
 
@@ -1185,10 +1198,16 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      padding-block-start: var(--space-cell);
+      padding: var(--space-cell) var(--space-cell) 0;
       background: var(--view);
       color: var(--foreground);
       outline-offset: calc(-1 * var(--size-ring));
+    }
+
+    .row-end[data-active] {
+      /* The ring already shows where focus is: leaves the outline of the row end, and of a control
+         in it, invalid, and so off. */
+      --size-ring: initial;
     }
   }
 </style>

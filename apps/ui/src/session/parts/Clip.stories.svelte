@@ -149,12 +149,10 @@
   }}
 />
 
-<!-- A dark swatch, on whose tint the muted name still reads. -->
 <Story
   template={stage}
   name="Cannot play"
   args={{
-    color: 65,
     face: { ...IDLE, problem: 'The device cannot play this tune', enabled: false },
   }}
   play={async ({ canvas, args }) => {
