@@ -4,7 +4,14 @@
  */
 import type { TuneSelection } from '../collection/index.js';
 import type { ControlName } from '../controls/index.js';
-import type { EngineProgress, EngineState, EngineTunes } from '../engine/index.js';
+import type { CoreLog, CoreTimers } from '../core/types.js';
+import type {
+  EngineClient,
+  EngineProgress,
+  EngineState,
+  EngineTunes,
+  TempoHold,
+} from '../engine/index.js';
 import type { SessionAction } from '../keys/index.js';
 import type { Device, DeviceId, DeviceState } from '../model/index.js';
 import type {
@@ -87,4 +94,33 @@ export interface Session {
   color(place: ColorPlace): void;
   chooseDevice(deck: DeckId, device: DeviceId | null): void;
   holdGesture(cancel: () => void): () => void;
+}
+
+/** What the session reads of the app core, and never writes. */
+export interface SessionApp {
+  getSnapshot(): {
+    readonly loaded: boolean;
+    readonly devices: readonly Device[];
+    readonly states: Readonly<Record<DeviceId, DeviceState>>;
+    readonly settings: { readonly playback: { readonly sync: TempoHold } };
+  };
+  subscribe(listener: () => void): () => void;
+}
+
+export interface SessionOptions {
+  readonly app: SessionApp;
+  readonly engine: EngineClient;
+  /** Null: no place holds the file any more. */
+  readonly fetchTune: (sidHash: string) => Promise<Uint8Array | null>;
+  readonly ask: (ask: ViewAsk) => void;
+  /** Start from this, at once. */
+  readonly startingSet?: SetDocument;
+  readonly newId: () => string;
+  readonly timers: CoreTimers;
+  readonly log?: CoreLog;
+}
+
+export interface DisposableSession extends Session {
+  /** Stops following the app core and playback. */
+  dispose(): void;
 }
