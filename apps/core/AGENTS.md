@@ -22,6 +22,9 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
   (the reasons a device cannot play a tune), `playRefusal` (an unreadable file, else `playability`) and
   `NO_PLAYER_DEVICE`.
 - `core/` — `createAppCore`, the model and its choices behind `getSnapshot`/`subscribe`.
+- `engine/` — the performance engine's contract: its plain-data commands and reports, the rules over
+  them, `readEngineCommand` (the door playback checks a command with) and `createEngineClient`, the
+  app core's end of the link.
 
 ## Conventions
 
@@ -60,7 +63,16 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
 - **Panel limits have one home.** `PANEL_LIMITS` in `model/defaults.ts`. The UI reads them from
   here rather than restating drag limits.
 
+- **Engine reports are in the present tense, and `createEngineClient` keeps identity.** What did not
+  change is the same object, so a consumer may compare by reference. Mutating one, or rebuilding it
+  on the way through, breaks that.
+
 ## When a change here ripples
+
+- **Changed a type in `engine/types.ts`?** The door check drops a field it does not name, so the
+  field is lost on the way with no compile error, and `apps/playback`'s engine and the session read
+  the same shapes. Update `engine/read-command.ts`, then run
+  `pnpm --filter @live-sid/core test` and `pnpm --filter @live-sid/playback test`.
 
 - **Changed a storage message (`StorageInbound`, `StorageOutbound`, `StoredPatch`) or a stored
   record (`Settings`, `Device`, `Layout`, `WindowState`, `StoredSnapshot`)?** `apps/storage`'s
