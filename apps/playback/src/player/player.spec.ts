@@ -19,7 +19,8 @@ import {
   sidBytes,
 } from '../__fixtures__/sids.js';
 import { createPlaybackHost, type PlaybackHost } from '../host.js';
-import { LOOKAHEAD_MS, REPORT_TICK_MS } from '../test/test-runner.js';
+import { REPORT_TICK_MS } from '../test/test-runner.js';
+import { LOOKAHEAD_MS } from '../timing/ahead.js';
 import {
   aDevice,
   aWorkerAnalysis,

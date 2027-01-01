@@ -8,12 +8,7 @@ import {
   type NodeMidiPort,
 } from '@sidablist/node-midi';
 import type { PlaybackTimers } from '../runtime/timers.js';
-
-/**
- * How far ahead of its moment the sink hands the port a frame. Tuned together with the deck's
- * lookahead and the meter's late line: the proof's listening decides them.
- */
-export const SCHEDULE_AHEAD_MS = 15;
+import { LOOKAHEAD_MS, SCHEDULE_AHEAD_MS } from '../timing/ahead.js';
 
 /** How often an output another program holds is tried again. */
 export const IN_USE_RETRY_MS = 2000;
@@ -146,6 +141,8 @@ export function createDeviceManager(deps: DeviceManagerDeps): DeviceManager {
             entry.sink = createAsidSink(port, {
               time: deps.time,
               scheduleAheadMs: milliseconds(SCHEDULE_AHEAD_MS),
+              // So that frames not yet heard can be taken back.
+              holdMs: milliseconds(LOOKAHEAD_MS),
               ...(deps.log && { log: deps.log }),
             });
             entry.state = 'available';

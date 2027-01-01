@@ -8,16 +8,11 @@ import {
   type TimeSource,
 } from '@sidablist/core';
 import { createDj, createInlineHeavyWork, type Dj, type Wake } from '@sidablist/dj';
-import { SCHEDULE_AHEAD_MS, type OpenDevice } from '../devices/device-manager.js';
+import type { OpenDevice } from '../devices/device-manager.js';
 import type { PlaybackTimers } from '../runtime/timers.js';
+import { LOOKAHEAD_MS, SCHEDULE_AHEAD_MS } from '../timing/ahead.js';
 import { createTimingMeter, type TimingMeter } from '../timing/timing-meter.js';
 import { buildTestTune, testStepAt } from '../test-tune/test-tune.js';
-
-/**
- * How far ahead the test deck renders. Tuned together with `SCHEDULE_AHEAD_MS` and the meter's
- * late line: the proof's listening decides them.
- */
-export const LOOKAHEAD_MS = 60;
 
 /** The report tick: activity goes at most once per UI frame. */
 export const REPORT_TICK_MS = 16;

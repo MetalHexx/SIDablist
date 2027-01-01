@@ -24,7 +24,8 @@ import {
   ManualWake,
   settle,
 } from '../testing/doubles.js';
-import { LOOKAHEAD_MS, REPORT_TICK_MS, TIMING_EVERY_MS } from './test-runner.js';
+import { REPORT_TICK_MS, TIMING_EVERY_MS } from './test-runner.js';
+import { LOOKAHEAD_MS } from '../timing/ahead.js';
 
 const WAKE_STEP_MS = 10;
 

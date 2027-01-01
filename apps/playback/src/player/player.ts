@@ -18,9 +18,10 @@ import {
 } from '@sidablist/core';
 import { createDj, createInlineHeavyWork, type Dj, type Wake } from '@sidablist/dj';
 import { createTuneResolver, type TuneIndexer, type TuneStore } from '@sidablist/tunes';
-import { SCHEDULE_AHEAD_MS, type OpenDevice } from '../devices/device-manager.js';
+import type { OpenDevice } from '../devices/device-manager.js';
 import type { PlaybackTimers } from '../runtime/timers.js';
-import { LOOKAHEAD_MS, REPORT_TICK_MS, TIMING_EVERY_MS } from '../test/test-runner.js';
+import { REPORT_TICK_MS, TIMING_EVERY_MS } from '../test/test-runner.js';
+import { LOOKAHEAD_MS, SCHEDULE_AHEAD_MS } from '../timing/ahead.js';
 import { createTimingMeter, type TimingMeter } from '../timing/timing-meter.js';
 
 const DECK = 'player';

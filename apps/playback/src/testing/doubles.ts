@@ -68,6 +68,8 @@ export class ManualTimers implements PlaybackTimers {
 export interface SentPacket {
   readonly bytes: readonly number[];
   readonly timestampMs: number | undefined;
+  /** When it reaches the wire: its timestamp, or, sent at once, when it was sent. */
+  readonly atMs: number;
 }
 
 /**
@@ -94,7 +96,8 @@ export class DoublePort implements NodeMidiPort {
 
   send(bytes: Uint8Array, timestampMs?: number): void {
     if (this.closed) return;
-    const packet: SentPacket = { bytes: Array.from(bytes), timestampMs };
+    const atMs = timestampMs ?? this.time.now();
+    const packet: SentPacket = { bytes: Array.from(bytes), timestampMs, atMs };
     this.sent.push(packet);
     if (timestampMs !== undefined) {
       this.releases.push({
