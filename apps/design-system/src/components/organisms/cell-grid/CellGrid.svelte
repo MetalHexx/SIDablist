@@ -270,12 +270,19 @@
     const indexes = Array.from({ length: Math.max(0, end - start) }, (_, at) => start + at);
     if (activeRow >= 0 && activeRow < start) indexes.unshift(activeRow);
     else if (activeRow >= end && activeRow < rowCount) indexes.push(activeRow);
-    const taken = new Set(indexes.map((index) => lastDrawn.get(index)?.key));
+    const staying = new Set(indexes);
+    // Handed on in the order their rows were drawn: the elements that move then do so as one run.
+    // In another order, Svelte moves every row of the grid, and each move has one laid out again.
+    const freed = [...lastDrawn.values()].filter((row) => !staying.has(row.index));
+    const held = new Set([...lastDrawn.values()].map((row) => row.key));
+    let next = 0;
     let free = 0;
     const drawn = indexes.map((index) => {
       const row = lastDrawn.get(index);
       if (row) return row;
-      while (taken.has(free)) free++;
+      const left = freed[next++];
+      if (left) return { key: left.key, index };
+      while (held.has(free)) free++;
       return { key: free++, index };
     });
     lastDrawn = new Map(drawn.map((row) => [row.index, row]));
@@ -769,12 +776,14 @@
               data-grid-column={column.id}
               data-folded={column.folded ? '' : undefined}
               data-active={activeColumn === column.id ? '' : undefined}
+              data-focused={inside && activeColumn === column.id ? '' : undefined}
               style:--cell-grid-line={column.line}
             >
               {#if column.folded}
                 <div
                   class="drop"
                   data-active={activeColumn === column.id ? '' : undefined}
+                  data-focused={inside && activeColumn === column.id ? '' : undefined}
                   style:--cell-grid-drop="{drop}px"
                   style:--cell-grid-cut="{cutOf(column)}px"
                 >
@@ -843,6 +852,7 @@
               tabindex="-1"
               aria-colindex={column.position}
               aria-selected={isSelected(column.id, row.index)}
+              data-focused={inside && isSelected(column.id, row.index) ? '' : undefined}
               aria-label={cellLabel?.(column.id, row.index)}
               data-grid-place="cell"
               data-grid-column={column.id}
@@ -861,6 +871,9 @@
               aria-colindex={layout.endPosition}
               data-grid-place="row"
               data-active={active?.kind === 'row' && active.row === row.index ? '' : undefined}
+              data-focused={inside && active?.kind === 'row' && active.row === row.index
+                ? ''
+                : undefined}
               style:--cell-grid-line={layout.endLine}
             >
               {@render rowEnd(row.index)}
@@ -1066,8 +1079,9 @@
       inset-block-start: var(--cell-grid-row);
       block-size: var(--size-cell-row);
 
-      /* Not `style`, which doubles the style work. */
-      contain: layout;
+      /* Nothing here may make a row a stacking context, layout containment included. A row's end
+         sticks, and Chromium then gives every row painted after one a compositing layer of its own,
+         which doubles what a redraw of a full grid costs. The cells are contained instead. */
     }
 
     .placed {
@@ -1113,6 +1127,10 @@
     .cell {
       position: relative;
       isolation: isolate;
+
+      /* Its tracks give its size, so nothing in it is laid out or painted on a neighbor's account:
+         without this a scroll of a full grid holds frames. */
+      contain: size layout paint;
       display: grid;
       grid-template: minmax(0, 1fr) / minmax(0, 1fr);
       min-block-size: 0;
@@ -1171,10 +1189,13 @@
       inset: var(--space-cell) var(--space-cell) 0;
     }
 
-    .scroller:focus-within .cell[aria-selected='true']::after,
-    .scroller:focus-within .header[data-active]:not([data-folded])::after,
-    .scroller:focus-within .drop[data-active]::after,
-    .scroller:focus-within .row-end[data-active]::after {
+    /* Said on each ringed place rather than asked of the grid with `:focus-within`, which has
+       Chromium restyle every place drawn whenever focus enters or leaves, and takes frames from a
+       drop and from a menu. */
+    .cell[data-focused]::after,
+    .header[data-focused]:not([data-folded])::after,
+    .drop[data-focused]::after,
+    .row-end[data-focused]::after {
       border-color: var(--foreground);
     }
 

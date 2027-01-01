@@ -6,6 +6,10 @@ export interface BeatOptions {
   readonly steps?: number;
   /** Stop after the last note instead of starting over. */
   readonly ends?: boolean;
+  /** Passes of an idle loop before each play call, about 1,300 cycles each: a tune dear to play. */
+  readonly busy?: number;
+  /** Sweep the first voice's pulse width by a count too long to come round, so no repeat is found. */
+  readonly endless?: boolean;
 }
 
 const LOAD = 0x1000;
@@ -58,13 +62,31 @@ function playRoutine(frames: number, steps: number, ends: boolean): number[] {
   return code;
 }
 
+/** What runs at `at` in place of the play routine, and goes on to it at `play`. */
+function beforePlay(at: number, play: number, busy: number, endless: boolean): number[] {
+  const code: number[] = [];
+  // LDX #busy; LDY #0; DEY; BNE; DEX; BNE
+  if (busy > 0) code.push(0xa2, busy, 0xa0, 0x00, 0x88, 0xd0, 0xfd, 0xca, 0xd0, 0xf8);
+  if (endless) {
+    // The count's two bytes come last: after the 20 bytes that step and use it, and the jump.
+    const low = at + code.length + 23;
+    const high = low + 1;
+    code.push(0xee, ...word(low), 0xd0, 0x03, 0xee, ...word(high));
+    code.push(0xad, ...word(low), 0x8d, ...word(0xd402));
+    code.push(0xad, ...word(high), 0x8d, ...word(0xd403));
+  }
+  code.push(0x4c, ...word(play));
+  if (endless) code.push(0, 0);
+  return code;
+}
+
 /**
  * A PSID v2 with a beat, titled `title`: `steps` notes of `frames` play calls each, over and over.
  * The app's own scan reads its tempo and its repeat. Distinct titles make distinct tunes.
  */
 export function beatSid(
   title: string,
-  { frames = 12, steps = 64, ends = false }: BeatOptions = {},
+  { frames = 12, steps = 64, ends = false, busy = 0, endless = false }: BeatOptions = {},
 ): Uint8Array {
   const init = [
     ...[0xa9, 0x0f, 0x8d, ...word(0xd418)],
@@ -89,6 +111,12 @@ export function beatSid(
     (_, i) => 0x0800 + ((((seed >>> (i % 13)) ^ (i * 2654435761)) >>> 0) % 0x2800),
   );
   code.push(...notes.map((note) => note & 255), ...notes.map((note) => note >> 8));
+  if (busy > 0 || endless) {
+    const at = LOAD + code.length;
+    code.push(...beforePlay(at, initAt + init.length, busy, endless));
+    // The second jump of the table is the play entry.
+    [code[4], code[5]] = word(at);
+  }
 
   const bytes = new Uint8Array(124 + 2 + code.length);
   const view = new DataView(bytes.buffer);

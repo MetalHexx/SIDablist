@@ -979,6 +979,46 @@
 </Story>
 
 <Story
+  name="Scrolled down and back"
+  play={async ({ canvas }) => {
+    const grid = canvas.getByRole('grid');
+    await waitFor(() => expect(grid.querySelector('[data-grid-row]')).not.toBeNull());
+    const body = grid.querySelector('[data-grid-row]')!.parentElement!;
+    const drawn = () => [...body.children].map((row) => row.getAttribute('data-grid-row'));
+    const NOTCH_PX = 100;
+    const removed: Node[] = [];
+    const observer = new MutationObserver((records) =>
+      removed.push(...records.flatMap((record) => [...record.removedNodes])),
+    );
+    observer.observe(body, { childList: true });
+    const over: string[] = [];
+    const max = grid.scrollHeight - grid.clientHeight;
+    const down = Array.from({ length: Math.ceil(max / NOTCH_PX) }, (_, step) => step + 1);
+    const path = [...down, ...down.reverse().slice(1), 0];
+    for (const step of path) {
+      const before = new Set(drawn());
+      const top = grid.scrollTop;
+      grid.scrollTop = step * NOTCH_PX;
+      if (grid.scrollTop === top) continue;
+      for (let frame = 0; frame < 2; frame++) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      const entered = drawn().filter((row) => !before.has(row)).length;
+      // An element removed and still in the page was moved, and each move lays a row out again.
+      const moved = removed.splice(0).filter((node) => node.isConnected).length;
+      if (moved > entered) over.push(`to ${grid.scrollTop}: ${moved} moved, ${entered} entered`);
+    }
+    observer.disconnect();
+    await expect(over).toEqual([]);
+  }}
+>
+  {#snippet template(args)}
+    <!-- The active row is near the top, and stays drawn ahead of the others when out of view. -->
+    {@render between('away', args, { rowCount: 40 })}
+  {/snippet}
+</Story>
+
+<Story
   name="Rows growing under the keyboard"
   play={async ({ canvas }) => {
     const grid = canvas.getByRole('grid');

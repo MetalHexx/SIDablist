@@ -29,11 +29,14 @@
   play={async ({ canvas, canvasElement }) => {
     const pulse = canvas.getByRole('button', { name: 'Pulse' });
     await userEvent.click(pulse);
-    const light = canvasElement.querySelector('[data-flash]');
+    const light = canvasElement.querySelector('[data-flash]')!;
     await expect(light).not.toBeNull();
-    const first = light?.getAttribute('data-flash');
+    const [flash] = light.getAnimations();
+    flash!.finish();
     await userEvent.click(pulse);
-    await expect(light?.getAttribute('data-flash')).not.toBe(first);
+    // Wound back, not replaced: one made for every change would pile up in the page.
+    await expect(light.getAnimations()[0]).toBe(flash);
+    await expect(flash!.playState).toBe('running');
   }}
 >
   {#snippet template(args)}

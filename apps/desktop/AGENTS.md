@@ -42,8 +42,15 @@ process talk directly.
   (gitignored) by `pnpm --filter @live-sid/desktop package`; `build/` holds the placeholder icons.
   `.github/workflows/installers.yml` builds each platform's installer on its own OS and smokes it.
 - `tooling/` — `app-page.mjs` (finds the app's window among Playwright pages; used by `e2e/` and the
-  skill), `log-filter.mjs`, and `measure-browser.mjs` (times the Browser's interactions in the running
-  app over CDP; see `docs/live-sid-browser-performance.md`).
+  skill), `log-filter.mjs`, `measure-browser.mjs` (times the Browser's interactions in the running
+  app over CDP; see `docs/live-sid-browser-performance.md`) and `measure-session.mjs` (launches the
+  built app itself, plays eight decks under a busy screen and holds late frames, launches and drawn
+  frames to their bars; see `docs/live-sid-session-performance.md`). The second imports
+  `e2e/launch.ts` and `e2e/fixtures/beat-sid.ts`, which Node runs by stripping their types: keep
+  them to types that erase. It reads `__liveSidDev` (`session`, `timing`, `resetTiming`,
+  `addFolder`, `snapshot`), the session grid's roles and `data-grid-*` and `data-control`
+  attributes, the Library table's rows, playback's process name and its line saying the priority
+  could not be raised, and `app.getAppMetrics()`.
 - `e2e/` — Playwright driven by Vitest (`pnpm test:e2e`); `launch.ts` is the one way to start the app.
   `session.e2e.spec.ts` plays a set on fake outputs, through the helpers in `session.ts`, on tunes
   from `fixtures/beat-sid.ts`, which have a beat (`fixtures/sid.ts` is silent and has none).
@@ -196,7 +203,8 @@ process talk directly.
   `e2e/session.ts` finds places by them and reads what is heard from
   `__liveSidDev.session.getSnapshot()`. A renamed snapshot member fails its typecheck; a renamed
   attribute, role or hook compiles and fails in the run. Run `pnpm build`, then
-  `pnpm --filter @live-sid/desktop test:e2e`.
+  `pnpm --filter @live-sid/desktop test:e2e`. `tooling/measure-session.mjs` finds them too and runs
+  only by hand, so it breaks unnoticed: run it with `--minutes 1`.
   Detail: [`apps/ui/AGENTS.md`](../ui/AGENTS.md).
 - **Changed how the app is packaged or bundled, a process entry's name, or where the UI builds?**
   `bundle.mjs` names the entries, `main.ts` (`entryOf`, `resolveUiRoot`) names the bundled files and

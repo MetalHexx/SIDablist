@@ -32,10 +32,15 @@
 
 <Story
   name="Default"
-  play={async ({ canvas }) => {
+  play={async ({ canvas, canvasElement }) => {
     const bar = canvas.getByRole('progressbar', { name: 'Scan progress' });
     await expect(bar).toHaveProperty('value', 40);
     await expect(bar).toHaveProperty('max', 100);
+    const track = canvasElement.querySelector('.track')!.getBoundingClientRect();
+    const fill = canvasElement.querySelector('.fill')!;
+    await expect(fill.getBoundingClientRect().right).toBeCloseTo(track.left + 0.4 * track.width, 0);
+    // Moved by its size alone: a transform that changes every frame recomposites the window.
+    await expect(getComputedStyle(fill).transform).toBe('none');
   }}
 />
 
@@ -107,7 +112,7 @@
   play={async ({ canvasElement }) => {
     const track = canvasElement.querySelector('.track')!;
     // The fill runs past the mark, so only the cut in the track sets the two apart.
-    await expect(getComputedStyle(track).maskImage).toContain('linear-gradient');
+    await expect(getComputedStyle(track).clipPath).toContain('polygon');
     await expect(canvasElement.querySelector('.mark')).toBeVisible();
   }}
 >

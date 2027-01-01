@@ -29,9 +29,11 @@
       }
     }
 
+    /* Not `opacity`, which would give every blinking mark a compositing layer of its own. */
     @keyframes blink {
       50% {
-        opacity: 0.25;
+        fill-opacity: 0.25;
+        stroke-opacity: 0.25;
       }
     }
   }

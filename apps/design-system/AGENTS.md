@@ -106,6 +106,14 @@ SvelteKit documentation. Here's how to use the available tools effectively:
   Where a component can hold another of itself, select with `>`.
 - **A popover is anchored by its source.** `showPopover({ source })` is what `position-area` measures
   from; the `anchor` attribute does nothing, and the popover lands in the window's corner.
+- **What is drawn hundreds of times, or moves every frame, is measured in the app,** with
+  `apps/desktop/tooling/measure-session.mjs`. Each of these has cost a full session grid its frames:
+  an animation started anew for every event (they pile up until collected, and every style
+  recalculation walks them); a transform or opacity animated on an element that repeats (a recomposite
+  of the window each frame, or a layer each); a state on a container styling its descendants
+  (`:focus-within .x` restyles every one); a row that is a stacking context before one that sticks
+  (a layer for every row after it); and a keyed `each` that reuses its elements in another order
+  (Svelte moves them all).
 
 ## When a change here ripples
 

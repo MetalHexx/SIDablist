@@ -46,9 +46,11 @@
       }
     }
 
+    /* Not opacity: Chromium gives an element with an opacity animation a layer of its own, and what
+       lies over it more of them, and eight waiting clips then cost a frame its time. */
     @keyframes flash {
       50% {
-        opacity: 0;
+        visibility: hidden;
       }
     }
   }

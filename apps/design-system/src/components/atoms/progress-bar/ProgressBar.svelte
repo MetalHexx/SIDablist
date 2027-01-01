@@ -145,33 +145,44 @@
     }
 
     /* Cut either side of the mark, so that the surface behind edges it: the fill's color, which is
-       the mark's, reads on that surface whatever it is. A mask takes only the alpha of a color. */
+       the mark's, reads on that surface whatever it is. A clip path rather than a mask, which is
+       drawn into a layer of its own and blended, for every marked bar of a grid as it scrolls. */
     .bar[data-marked] > .track {
       --gap-start: calc(
         var(--progress-bar-mark) * (100% - var(--size-accent-line)) - var(--size-line)
       );
       --gap-end: calc(var(--gap-start) + var(--size-accent-line) + 2 * var(--size-line));
 
-      mask-image: linear-gradient(
-        to right,
-        var(--foreground) var(--gap-start),
-        transparent var(--gap-start) var(--gap-end),
-        var(--foreground) var(--gap-end)
+      clip-path: polygon(
+        evenodd,
+        0 0,
+        100% 0,
+        100% 100%,
+        0 100%,
+        0 0,
+        var(--gap-start) 0,
+        var(--gap-start) 100%,
+        var(--gap-end) 100%,
+        var(--gap-end) 0,
+        var(--gap-start) 0
       );
     }
 
-    /* Slid in from the start rather than scaled, which would flatten its round end. */
+    /* Grown by its width, from out of sight behind the track's start so that the end that shows is
+       round. Never by a transform: one that moves every frame has Chromium recomposite the whole
+       window each time, which takes 13 ms of a frame with a grid of clips drawn. */
     .fill {
       display: block;
       block-size: 100%;
+      margin-inline-start: calc(-1 * var(--size-progress));
+      inline-size: calc(var(--progress-bar-fill) * 100% + var(--size-progress));
       border-radius: var(--radius-pill);
       background: currentcolor;
-      transform: translateX(calc((var(--progress-bar-fill) - 1) * 100%));
     }
 
     .bar[data-under-way] > .track > .fill {
+      margin-inline-start: 0;
       inline-size: 25%;
-      transform: none;
       animation: under-way var(--motion-pulse) linear infinite;
     }
 
@@ -183,7 +194,8 @@
         transparent var(--space-cell) var(--space-3)
       );
       opacity: 0.4;
-      transform: none;
+      margin-inline-start: 0;
+      inline-size: auto;
     }
 
     /* Taller than the bar, and standing in the track's cut. */
