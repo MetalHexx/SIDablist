@@ -1,13 +1,16 @@
 <script lang="ts">
   import { keyLabel } from '@live-sid/core';
   import { readControl, type ControlRef } from '@live-sid/core/session';
+  import type { TrackId } from '@live-sid/core/set';
   import {
     CellGrid,
+    ContextMenu,
     DragLayer,
     IconButton,
     TooltipRegion,
     type CellGridPlace,
   } from '@live-sid/design-system';
+  import { tick } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
   import DeckFoot from './parts/DeckFoot.svelte';
   import DeckHeader from './parts/DeckHeader.svelte';
@@ -38,6 +41,22 @@
     grid?.focus();
   }
 
+  /** Opens the menu of what is selected, on the place the keyboard is. */
+  export function openMenu(): void {
+    const at = view.active && grid?.elementOf(view.active);
+    if (!at) return;
+    // The menu gives the focus back to what has it now.
+    focus();
+    view.openMenu(at);
+  }
+
+  /** Puts a track's header in its renaming state. */
+  export async function rename(track: TrackId): Promise<void> {
+    // The unfolding that came with the ask is drawn first, or the grid takes focus from the field.
+    await tick();
+    view.rename(track);
+  }
+
   /** Opens a deck's device list. */
   export function pickDevice(deck: string): void {
     const list = grid?.elementOf({ kind: 'foot', group: deck, stop: 'device' });
@@ -64,8 +83,26 @@
     focus();
   }
 
-  /** Renaming is not wired: the header's double-click does nothing. */
-  function rename(): void {}
+  function menu(place: CellGridPlace, event: MouseEvent): void {
+    // A name being typed keeps its field: the Menu key and a right-click in it open nothing.
+    if (event.target instanceof HTMLInputElement) return;
+    view.aim(place);
+    focus();
+    view.openMenu({ x: event.clientX, y: event.clientY });
+  }
+
+  function choose(id: string, color?: number): void {
+    view.chooseMenu(id, color);
+    // What the menu was opened on may be gone.
+    focus();
+  }
+
+  /** A name field that goes takes the focus with it, which is then the grid's again. */
+  async function takeBackFocus(): Promise<void> {
+    await tick();
+    // Focus that has gone somewhere else stays there.
+    if (document.activeElement === document.body) focus();
+  }
 
   function onfocusin(event: FocusEvent): void {
     view.focusWithin(true);
@@ -80,6 +117,9 @@
   function onfocusout(event: FocusEvent): void {
     const area = event.currentTarget as Element;
     if (!area.contains(event.relatedTarget as Node | null)) view.focusWithin(false);
+    if (event.target instanceof HTMLInputElement && event.relatedTarget === null) {
+      void takeBackFocus();
+    }
   }
 </script>
 
@@ -106,12 +146,12 @@
     <TrackHeader
       name={shown.name}
       color={shown.color}
-      renaming={false}
+      renaming={view.renaming === track}
       control={shown.control}
       platform={view.platform}
       onfold={() => use({ of: 'track', track, control: 'fold' })}
-      onrenamestart={rename}
-      onrename={rename}
+      onrenamestart={() => view.rename(track)}
+      onrename={view.endRename}
     />
   {/if}
 {/snippet}
@@ -147,6 +187,8 @@
   />
 {/snippet}
 
+<svelte:window onpointerdowncapture={view.newPress} />
+
 <div class="host" {@attach show}>
   {#if view.ready}
     <div class="session" data-area="grid" {@attach aim} {onfocusin} {onfocusout}>
@@ -164,8 +206,12 @@
           insertion={view.insertion}
           cellLabel={view.cellLabel}
           onpress={press}
+          onmenu={menu}
           onmove={view.move}
           onfit={view.fit}
+          onresizecolumn={view.resizeColumn}
+          onrestorecolumn={view.restoreColumn}
+          oncancelresize={view.cancelResize}
         >
           {#snippet groupHeader(group: string)}
             {@render deckHeader(view.deck(group), group)}
@@ -219,6 +265,9 @@
   {/if}
   {#if view.ghost}
     <DragLayer {...view.ghost} />
+  {/if}
+  {#if view.menu}
+    <ContextMenu {...view.menu} onselect={choose} onclose={view.closeMenu} />
   {/if}
   <span class="visually-hidden" role="status">{view.announcement}</span>
 </div>

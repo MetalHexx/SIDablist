@@ -88,6 +88,12 @@
         if (ask.area === 'session') sessionGrid?.focus();
         else if (ask.area === 'library') focusLibrary();
         break;
+      case 'menu':
+        sessionGrid?.openMenu();
+        break;
+      case 'rename':
+        await sessionGrid?.rename(ask.track);
+        break;
       case 'devices':
         sessionGrid?.pickDevice(ask.deck);
         break;

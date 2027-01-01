@@ -1,6 +1,7 @@
 /**
  * Session View's controller: the session's snapshot as what the grid draws, and what a press or a
- * key on the grid asks of the session.
+ * key on the grid asks of the session. It holds what the session has not heard of yet: the open
+ * menu, the name being typed and the width being dragged.
  */
 import { untrack } from 'svelte';
 import { tuneId, type Platform, type TuneFacts, type TuneSelection } from '@live-sid/core';
@@ -9,6 +10,7 @@ import {
   controlName,
   controlState,
   deckFace,
+  menuOf,
   rowFace,
   type ClipFace,
   type ControlName,
@@ -30,6 +32,8 @@ import {
   isSelected,
   lastFilledRow,
   placedClips,
+  resizeEveryTrack,
+  resizeTrack,
   type ClipId,
   type ColorPlace,
   type Cursor,
@@ -46,6 +50,7 @@ import {
   type CellGridMove,
   type CellGridPlace,
   type Live,
+  type MenuEntry,
 } from '@live-sid/design-system';
 import { announce } from './announce.js';
 import { createDragging, type DragGrid, type Ghost } from './drag.svelte.js';
@@ -110,6 +115,14 @@ export interface ShownRow {
   readonly control: ControlName;
 }
 
+/** The open context menu, as `ContextMenu` takes it. */
+export interface ShownMenu {
+  readonly label: string;
+  readonly entries: readonly MenuEntry[];
+  /** The pointer, or the element a key opened the menu on. */
+  readonly at: { readonly x: number; readonly y: number } | HTMLElement;
+}
+
 /**
  * Each of `clip`, `track`, `deck` and `row` answers with the object it answered with last for as
  * long as nothing in it changed, so that only what changed is drawn again.
@@ -129,6 +142,10 @@ export interface SessionView {
   readonly ghost: Ghost | null;
   /** Where a dragged track or deck would land. */
   readonly insertion: CellGridInsertion | null;
+  /** Null while no menu is open. Replacing the arrangement closes it. */
+  readonly menu: ShownMenu | null;
+  /** The track whose header takes its name; null while none does. */
+  readonly renaming: TrackId | null;
   isSelected(column: string, row: number): boolean;
   /** Whether what is dragged would fill the slot. */
   isTarget(column: string, row: number): boolean;
@@ -141,7 +158,7 @@ export interface SessionView {
   press(place: CellGridPlace, event: PointerEvent): void;
   /** Follows a press on a tune outside the grid, which a drag carries onto a slot. */
   grabTune(tune: TuneSelection, event: PointerEvent): void;
-  /** The grid drags aim at. The returned function calls off a drag and lets the grid go. */
+  /** The grid drags aim at. The returned function calls off what runs and lets the grid go. */
   mount(grid: DragGrid): () => void;
   /** A button of a clip was pressed. */
   useSlot(column: string, row: number, control: SlotControl): void;
@@ -154,6 +171,27 @@ export interface SessionView {
   fit(rows: number): void;
   move(move: CellGridMove, extend: boolean): void;
   use(control: ControlRef, value?: number): void;
+  /** Takes the cursor to a place about to show its menu, keeping a selection it is part of. */
+  aim(place: CellGridPlace): void;
+  /** Opens the menu of what is selected; nothing where that has none. */
+  openMenu(at: ShownMenu['at']): void;
+  closeMenu(): void;
+  /** An item of the menu was chosen, or with `color` one of its swatches. */
+  chooseMenu(id: string, color?: number): void;
+  rename(track: TrackId): void;
+  /** The renaming is over: the name to keep, or null when it was given up. */
+  endRename(name: string | null): void;
+  /**
+   * A column's grip was dragged to `width`, which with Alt is every open track's. The session hears
+   * of the `final` one alone.
+   */
+  resizeColumn(column: string, width: number, final: boolean, modifiers: { alt: boolean }): void;
+  /** The grip gave its drag up. */
+  cancelResize(): void;
+  /** A column's grip was double-clicked. */
+  restoreColumn(column: string): void;
+  /** The pointer went down, so a grip's next report is of a new drag. */
+  newPress(): void;
 }
 
 const DECK_CONTROLS: readonly DeckControl[] = DECK_CONTROL_ROWS.flat();
@@ -208,6 +246,27 @@ function toCursor(place: CellGridPlace): Cursor {
   }
 }
 
+function menuFor(
+  snapshot: SessionSnapshot,
+  platform: Platform,
+  at: ShownMenu['at'],
+): ShownMenu | null {
+  const menu = menuOf(snapshot, platform);
+  if (menu === null) return null;
+  const items = menu.items.map(({ action, label, shortcut, enabled }): MenuEntry => {
+    return { kind: 'item', id: action, label, shortcut, disabled: !enabled };
+  });
+  const swatches: readonly MenuEntry[] = menu.colors
+    ? [
+        { kind: 'separator' },
+        { kind: 'swatches', id: 'color', label: 'Color', value: menu.colors.current },
+      ]
+    : [];
+  const { at: on } = snapshot.selection.cursor;
+  const label = on === 'track' ? 'Track' : on === 'deck' ? 'Deck' : 'Clip';
+  return { label, entries: [...items, ...swatches], at };
+}
+
 function held<T>(found: T | null, id: string): T {
   if (found === null) throw new Error(`the set does not hold ${id}`);
   return found;
@@ -240,6 +299,16 @@ export function createSessionView(session: Session, options: { platform: Platfor
   let fitted = $state(0);
   let pointed = $state<number | null>(null);
   let within = $state(false);
+  let menu = $state.raw<ShownMenu | null>(null);
+  let renaming = $state.raw<{ readonly track: TrackId; readonly release: () => void } | null>(null);
+  let sizing = $state.raw<{
+    readonly track: TrackId;
+    readonly width: number;
+    readonly alt: boolean;
+    readonly release: () => void;
+  } | null>(null);
+  /** An undo ended the resize, and the grip's own drag still runs. */
+  let abandoned = false;
 
   function take(): void {
     const next = session.getSnapshot();
@@ -247,6 +316,7 @@ export function createSessionView(session: Session, options: { platform: Platfor
     const said = announce(last, next);
     if (said !== '') announcement = said;
     note(next);
+    if (next.set.arranged !== last.set.arranged) menu = null;
     last = next;
     snapshot = next;
   }
@@ -273,10 +343,17 @@ export function createSessionView(session: Session, options: { platform: Platfor
   const keepDeck = keeper<string, ShownDeck>();
   const keepRow = keeper<number, ShownRow>();
 
+  /** The arrangement as it would be, were the dragged grip let go now. */
+  const sized = $derived.by(() => {
+    if (sizing === null) return arranged;
+    const { track, width, alt } = sizing;
+    return alt ? resizeEveryTrack(arranged, width) : resizeTrack(arranged, track, width);
+  });
+
   const groups = $derived(
     keepGroups(
       'groups',
-      arranged.decks.map((deck) => ({
+      sized.decks.map((deck) => ({
         id: deck.id,
         label: `Deck ${deck.number}`,
         minWidth: DECK_MIN_WIDTH,
@@ -456,6 +533,46 @@ export function createSessionView(session: Session, options: { platform: Platfor
     session.select(slot, extend ? 'range' : 'only');
   }
 
+  function rename(track: TrackId): void {
+    if (renaming !== null) return;
+    renaming = { track, release: session.holdGesture(() => endRename(null)) };
+  }
+
+  function endRename(name: string | null): void {
+    if (renaming === null) return;
+    const { track, release } = renaming;
+    renaming = null;
+    release();
+    if (name !== null) session.renameTrack(track, name);
+  }
+
+  function endResize(): void {
+    sizing?.release();
+    sizing = null;
+  }
+
+  function resizeColumn(
+    column: string,
+    width: number,
+    final: boolean,
+    { alt }: { alt: boolean },
+  ): void {
+    if (abandoned) return;
+    if (final) {
+      endResize();
+      if (alt) session.resizeEveryTrack(width);
+      else session.resizeTrack(column, width);
+      return;
+    }
+    const release =
+      sizing?.release ??
+      session.holdGesture(() => {
+        endResize();
+        abandoned = true;
+      });
+    sizing = { track: column, width, alt, release };
+  }
+
   return {
     platform,
     motion,
@@ -483,6 +600,12 @@ export function createSessionView(session: Session, options: { platform: Platfor
     get insertion() {
       return drag.insertion;
     },
+    get menu() {
+      return menu;
+    },
+    get renaming() {
+      return renaming?.track ?? null;
+    },
     isSelected: (column, at) => isSelected(selection, { track: column, row: at }),
     isTarget: (column, at) => drag.isTarget(column, at),
     cellLabel(column, at) {
@@ -500,6 +623,9 @@ export function createSessionView(session: Session, options: { platform: Platfor
       sheet = grid;
       return () => {
         drag.cancel();
+        endResize();
+        endRename(null);
+        menu = null;
         sheet = null;
       };
     },
@@ -519,5 +645,25 @@ export function createSessionView(session: Session, options: { platform: Platfor
     },
     move,
     use,
+    aim: (place) => session.aim(toCursor(place)),
+    openMenu(at) {
+      menu = menuFor(session.getSnapshot(), platform, at);
+    },
+    closeMenu() {
+      menu = null;
+    },
+    chooseMenu(id, color) {
+      // An item's id is the action it was made from.
+      if (color === undefined) session.act(id as SessionAction);
+      else session.color(color);
+    },
+    rename,
+    endRename,
+    resizeColumn,
+    cancelResize: endResize,
+    restoreColumn: (column) => session.resetTrackWidth(column),
+    newPress() {
+      abandoned = false;
+    },
   };
 }

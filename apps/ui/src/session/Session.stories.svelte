@@ -189,6 +189,49 @@
   const nameAt = ({ arranged, track }: Stage, place: number, row: number) =>
     clipAt(arranged(), { track: track(place), row })?.name;
 
+  /** The names of an open menu's items, its swatches aside. */
+  const items = (menu: HTMLElement) =>
+    within(menu)
+      .queryAllByRole('menuitem')
+      .map((item) => item.querySelector('span')?.textContent);
+
+  const rightClick = (user: User, target: Element) =>
+    user.pointer({ keys: '[MouseRight]', target, coords: coords(centre(target)) });
+
+  const colorAt = ({ arranged, track }: Stage, place: number, row: number) =>
+    clipAt(arranged(), { track: track(place), row })?.color;
+
+  const undo = (user: User) => user.keyboard('{Control>}z{/Control}');
+
+  /** A track's header, its name field and the grip that resizes it. */
+  function headers({ canvas, arranged, track }: Stage) {
+    const header = (name: string) => canvas.getByRole('columnheader', { name });
+    return {
+      header,
+      field: () => canvas.getByRole('textbox', { name: 'Track name' }),
+      noField: () => expect(canvas.queryByRole('textbox', { name: 'Track name' })).toBeNull(),
+      grip: (name: string) => canvas.getByRole('separator', { name: `Resize ${name}` }),
+      name: (place: number) => findTrack(arranged(), track(place))!.track.name,
+      widths: () => allTracks(arranged()).map(({ width }) => width),
+      shown: (name: string) => Math.round(box(header(name)).width),
+    };
+  }
+
+  /** Presses on a grip and drags it `by` pixels across, and keeps the button held. */
+  async function dragGrip(user: User, grip: Element, by: number) {
+    const from = centre(grip);
+    const to = coords({ x: from.x + by, y: from.y });
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: grip, coords: coords(from) },
+      { target: grip, coords: to },
+    ]);
+    return {
+      move: (more: number) =>
+        user.pointer({ target: grip, coords: coords({ x: from.x + more, y: from.y }) }),
+      release: () => user.pointer({ keys: '[/MouseLeft]', target: grip }),
+    };
+  }
+
   /** Selects Commando and Monty on the Run, one below the other in the first track. */
   async function selectTwo(user: User, { cell }: Stage) {
     await user.click(within(cell(0, 0)).getByText('Commando'));
@@ -914,5 +957,256 @@
     );
     await playing(1);
     off();
+  }}
+/>
+
+<Story
+  template={app}
+  name="The menu of each thing on the grid"
+  loaders={over(mix)}
+  play={async ({ canvasElement, loaded }) => {
+    const shown = stage(canvasElement, loaded);
+    const { canvas, cell, arranged, playing } = shown;
+    const { header } = headers(shown);
+    const user = userEvent.setup();
+    await playing(2);
+
+    /** Right-clicks, reads the menu and leaves it. */
+    async function menuOn(target: Element, label: string, expected: readonly string[]) {
+      await rightClick(user, target);
+      const menu = await canvas.findByRole('menu', { name: label });
+      await expect(items(menu)).toEqual(expected);
+      return menu;
+    }
+    async function leave() {
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(canvas.queryByRole('menu')).toBeNull());
+    }
+
+    const clip = ['Cut', 'Copy', 'Paste', 'Duplicate', 'Delete'];
+    const ofClip = await menuOn(cell(0, 0), 'Clip', clip);
+    await expect(within(ofClip).getByRole('menuitem', { name: 'Paste' })).toBeDisabled();
+    await expect(within(ofClip).getByRole('group', { name: 'Color' })).toBeVisible();
+    await leave();
+    await expect(cell(0, 0)).toHaveFocus();
+
+    const empty = await menuOn(cell(0, 2), 'Clip', ['Paste']);
+    await expect(within(empty).queryByRole('group', { name: 'Color' })).toBeNull();
+    await leave();
+
+    await menuOn(header('Track 1'), 'Track', ['Rename', 'Duplicate', 'Fold', 'Delete']);
+    await leave();
+    await expect(header('Track 1')).toHaveFocus();
+
+    const ofDeck = await menuOn(header('Deck 1'), 'Deck', ['Add track', 'Delete']);
+    await expect(within(ofDeck).queryByRole('group', { name: 'Color' })).toBeNull();
+    const before = arranged();
+    await user.click(within(ofDeck).getByRole('menuitem', { name: 'Add track' }));
+    await waitFor(() => expect(arranged().decks[0]!.tracks).toHaveLength(3));
+    await waitFor(() =>
+      expect(shown.grid()).toContainElement(document.activeElement as HTMLElement),
+    );
+    await undo(user);
+    await waitFor(() => expect(arranged()).toEqual(before));
+
+    await rightClick(user, canvas.getByRole('button', { name: /^Launch row 1$/ }));
+    await expect(canvas.queryByRole('menu')).toBeNull();
+  }}
+/>
+
+<Story
+  template={app}
+  name="A color for a selection of three"
+  loaders={over(mix)}
+  play={async ({ canvasElement, loaded }) => {
+    const shown = stage(canvasElement, loaded);
+    const { canvas, cell, arranged, playing } = shown;
+    const user = userEvent.setup();
+    await playing(2);
+    await user.click(within(cell(0, 0)).getByText('Commando'));
+    await user.keyboard('{Shift>}');
+    await user.click(within(cell(1, 3)).getByText('Wizball'));
+    await user.keyboard('{/Shift}');
+    const selected = () => canvas.queryAllByRole('gridcell', { selected: true });
+    await waitFor(() => expect(selected()).toHaveLength(8));
+    const before = arranged();
+
+    await rightClick(user, cell(0, 1));
+    const menu = await canvas.findByRole('menu', { name: 'Clip' });
+    await expect(selected()).toHaveLength(8);
+    await user.click(within(menu).getByRole('menuitemradio', { name: 'Blue 2' }));
+
+    const colors = () => [colorAt(shown, 0, 0), colorAt(shown, 0, 1), colorAt(shown, 1, 3)];
+    await waitFor(() => expect(colors()).toEqual([23, 23, 23]));
+    await expect(colorAt(shown, 0, 6)).toBe(
+      clipAt(before, { track: shown.track(0), row: 6 })!.color,
+    );
+    await undo(user);
+    await waitFor(() => expect(arranged()).toEqual(before));
+  }}
+/>
+
+<Story
+  template={app}
+  name="A menu from the keyboard"
+  loaders={over(at(mix, slot(0, 0)))}
+  play={async ({ canvasElement, loaded }) => {
+    const shown = stage(canvasElement, loaded);
+    const { canvas, cell, arranged, playing, enter } = shown;
+    const user = userEvent.setup();
+    await playing(2);
+    await enter();
+    const before = arranged();
+
+    await user.keyboard('{Shift>}{F10}{/Shift}');
+    const menu = await canvas.findByRole('menu', { name: 'Clip' });
+    await expect(within(menu).getByRole('menuitem', { name: 'Cut' })).toHaveFocus();
+    await expect(box(menu).top).toBeGreaterThanOrEqual(box(cell(0, 0)).bottom);
+    // Down past the last item is the swatches, on the clip's own color.
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}');
+    await expect(document.activeElement).toHaveAttribute('aria-checked', 'true');
+    const color = colorAt(shown, 0, 0)!;
+    await user.keyboard('{ArrowRight}{Enter}');
+    await waitFor(() => expect(colorAt(shown, 0, 0)).toBe(color + 1));
+    await waitFor(() => expect(cell(0, 0)).toHaveFocus());
+    await undo(user);
+    await waitFor(() => expect(arranged()).toEqual(before));
+
+    await user.keyboard('{ContextMenu}');
+    await canvas.findByRole('menu', { name: 'Clip' });
+    // The set is replaced beneath the menu, which closes.
+    shown.core.session.resizeTrack(shown.track(0), 300);
+    await waitFor(() => expect(canvas.queryByRole('menu')).toBeNull());
+    await waitFor(() => expect(cell(0, 0)).toHaveFocus());
+  }}
+/>
+
+<Story
+  template={app}
+  name="A track renamed in place"
+  loaders={over(at(mix, slot(0, 0)))}
+  play={async ({ canvasElement, loaded }) => {
+    const shown = stage(canvasElement, loaded);
+    const { canvas, cell, arranged, playback, playing, enter } = shown;
+    const { header, field, noField, name } = headers(shown);
+    const user = userEvent.setup();
+    await playing(2);
+    await enter();
+    const before = arranged();
+    const undone = async () => {
+      await undo(user);
+      await waitFor(() => expect(arranged()).toEqual(before));
+    };
+
+    // Ctrl+R on a slot names its track. Space and the grid's letters are only typed.
+    await user.keyboard('{Control>}r{/Control}');
+    await waitFor(() => expect(field()).toHaveFocus());
+    await user.keyboard('{Control>}a{/Control}Up 0 u');
+    await expect(field()).toHaveValue('Up 0 u');
+    await rightClick(user, field());
+    await expect(canvas.queryByRole('menu')).toBeNull();
+    await expect(field()).toHaveFocus();
+    await expect(playback.playing()).toHaveLength(2);
+    await expect(arranged()).toBe(before);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(name(0)).toBe('Up 0 u'));
+    await noField();
+    await waitFor(() => expect(cell(0, 0)).toHaveFocus());
+    await undone();
+
+    await user.dblClick(within(header('Track 1')).getByText('Track 1'));
+    await waitFor(() => expect(field()).toHaveFocus());
+    await user.keyboard('{Control>}a{/Control}Bass');
+    await user.click(within(cell(1, 3)).getByText('Wizball'));
+    await waitFor(() => expect(name(0)).toBe('Bass'));
+    await noField();
+    await waitFor(() => expect(cell(1, 3)).toHaveFocus());
+    await undone();
+
+    await rightClick(user, header('Track 2'));
+    await user.click(await canvas.findByRole('menuitem', { name: 'Rename' }));
+    await waitFor(() => expect(field()).toHaveFocus());
+    await user.keyboard('{Control>}a{/Control}Nothing{Escape}');
+    await noField();
+    await expect(name(1)).toBe('Track 2');
+    await expect(arranged()).toBe(before);
+    await waitFor(() => expect(header('Track 2')).toHaveFocus());
+
+    // A folded track is unfolded to be named.
+    await user.keyboard('u');
+    await waitFor(() => expect(findTrack(arranged(), shown.track(1))!.track.folded).toBe(true));
+    await user.keyboard('{Control>}r{/Control}');
+    await waitFor(() => expect(field()).toHaveFocus());
+    await user.keyboard('{Escape}');
+    await noField();
+    await waitFor(() => expect(header('Track 2')).toHaveFocus());
+
+    // The undo of a shell's menu gives the name up too.
+    await user.keyboard('{Control>}r{/Control}');
+    await waitFor(() => expect(field()).toHaveFocus());
+    shown.core.dispatch('edit.undo');
+    await waitFor(noField);
+    await waitFor(() => expect(header('Track 2')).toHaveFocus());
+  }}
+/>
+
+<Story
+  template={app}
+  name="Tracks resized"
+  loaders={over(mix)}
+  play={async ({ canvasElement, loaded }) => {
+    const shown = stage(canvasElement, loaded);
+    const { arranged, playing } = shown;
+    const { grip, widths, shown: width } = headers(shown);
+    const user = userEvent.setup();
+    await playing(2);
+    const before = arranged();
+    const undone = async () => {
+      await undo(user);
+      await waitFor(() => expect(arranged()).toEqual(before));
+    };
+
+    let held = await dragGrip(user, grip('Track 1'), 80);
+    await waitFor(() => expect(width('Track 1')).toBe(300));
+    await expect(arranged()).toBe(before);
+    await held.release();
+    await waitFor(() => expect(widths()).toEqual([300, 220, 220, 220, 220]));
+    await undone();
+
+    // Deck 1's two tracks go no narrower than their deck allows, and deck 2's three no narrower
+    // than a track does.
+    await user.keyboard('{Alt>}');
+    held = await dragGrip(user, grip('Track 1'), -400);
+    await waitFor(() => expect(width('Track 3')).toBe(120));
+    await expect(arranged()).toBe(before);
+    await held.release();
+    await user.keyboard('{/Alt}');
+    await waitFor(() => expect(widths()).toEqual([120, 120, 120, 120, 120]));
+    await undone();
+
+    held = await dragGrip(user, grip('Track 2'), 60);
+    await held.release();
+    await waitFor(() => expect(widths()[1]).toBe(280));
+    const wide = arranged();
+    await user.dblClick(grip('Track 2'));
+    await waitFor(() => expect(widths()[1]).toBe(220));
+    await undo(user);
+    await waitFor(() => expect(arranged()).toEqual(wide));
+    await undone();
+
+    // Escape gives the drag up, and so does an undo, whose grip drags on unheard.
+    for (const key of ['{Escape}', '{Control>}z{/Control}']) {
+      held = await dragGrip(user, grip('Track 1'), 80);
+      await waitFor(() => expect(width('Track 1')).toBe(300));
+      await user.keyboard(key);
+      await waitFor(() => expect(width('Track 1')).toBe(220));
+      await held.move(120);
+      await expect(width('Track 1')).toBe(220);
+      await held.release();
+      await expect(arranged()).toBe(before);
+    }
+    held = await dragGrip(user, grip('Track 1'), 40);
+    await held.release();
+    await waitFor(() => expect(widths()[0]).toBe(260));
   }}
 />

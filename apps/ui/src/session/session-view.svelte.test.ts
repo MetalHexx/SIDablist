@@ -329,3 +329,89 @@ describe('a move', () => {
     expect(cursor()).toEqual({ at: 'track', track: slot(0, 0).track });
   });
 });
+
+describe('a menu', () => {
+  it('closes when the arrangement is replaced beneath it, and not for a mute', async () => {
+    await open(mix());
+    view.aim(cell(0, 0));
+    view.openMenu({ x: 0, y: 0 });
+    session().use(`deck/${decks()[0]!.id}/mute`);
+    await settle();
+    expect(view.menu).not.toBeNull();
+
+    session().resetTrackWidth(slot(0, 0).track);
+    session().resizeTrack(slot(0, 0).track, 300);
+    await settle();
+    expect(view.menu).toBeNull();
+  });
+});
+
+describe('a renaming', () => {
+  it('reaches the session once, and an abandoned one not at all', async () => {
+    await open(mix());
+    const track = slot(0, 0).track;
+    const name = () => view.track(track).name;
+
+    view.rename(track);
+    view.endRename('Bass');
+    // The field that goes can report a second end.
+    view.endRename('Drums');
+    await settle();
+    expect(name()).toBe('Bass');
+
+    view.rename(track);
+    session().act('edit.undo');
+    expect(view.renaming).toBeNull();
+    view.endRename('Drums');
+    await settle();
+    expect(name()).toBe('Bass');
+
+    session().act('edit.undo');
+    await settle();
+    expect(name()).toBe('Track 1');
+  });
+});
+
+describe('a resize', () => {
+  const widths = () => view.groups.flatMap((group) => group.columns.map((column) => column.width));
+  const stored = () => decks().flatMap((deck) => deck.tracks.map((track) => track.width));
+  const plain = { alt: false };
+
+  it('is shown while it is dragged and is one step of undo once let go', async () => {
+    await open(mix());
+    const track = slot(0, 0).track;
+    const before = snapshot().set.arranged;
+    view.resizeColumn(track, 200, false, plain);
+    view.resizeColumn(track, 40, false, plain);
+    expect(widths()[0]).toBe(TRACK_WIDTH.min);
+    expect(snapshot().set.arranged).toBe(before);
+
+    view.resizeColumn(track, 160, true, plain);
+    await settle();
+    expect(stored()[0]).toBe(160);
+    session().act('edit.undo');
+    await settle();
+    expect(snapshot().set.arranged).toEqual(before);
+    expect(snapshot().canUndo).toBe(false);
+  });
+
+  it('given up by an undo hears nothing more of that drag', async () => {
+    await open(mix());
+    const track = slot(0, 0).track;
+    const before = snapshot().set.arranged;
+    view.resizeColumn(track, 300, false, { alt: true });
+    expect(widths()).toEqual([300, 300, 300, 300, 300]);
+
+    session().act('edit.undo');
+    view.resizeColumn(track, 320, false, plain);
+    view.resizeColumn(track, 320, true, plain);
+    await settle();
+    expect(widths()).toEqual(stored());
+    expect(snapshot().set.arranged).toBe(before);
+
+    view.newPress();
+    view.resizeColumn(track, 320, true, plain);
+    await settle();
+    expect(stored()[0]).toBe(320);
+  });
+});
