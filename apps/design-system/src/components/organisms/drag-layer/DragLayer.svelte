@@ -38,6 +38,19 @@
 </div>
 
 <style>
+  /* They move every frame of a drag: not inherited, so that only the ghost is restyled. */
+  @property --drag-x {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0;
+  }
+
+  @property --drag-y {
+    syntax: '<length>';
+    inherits: false;
+    initial-value: 0;
+  }
+
   @layer components {
     /* The whole window, without the box the browser gives a popover. */
     .layer {

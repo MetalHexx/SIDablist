@@ -56,6 +56,8 @@
     'changed',
     'inside',
     'menu',
+    'restored',
+    'unloaded',
   ] as const;
   type Key = (typeof KEYS)[number];
 
@@ -260,11 +262,14 @@
       foot: { kind: 'foot', group: 'first', stop: 'clear' },
       disabled: cellAt('alpha', 1),
       rowEnd: { kind: 'row', row: 1 },
+      restored: cellAt('alpha', 200),
+      unloaded: cellAt('alpha', 200),
     };
   }
 
   let places = $state(initialPlaces());
   let grown = $state(10);
+  let loaded = $state(0);
   let anchor = $state<Cell | null>(null);
   let changed = $state(false);
   let pushed = $state(false);
@@ -541,6 +546,7 @@
   {/snippet}
   <div class="stage" data-narrow={options.narrow ? '' : undefined}>
     <CellGrid
+      bind:this={sheet}
       label={args.label}
       groups={options.groups ?? GROUPS}
       rowCount={options.rowCount ?? ROWS}
@@ -734,6 +740,13 @@
     await expect(canvas.getAllByRole('row')).toHaveLength(atTop + 1);
     await expect(canvas.getByRole('gridcell', { name: 'C1 1' })).toBeInTheDocument();
 
+    // The head and the foot have stayed at the edges of the view.
+    const lines = canvas.getAllByRole('row');
+    await expect(Math.abs(box(lines[0]!).top - box(grid).top)).toBeLessThan(1);
+    await expect(
+      Math.abs(box(lines.at(-1)!).bottom - (box(grid).top + grid.clientHeight)),
+    ).toBeLessThan(1);
+
     // A row's offset reaches nothing inside it, or scrolling would restyle every cell.
     const row = far.closest('[role="row"]')!;
     await expect(getComputedStyle(row).getPropertyValue('--cell-grid-row')).toBe(
@@ -746,6 +759,40 @@
 >
   {#snippet template(args)}
     {@render harness('long', args, { groups: LONG, rowCount: 400 })}
+  {/snippet}
+</Story>
+
+<Story
+  name="Mounted away from the top"
+  play={async ({ canvas }) => {
+    const grid = canvas.getByRole('grid');
+    const saved = await canvas.findByRole('gridcell', { name: 'Alpha 201' });
+    await waitFor(() => expect(inView(grid, saved)).toBe(true));
+    await expect(saved).not.toHaveFocus();
+    await userEvent.click(canvas.getByRole('button', { name: 'Focus' }));
+    await expect(saved).toHaveFocus();
+  }}
+>
+  {#snippet template(args)}
+    <Button size="sm" variant="outline" onclick={() => sheet?.focus()}>Focus</Button>
+    {@render harness('restored', args, { rowCount: 400 })}
+  {/snippet}
+</Story>
+
+<Story
+  name="Mounted before its rows"
+  play={async ({ canvas, args }) => {
+    const grid = canvas.getByRole('grid');
+    // Measured while the row `active` names is not there yet.
+    await waitFor(() => expect(args.onfit).toHaveBeenCalled());
+    await userEvent.click(canvas.getByRole('button', { name: 'Load' }));
+    const saved = await canvas.findByRole('gridcell', { name: 'Alpha 201' });
+    await waitFor(() => expect(inView(grid, saved)).toBe(true));
+  }}
+>
+  {#snippet template(args)}
+    <Button size="sm" variant="outline" onclick={() => (loaded = 400)}>Load</Button>
+    {@render harness('unloaded', args, { rowCount: loaded })}
   {/snippet}
 </Story>
 
@@ -1080,7 +1127,7 @@
   {#snippet columnName(column: string)}
     <span>{headingOf(column, options.groups ?? GROUPS)}</span>
   {/snippet}
-  <div class="stage">
+  <div class="stage" data-narrow={options.narrow ? '' : undefined}>
     <CellGrid
       bind:this={sheet}
       label={args.label}
@@ -1174,6 +1221,35 @@
 >
   {#snippet template(args)}
     {@render dragging(args, { rowCount: 200 })}
+  {/snippet}
+</Story>
+
+<Story
+  name="Held at the side edges"
+  play={async ({ canvas }) => {
+    const grid = canvas.getByRole('grid');
+    const alpha = canvas.getByRole('gridcell', { name: 'Alpha 1' });
+    await waitFor(() => expect(canvas.getByRole('gridcell', { name: 'Alpha 3' })).toBeVisible());
+    // Short of the row ends, which take no part in the edge.
+    const right = box(canvas.getAllByRole('rowheader')[0]!).left - 8;
+    const { y } = centre(canvas.getByRole('gridcell', { name: 'Alpha 3' }));
+
+    const held = await pickUp(alpha, { x: right, y });
+    await waitFor(() => expect(grid.scrollLeft).toBeGreaterThan(0), { timeout: 5000 });
+    await held.moveTo({ x: box(grid).left + 8, y });
+    await waitFor(() => expect(grid.scrollLeft).toBe(0), { timeout: 5000 });
+    await held.release();
+
+    // A column is carried across only, even from near the bottom edge.
+    const header = canvas.getByRole('columnheader', { name: 'Alpha' });
+    const carried = await pickUp(header, { x: right, y: bottomEdge(grid) });
+    await waitFor(() => expect(grid.scrollLeft).toBeGreaterThan(100), { timeout: 5000 });
+    await expect(grid.scrollTop).toBe(0);
+    await carried.release();
+  }}
+>
+  {#snippet template(args)}
+    {@render dragging(args, { groups: WIDE, narrow: true })}
   {/snippet}
 </Story>
 

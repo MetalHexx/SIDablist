@@ -123,6 +123,14 @@
     const ghost = await ghostOf(canvasElement, 'move');
     await expect(within(ghost).getByText('+2')).toBeVisible();
     await expect(box(ghost).width).toBe(260);
+
+    // The position reaches nothing inside the ghost, or a drag would restyle all of it.
+    for (const property of ['--drag-x', '--drag-y']) {
+      await expect(getComputedStyle(ghost).getPropertyValue(property)).toBe(`${AT}px`);
+      await expect(getComputedStyle(ghost.firstElementChild!).getPropertyValue(property)).toBe(
+        '0px',
+      );
+    }
   }}
 />
 

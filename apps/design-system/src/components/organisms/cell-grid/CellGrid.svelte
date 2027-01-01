@@ -522,18 +522,21 @@
 
   /** Where the scroller is to move once the next draw is in. */
   let aimed: { top: number; left: number } | undefined;
-  let aimedKey = untrack(() => activeKey);
+  /** The `active` last aimed at; none until one could be. */
+  let aimedKey: string | undefined;
 
   /**
-   * When `active` changes, works out where to scroll before anything is drawn and sets what the
-   * window is computed from, so that one draw has the rows that will be in view.
+   * At the first measured draw and whenever `active` changes, works out where to scroll before
+   * anything is drawn and sets what the window is computed from, so that one draw has the rows that
+   * will be in view.
    */
   function aim() {
-    if (activeKey === aimedKey) return;
+    // Unmeasured, every place looks out of view, and a canvas short of the row cannot scroll to it:
+    // either way the aim waits.
+    if (!measured || activeRow >= rowCount || activeKey === aimedKey) return;
     aimedKey = activeKey;
     untrack(() => {
-      // Unmeasured, every place looks out of view.
-      if (!active || !scroller || !measured) return;
+      if (!active || !scroller) return;
       aimed = scrollFor(active, scroller);
       scrollTop = aimed.top;
       scrollLeft = aimed.left;
@@ -568,6 +571,8 @@
   /** Moves the scroller only after the draw: before it, a canvas yet to grow would clamp it. */
   const scrollToAimed: Attachment<HTMLElement> = (node) => {
     void activeKey;
+    void measured;
+    void rowCount;
     if (!aimed) return;
     node.scrollTop = aimed.top;
     node.scrollLeft = aimed.left;
