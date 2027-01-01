@@ -1,13 +1,15 @@
 # core (Live SID)
 
 The framework-free core of Live SID: the model, the key map, the layout and device rules, the
-device-type interface and the message contract the UI shares with the playback and storage
-processes. It knows no DOM, no Electron and no make of hardware.
+device-type interface, the set being performed and the message contract the UI shares with the
+playback and storage processes. It knows no DOM, no Electron and no make of hardware.
 
 ## How it works
 
-The public surface is `src/index.ts`. `./testing` is a separate subpath (see `package.json`'s
-`exports`), so production code never pulls in a test double.
+The public surface is `src/index.ts`, with subpaths beside it (see `package.json`'s `exports`).
+`./testing` is separate so production code never pulls in a test double. `./set` and `./session`
+hold the set and the session: the root re-exports nothing of either, though `AppCore.session` carries
+the session's type.
 
 - `model/` — the stored records and their defaults, and `normalizeSnapshot`, the one reader of
   whatever storage held.
@@ -23,7 +25,13 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
   its deck in the engine's state), `playerDevice` (which device plays), `playability`
   (the reasons a device cannot play a tune), `playRefusal` (an unreadable file, else `playability`) and
   `NO_PLAYER_DEVICE`.
-- `core/` — `createAppCore`, the model and its choices behind `getSnapshot`/`subscribe`.
+- `core/` — `createAppCore`, the model and its choices behind `getSnapshot`/`subscribe`. It makes
+  the one session, fetches its tunes from storage and passes on what it asks of the page.
+- `set/` — the set as plain data, and the pure rules over it: edits, selection, history, launching
+  and what a change means to the sound.
+- `session/` — `createSession`, the set being performed, behind its own `getSnapshot`/`subscribe`;
+  `faces.ts` and `menus.ts` work out how things stand from its snapshot.
+- `controls/` — what every control on screen is called, and reading a name back.
 - `engine/` — the performance engine's contract: its plain-data commands and reports, the rules over
   them, `readEngineCommand` (the door's check of a command), `createEngineClient`, the app core's end
   of the link, and `connectEngineClient`, which puts one on a `Link`.
@@ -71,6 +79,18 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
   change is the same object, so a consumer may compare by reference. Mutating one, or rebuilding it
   on the way through, breaks that.
 
+- **What plays never reaches the arrangement.** What plays and waits is only ever read from the
+  session's `engine`; the one thing the set takes from playback is the BPM. Writing a report into the
+  arrangement would make an undo step of it and send it back to the engine.
+- **One edit is one `arrange`, taken from the difference between two arrangements** (`soundChange`).
+  Telling the engine what a gesture meant, beside that, lets an edit, its undo and its redo part.
+- **The engine answers late.** Never decide what an edit means to the sound from what playback last
+  said is playing.
+- **`placedClips` and `isSelected` are kept by identity,** of the arrangement and of the selection.
+  One mutated in place goes on answering what it held before.
+- **Columns count in `openTracks`.** A folded track is no column: a range, a drop or a paste counted
+  in `allTracks` lands beside where it was aimed.
+
 ## When a change here ripples
 
 - **Changed a type in `engine/types.ts`, or `Device`?** The door check drops a field it does not
@@ -87,12 +107,27 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
   `StoredPatch`, so update its `storage-client.ts` and `window.ts` too. Detail:
   [`apps/storage/AGENTS.md`](../storage/AGENTS.md).
 
-- **Changed a collection message (`add-folder`, `remove-source`, `tree`, `rows`, `subtunes` and their
-  results, `sources`, `collection-changed`) or a `collection/` record?** `apps/storage` has to serve
+- **Changed the set document (`set/types.ts`)?** It is versioned plain data, made to be saved and
+  shared, and the session, controls and faces read it, so a set made before the change is read as the
+  new shape with no compile error. Raise `SET_VERSION` when an old one would read differently, and run
+  `pnpm --filter @live-sid/core test`.
+
+- **Changed `SessionSnapshot` or `Session`?** The page draws from the one and acts through the other,
+  by identity, through `AppCore.session`; a renamed member compiles here and breaks the renderer.
+  Rebuild core, then run `pnpm --filter @live-sid/ui typecheck` and `test`. Detail:
+  [`apps/ui/AGENTS.md`](../ui/AGENTS.md).
+
+- **Changed a control name (`controls/`)?** A name is what a control is held by, by the page and by a
+  MIDI mapping, and `session.use` ignores one it cannot read: a renamed control does nothing, with no
+  error. Keep old names readable, and run core's tests and `apps/ui`'s.
+
+- **Changed a collection message (`add-folder`, `remove-source`, `tree`, `rows`, `subtunes`,
+  `tune-bytes` and their results, `sources`, `collection-changed`) or a `collection/` record?** `apps/storage` has to serve
   the requests and send the broadcasts: its handler ignores a kind it does not know, so an
   unhandled one compiles and then simply times out after 5 s in the app core. A request's reply
-  carries its `id`; the two broadcasts carry none, and `onStorageMessage` checks the kind before it
-  checks `id`. Keep every record structured-cloneable. Detail: [`apps/storage/AGENTS.md`](../storage/AGENTS.md).
+  carries its `id`, and reaches its request only if `onStorageMessage` lists its kind; the two
+  broadcasts carry none, and it checks their kind before it checks `id`. `tune-bytes-result` with
+  `null` bytes is an answer, not a failure: no place holds the file. Keep every record structured-cloneable. Detail: [`apps/storage/AGENTS.md`](../storage/AGENTS.md).
 
 - **Changed a playback message (`PlaybackInbound`, `PlaybackOutbound`, `DeviceStateEntry`,
   `TimingSnapshot`) or `DeviceType`?** `apps/playback`'s host speaks those shapes to every linked
@@ -110,6 +145,10 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
   method; a renamed field or method compiles here and breaks the renderer, or the reverse when the UI
   is written against a stale type. Rebuild core, then run `pnpm --filter @live-sid/ui typecheck` and
   `test`. Detail: [`apps/ui/AGENTS.md`](../ui/AGENTS.md).
+
+- **Changed what the app core sends playback?** `apps/playback`'s `host.engine.spec.ts` drives the
+  host through a real app core, and what it hears includes the set's decks. Rebuild core and run
+  `pnpm --filter @live-sid/playback test`.
 
 ## Commands
 

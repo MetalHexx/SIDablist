@@ -1,4 +1,5 @@
 import type { LibrarySettings } from '../collection/types.js';
+import type { TempoHold } from '../engine/types.js';
 
 export type ViewId = 'session' | 'arrangement' | 'dj';
 
@@ -36,6 +37,8 @@ export interface Settings {
   readonly theme: string;
   readonly zoom: ZoomLevel;
   readonly library: LibrarySettings;
+  /** `sync` is what Sync holds. */
+  readonly playback: { readonly sync: TempoHold };
 }
 
 export type DeviceId = string;

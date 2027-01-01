@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS: Settings = {
       boolean
     >,
   },
+  playback: { sync: 'beat' },
 };
 
 export const DEFAULT_LAYOUT: Layout = {

@@ -496,7 +496,10 @@ describe('playback host: the Developer player', () => {
         'engine-tunes',
         'engine-progress',
       ]);
-      expect(later.seen('engine-state')[0].state.decks).toMatchObject([
+      // Beside the player's are the decks of the core's own set.
+      expect(
+        later.seen('engine-state')[0].state.decks.filter((deck) => deck.borrows),
+      ).toMatchObject([
         { id: 'player', clips: [{ status: 'playing', tune: { sidHash: 'master' } }] },
       ]);
       expect(later.seen('engine-tunes')[0]).toMatchObject({

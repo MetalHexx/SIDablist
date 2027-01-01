@@ -6,6 +6,7 @@ import {
   createEngineClient,
   type EngineProgress,
   type EngineState,
+  type TempoHold,
 } from '../engine/index.js';
 import {
   browserShowing,
@@ -14,7 +15,7 @@ import {
   stepView,
   togglePanel,
 } from '../layout/layout-rules.js';
-import type { ActionId } from '../keys/index.js';
+import { isSessionAction, type ActionId } from '../keys/index.js';
 import type {
   ColumnId,
   GroupingId,
@@ -54,6 +55,7 @@ import {
   type PlayerState,
   type PlayerTune,
 } from '../player/index.js';
+import { createSession, type ViewAsk } from '../session/index.js';
 import type { AppCore, AppCoreOptions, AppSnapshot, SettingsPage } from './types.js';
 
 const DEFAULT_SAVE_DELAY_MS = 250;
@@ -111,6 +113,7 @@ export function createAppCore(options: AppCoreOptions): AppCore {
   const activityListeners = new Set<(frames: number) => void>();
   const timingListeners = new Set<(timing: TimingSnapshot) => void>();
   const positionListeners = new Set<(elapsedMs: number) => void>();
+  const askListeners = new Set<(ask: ViewAsk) => void>();
 
   let storage: Link<StorageOutbound, StorageInbound> | null = null;
   let storageOff: (() => void) | null = null;
@@ -139,6 +142,13 @@ export function createAppCore(options: AppCoreOptions): AppCore {
   const drainWaiters = new Set<() => void>();
   let layoutHandle: unknown = null;
   let disposed = false;
+
+  function subscribe(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }
 
   function notify(): void {
     for (const listener of [...listeners]) {
@@ -308,6 +318,7 @@ export function createAppCore(options: AppCoreOptions): AppCore {
       case 'tree-result':
       case 'rows-result':
       case 'subtunes-result':
+      case 'tune-bytes-result':
         queries.get(message.id)?.reply(message);
         break;
     }
@@ -394,6 +405,19 @@ export function createAppCore(options: AppCoreOptions): AppCore {
     }
   }
 
+  // --- the session ---
+
+  function ask(asked: ViewAsk): void {
+    for (const listener of [...askListeners]) listener(asked);
+  }
+
+  function fetchTune(sidHash: string): Promise<Uint8Array | null> {
+    return request(
+      (id) => ({ kind: 'tune-bytes', id, sidHash }),
+      (reply) => (reply.kind === 'tune-bytes-result' ? reply.bytes : undefined),
+    );
+  }
+
   // --- commands ---
 
   function openSettings(page?: SettingsPage): void {
@@ -421,11 +445,25 @@ export function createAppCore(options: AppCoreOptions): AppCore {
   /** Asks for the search box, opening the view's Browser first. With no source there is no box. */
   function focusSearch(): void {
     if (snapshot.sources.length === 0) return;
-    if (!browserShowing(snapshot.layout)) setLayout(togglePanel(snapshot.layout, 'browser'));
+    showBrowser();
     commit({ searchFocus: snapshot.searchFocus + 1 });
   }
 
+  function showBrowser(): void {
+    if (!browserShowing(snapshot.layout)) setLayout(togglePanel(snapshot.layout, 'browser'));
+  }
+
+  /** Only where Session View shows: a tune is never placed out of sight. */
+  function placeSelected(): void {
+    const { layout, selection } = snapshot;
+    if (layout.view === 'session' && selection !== null) session.place(selection);
+  }
+
   function dispatch(action: ActionId): void {
+    if (isSessionAction(action)) {
+      session.act(action);
+      return;
+    }
     switch (action) {
       case 'view.next':
         setLayout(stepView(snapshot.layout, 1));
@@ -458,18 +496,51 @@ export function createAppCore(options: AppCoreOptions): AppCore {
       case 'zoom.reset':
         setZoom(100);
         break;
+      case 'go.session':
+        setLayout(setView(snapshot.layout, 'session'));
+        ask({ ask: 'focus', area: 'session' });
+        break;
+      case 'go.library':
+        showBrowser();
+        ask({ ask: 'focus', area: 'library' });
+        break;
+      case 'go.top-bar':
+        ask({ ask: 'focus', area: 'top-bar' });
+        break;
+      case 'library.place':
+        placeSelected();
+        break;
+      case 'library.open':
+      case 'library.close':
+        ask({ ask: 'subtunes', open: action === 'library.open' });
+        break;
     }
   }
 
-  return {
-    getSnapshot: () => snapshot,
+  const session = createSession({
+    app: { getSnapshot: () => snapshot, subscribe },
+    engine,
+    fetchTune,
+    ask,
+    ...(options.startingSet && { startingSet: options.startingSet }),
+    newId,
+    timers,
+    ...(log && { log }),
+  });
 
-    subscribe(listener) {
-      listeners.add(listener);
+  return {
+    session,
+
+    onAsk(listener) {
+      askListeners.add(listener);
       return () => {
-        listeners.delete(listener);
+        askListeners.delete(listener);
       };
     },
+
+    getSnapshot: () => snapshot,
+
+    subscribe,
 
     onActivity(listener) {
       activityListeners.add(listener);
@@ -674,6 +745,14 @@ export function createAppCore(options: AppCoreOptions): AppCore {
 
     stopTest,
 
+    setSync(sync: TempoHold) {
+      const { playback: stored } = snapshot.settings;
+      if (sync === stored.sync) return;
+      const settings = { ...snapshot.settings, playback: { ...stored, sync } };
+      commit({ settings });
+      save({ settings });
+    },
+
     injectLateFrame() {
       if (snapshot.settings.developerMode) playback?.send({ kind: 'inject-late-frame' });
     },
@@ -703,6 +782,8 @@ export function createAppCore(options: AppCoreOptions): AppCore {
     dispose() {
       if (disposed) return;
       disposed = true;
+      // First, so the fetches aborted below are nothing to it.
+      session.dispose();
       cancelLayoutSave();
       if (loadHandle !== null) timers.clearTimeout(loadHandle);
       abortQueries('the app core was disposed');
@@ -712,6 +793,7 @@ export function createAppCore(options: AppCoreOptions): AppCore {
       activityListeners.clear();
       timingListeners.clear();
       positionListeners.clear();
+      askListeners.clear();
       for (const waiter of [...drainWaiters]) waiter();
     },
   };

@@ -88,7 +88,9 @@ export type StorageInbound =
       readonly search: string | null;
     }
   | { readonly kind: 'rows'; readonly id: number; readonly query: RowsQuery }
-  | { readonly kind: 'subtunes'; readonly id: number; readonly sidHash: string };
+  | { readonly kind: 'subtunes'; readonly id: number; readonly sidHash: string }
+  /** A tune's file, from whichever place holds it. */
+  | { readonly kind: 'tune-bytes'; readonly id: number; readonly sidHash: string };
 
 export type StorageOutbound =
   /** Raw; core normalizes. */
@@ -104,6 +106,8 @@ export type StorageOutbound =
       readonly id: number;
       readonly subtunes: readonly SubtuneRow[];
     }
+  /** Null: no place holds the file any more, which is an answer and not a failure. */
+  | { readonly kind: 'tune-bytes-result'; readonly id: number; readonly bytes: Uint8Array | null }
   /** Broadcast, and sent on connect. Carries no `id`. */
   | { readonly kind: 'sources'; readonly sources: readonly SourceInfo[] }
   /** Broadcast, coalesced by storage. Carries no `id`. */

@@ -62,6 +62,11 @@ function normalizeLibrary(raw: unknown): LibrarySettings {
   };
 }
 
+function normalizePlayback(raw: unknown): Settings['playback'] {
+  const r = isRec(raw) ? raw : {};
+  return { sync: r['sync'] === 'tempo' ? 'tempo' : DEFAULT_SETTINGS.playback.sync };
+}
+
 function normalizeSettings(raw: unknown): Settings {
   const r = isRec(raw) ? raw : {};
   return {
@@ -72,6 +77,7 @@ function normalizeSettings(raw: unknown): Settings {
         ? nearestZoom(r['zoom'])
         : DEFAULT_SETTINGS.zoom,
     library: normalizeLibrary(r['library']),
+    playback: normalizePlayback(r['playback']),
   };
 }
 

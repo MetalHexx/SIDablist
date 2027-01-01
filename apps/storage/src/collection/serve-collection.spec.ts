@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -114,6 +115,23 @@ describe('serveCollection', () => {
     coreEnd.send({ kind: 'remove-source', id: 3, source: id });
     await waitFor(() => expect(of('failed')).toHaveLength(1));
     expect(of('failed')[0]).toMatchObject({ id: 3 });
+  });
+
+  it('answers tune-bytes with the file, and with null for a hash no place holds', async () => {
+    const bytes = sidBytes(RSID_12345);
+    writeFileSync(join(root, 'a.sid'), bytes);
+    const { coreEnd, of } = connect();
+    coreEnd.send({ kind: 'add-folder', id: 1, path: root });
+    await waitFor(() => expect(of('sources').at(-1)?.sources[0]).toMatchObject({ tunes: 1 }));
+
+    const sidHash = createHash('md5').update(bytes).digest('hex');
+    coreEnd.send({ kind: 'tune-bytes', id: 2, sidHash });
+    coreEnd.send({ kind: 'tune-bytes', id: 3, sidHash: '0'.repeat(32) });
+    await waitFor(() => expect(of('tune-bytes-result')).toHaveLength(2));
+    const replies = of('tune-bytes-result').sort((a, b) => a.id - b.id);
+    expect(Array.from(replies[0]!.bytes!)).toEqual(Array.from(bytes));
+    expect(replies[1]!.bytes).toBeNull();
+    expect(of('failed')).toEqual([]);
   });
 
   it('hands the queries each search as it was sent', async () => {

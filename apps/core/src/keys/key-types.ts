@@ -59,6 +59,23 @@ export type SessionAction =
   | 'track.add'
   | 'track.fold';
 
+type PrefixOf<A> = A extends `${infer Prefix}.${string}` ? Prefix : never;
+
+/** What every session action's name starts with. The type holds it to `SessionAction`. */
+const SESSION_PREFIXES: Readonly<Record<PrefixOf<SessionAction>, true>> = {
+  transport: true,
+  launch: true,
+  deck: true,
+  wait: true,
+  grid: true,
+  edit: true,
+  track: true,
+};
+
+export function isSessionAction(action: ActionId): action is SessionAction {
+  return Object.hasOwn(SESSION_PREFIXES, action.slice(0, action.indexOf('.')));
+}
+
 export type Platform = 'windows' | 'mac' | 'linux';
 
 /** `mod` is Ctrl on Windows and Linux, Cmd on macOS; `alt` is Option on macOS. */

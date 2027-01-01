@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createLinkPair } from '../testing/index.js';
+import { createLinkPair, createScriptedPlayback } from '../testing/index.js';
+import { device, drain as drainAll, tuneSelection } from '../testing/session-harness.js';
 import {
   ALL_VOICES,
   IDLE_ENGINE,
@@ -15,6 +16,7 @@ import type {
 } from '../messages/index.js';
 import { DEFAULT_LAYOUT, DEFAULT_SETTINGS, ZOOM_LEVELS } from '../model/index.js';
 import { createAppCore } from './app-core.js';
+import type { ViewAsk } from '../session/index.js';
 import { STOPPED_PLAYER } from '../player/index.js';
 
 interface Timer {
@@ -63,7 +65,11 @@ function setup() {
     timers: clock.timers,
     log: { warn: (m) => warnings.push(m), error: (m) => errors.push(m) },
   });
-  return { core, clock, warnings, errors };
+  /** The set made on load takes ids of its own; a device's are counted from after it. */
+  const restartIds = (): void => {
+    ids = 0;
+  };
+  return { core, clock, warnings, errors, restartIds };
 }
 
 function storageEnd() {
@@ -91,6 +97,7 @@ async function loaded(snapshot: unknown = {}) {
   if (load?.kind !== 'load') throw new Error('no load sent');
   storage.end.send({ kind: 'loaded', id: load.id, snapshot });
   await attached;
+  ctx.restartIds();
   storage.received.length = 0;
   return { ...ctx, storage };
 }
@@ -237,14 +244,15 @@ describe('playback', () => {
     const playback = playbackEnd();
     core.attachPlayback(playback.coreEnd);
     await drain();
-    const first = playback.received.at(-1);
+    const sent = () => playback.received.filter((m) => m.kind === 'devices');
+    const first = sent().at(-1);
     expect(first?.kind === 'devices' && first.devices.map((d) => d.output)).toEqual(['Out A']);
 
     core.updateDevice('d1', { name: 'Renamed' });
     core.switchOutput('Out B', true);
     await drain();
-    expect(playback.received).toHaveLength(3);
-    const last = playback.received.at(-1);
+    expect(sent()).toHaveLength(3);
+    const last = sent().at(-1);
     expect(last?.kind === 'devices' && last.devices.map((d) => d.name)).toEqual([
       'Renamed',
       'Out B',
@@ -266,7 +274,9 @@ describe('playback', () => {
     storage.end.send({ kind: 'loaded', id: load.id, snapshot: {} });
     await attached;
     await drain();
-    expect(playback.received).toEqual([{ kind: 'devices', devices: [] }]);
+    expect(playback.received.filter((m) => m.kind === 'devices')).toEqual([
+      { kind: 'devices', devices: [] },
+    ]);
   });
 
   it('takes outputs, device types and test state from playback', async () => {
@@ -468,7 +478,11 @@ describe('the player', () => {
     expect(engineCommands(playback.received)).toEqual([
       {
         kind: 'arrange',
-        decks: [{ id: 'player', device: 'd1', sync: false, muted: false, borrows: true }],
+        decks: [
+          // The set's own, made on load before there was a device.
+          expect.objectContaining({ device: null }),
+          { id: 'player', device: 'd1', sync: false, muted: false, borrows: true },
+        ],
         moves: [],
         gone: [],
       },
@@ -503,6 +517,8 @@ describe('the player', () => {
     const none = await loaded();
     const idle = playbackEnd();
     none.core.attachPlayback(idle.coreEnd);
+    await drain();
+    idle.received.length = 0;
     none.core.select(selection);
     none.core.play();
     await drain();
@@ -909,5 +925,156 @@ describe('library settings and selection', () => {
     expect(core.getSnapshot().selection).toBeNull();
     await drain();
     expect(storage.saves()).toHaveLength(0);
+  });
+});
+
+describe('the session', () => {
+  const TUNE = tuneSelection('abc');
+  const BYTES = new Uint8Array([1, 2, 3]);
+
+  /** A storage end that answers saves, and every tune's file. */
+  function answeringStorage(storage: Storage): void {
+    storage.end.onMessage((message) => {
+      if (message.kind === 'save') storage.end.send({ kind: 'saved', id: message.id });
+      if (message.kind === 'tune-bytes') {
+        storage.end.send({ kind: 'tune-bytes-result', id: message.id, bytes: BYTES });
+      }
+    });
+  }
+
+  function scripted() {
+    const [coreEnd, end] = createLinkPair<PlaybackOutbound, PlaybackInbound>();
+    return { coreEnd, playback: createScriptedPlayback(end) };
+  }
+
+  /** Loaded with one switched-on device, and playback linked: the set has a deck on it. */
+  async function running() {
+    const ctx = await loaded({ devices: [device('a')] });
+    answeringStorage(ctx.storage);
+    const { coreEnd, playback } = scripted();
+    ctx.core.attachPlayback(coreEnd);
+    await drainAll();
+    const asks: ViewAsk[] = [];
+    ctx.core.onAsk((ask) => asks.push(ask));
+    const clips = () =>
+      ctx.core.session
+        .getSnapshot()
+        .set.arranged.decks.flatMap((deck) =>
+          deck.tracks.flatMap((track) => Object.values(track.clips)),
+        );
+    return { ...ctx, playback, asks, clips };
+  }
+
+  async function playingOne() {
+    const ctx = await running();
+    ctx.core.select(TUNE);
+    ctx.core.dispatch('library.place');
+    await drainAll();
+    ctx.core.dispatch('launch.selected');
+    await drainAll();
+    return ctx;
+  }
+
+  it('places a tune from storage, launches it and stops it', async () => {
+    const { core, playback, clips, storage } = await playingOne();
+    expect(storage.received).toContainEqual(
+      expect.objectContaining({ kind: 'tune-bytes', sidHash: 'abc' }),
+    );
+    const [clip] = clips();
+    expect(core.session.getSnapshot().set.tunes['abc']?.bytes).toEqual(BYTES);
+    expect(playback.playing()).toEqual([expect.objectContaining({ clip: clip?.id })]);
+
+    core.dispatch('transport.toggle');
+    await drainAll();
+    expect(playback.playing()).toEqual([]);
+  });
+
+  it('says a tune no place holds was not found', async () => {
+    const { core, storage } = await loaded();
+    storage.end.onMessage((message) => {
+      if (message.kind === 'tune-bytes') {
+        storage.end.send({ kind: 'tune-bytes-result', id: message.id, bytes: null });
+      }
+    });
+    core.select(TUNE);
+    core.dispatch('library.place');
+    await drainAll();
+    expect(core.session.getSnapshot().lost).toEqual({ abc: TUNE_NOT_FOUND });
+  });
+
+  it('declares everything again to a playback linked again, and shows it stopped', async () => {
+    const { core } = await playingOne();
+    const next = scripted();
+    core.attachPlayback(next.coreEnd);
+    await drainAll();
+    const commands = next.playback.received.flatMap((m) =>
+      m.kind === 'engine' ? [m.command.kind] : [],
+    );
+    expect(next.playback.received[0]?.kind).toBe('devices');
+    expect(commands).toEqual(['arrange', 'mix', 'tempo', 'give-tune', 'ready-tunes']);
+    expect(core.session.getSnapshot().engine.decks.flatMap((deck) => deck.clips)).toEqual([]);
+    expect(next.playback.playing()).toEqual([]);
+  });
+
+  it('tells a playing engine what Sync now holds, and saves it', async () => {
+    const { core, playback, storage } = await playingOne();
+    storage.received.length = 0;
+    core.setSync('tempo');
+    core.setSync('tempo');
+    await drainAll();
+    expect(playback.received.at(-1)).toEqual({
+      kind: 'engine',
+      command: { kind: 'mix', auto: true, hold: 'tempo' },
+    });
+    expect(playback.playing()).toHaveLength(1);
+    expect(storage.saves()).toHaveLength(1);
+    expect(core.getSnapshot().settings.playback.sync).toBe('tempo');
+  });
+
+  it('keeps a change of the session from the app core subscribers', async () => {
+    const { core } = await running();
+    let told = 0;
+    let heard = 0;
+    core.subscribe(() => told++);
+    core.session.subscribe(() => heard++);
+    core.dispatch('wait.off');
+    core.session.place(TUNE);
+    await drainAll();
+    expect(heard).toBeGreaterThan(0);
+    expect(told).toBe(0);
+  });
+
+  it('places nothing with another view showing, or with no tune selected', async () => {
+    const { core, clips } = await running();
+    core.dispatch('library.place');
+    core.select(TUNE);
+    core.setView('dj');
+    core.dispatch('library.place');
+    expect(clips()).toEqual([]);
+  });
+
+  it('shows what a go action names, and asks the page for the focus', async () => {
+    const { core, asks } = await running();
+    core.setView('dj');
+    core.dispatch('go.session');
+    expect(core.getSnapshot().layout.view).toBe('session');
+
+    core.togglePanel('browser');
+    core.dispatch('go.library');
+    expect(core.getSnapshot().layout.browser.session).toBe(true);
+    core.dispatch('go.library');
+    expect(core.getSnapshot().layout.browser.session).toBe(true);
+
+    core.dispatch('go.top-bar');
+    core.dispatch('library.open');
+    core.dispatch('library.close');
+    expect(asks).toEqual([
+      { ask: 'focus', area: 'session' },
+      { ask: 'focus', area: 'library' },
+      { ask: 'focus', area: 'library' },
+      { ask: 'focus', area: 'top-bar' },
+      { ask: 'subtunes', open: true },
+      { ask: 'subtunes', open: false },
+    ]);
   });
 });
