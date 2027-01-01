@@ -15,6 +15,10 @@
     "./set": {
       "types": "./dist/set/index.d.ts",
       "import": "./dist/set/index.js"
+    },
+    "./session": {
+      "types": "./dist/session/index.d.ts",
+      "import": "./dist/session/index.js"
     }
   },
   "main": "./dist/index.js",
@@ -26,6 +30,9 @@
       ],
       "set": [
         "./dist/set/index.d.ts"
+      ],
+      "session": [
+        "./dist/session/index.d.ts"
       ]
     }
   },

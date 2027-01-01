@@ -32,7 +32,12 @@ export function installKeyboard(core: AppCore, bridge: ShellBridge | undefined):
     const action = resolveKey(
       event,
       platform,
-      { typing: isTyping(event.target), settingsOpen: core.getSnapshot().settingsOpen },
+      {
+        typing: isTyping(event.target),
+        settingsOpen: core.getSnapshot().settingsOpen,
+        menuOpen: false,
+        area: null,
+      },
       KEY_MAP,
     );
     if (action === null) return;

@@ -1,6 +1,15 @@
 import { DEFAULT_KEY_MAP } from './default-key-map.js';
 import type { ActionId, KeyBinding, KeyContext, KeyInput, Platform } from './key-types.js';
 
+/** Whether the binding is one of the platform's. */
+export function onPlatform(binding: KeyBinding, platform: Platform): boolean {
+  return binding.on === undefined || (binding.on === 'mac') === (platform === 'mac');
+}
+
+function inShell(context: KeyContext): boolean {
+  return !context.settingsOpen && !context.typing && !context.menuOpen;
+}
+
 function applies(binding: KeyBinding, context: KeyContext): boolean {
   switch (binding.when) {
     case 'always':
@@ -10,7 +19,12 @@ function applies(binding: KeyBinding, context: KeyContext): boolean {
     case 'no-settings':
       return !context.settingsOpen;
     case 'shell':
-      return !context.settingsOpen && !context.typing;
+      return inShell(context);
+    case 'grid':
+    case 'tunes':
+      return inShell(context) && context.area === binding.when;
+    case 'not-typing':
+      return !context.typing;
   }
 }
 
@@ -40,6 +54,7 @@ export function resolveKey(
 ): ActionId | null {
   for (const binding of keyMap) {
     if (
+      onPlatform(binding, platform) &&
       applies(binding, context) &&
       keyMatches(binding, input) &&
       modifiersMatch(binding, input, platform)

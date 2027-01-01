@@ -332,7 +332,7 @@ describe('shell', () => {
     expect(near(bounds?.height, target.height)).toBe(true);
   });
 
-  it('steps the zoom with Ctrl+= and Ctrl+-, resets it with Ctrl+0, and keeps it across a restart', async () => {
+  it('steps the zoom with Ctrl+= and Ctrl+-, resets it with Ctrl+Alt+0, and keeps it across a restart', async () => {
     const { page, app } = launched;
     expect(await zoomFactor(app)).toBeCloseTo(1, 5);
     await page.keyboard.press(`${MOD}+Equal`);
@@ -340,7 +340,7 @@ describe('shell', () => {
     await page.keyboard.press(`${MOD}+Minus`);
     await page.keyboard.press(`${MOD}+Minus`);
     await expect.poll(() => zoomFactor(app)).toBeCloseTo(0.9, 5);
-    await page.keyboard.press(`${MOD}+Digit0`);
+    await page.keyboard.press(`${MOD}+Alt+Digit0`);
     await expect.poll(() => zoomFactor(app)).toBeCloseTo(1, 5);
 
     await page.keyboard.press(`${MOD}+Equal`);
