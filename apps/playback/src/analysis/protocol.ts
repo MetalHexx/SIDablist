@@ -1,9 +1,4 @@
-import type {
-  ScanMessage,
-  ScanRequest,
-  TuneIndexIdentity,
-  TuneIndexRecord,
-} from '@sidablist/analysis';
+import type { TuneIndexIdentity, TuneIndexRecord } from '@sidablist/analysis';
 import type { ReplayRequest, ReplayResult } from '@sidablist/core';
 import type { OpenTuneAbout, OpenedTune } from '@sidablist/dj';
 
@@ -17,8 +12,6 @@ export type AnalysisRequest =
       readonly bytes: Uint8Array;
       readonly identity: TuneIndexIdentity;
     }
-  /** One rung for a deck's `AnalysisScanner`; answered by `scan` replies carrying `request.id`. */
-  | { readonly kind: 'scan'; readonly request: ScanRequest }
   /** Makes a tune ready for a deck with the DJ library's `openTune`. */
   | {
       readonly kind: 'open';
@@ -35,7 +28,6 @@ export type AnalysisReply =
   | { readonly kind: 'pong'; readonly id: number }
   | { readonly kind: 'indexed'; readonly id: number; readonly record: TuneIndexRecord }
   | { readonly kind: 'index-failed'; readonly id: number; readonly error: string }
-  | { readonly kind: 'scan'; readonly message: ScanMessage }
   | { readonly kind: 'opened'; readonly id: number; readonly tune: OpenedTune }
   | { readonly kind: 'replayed'; readonly id: number; readonly result: ReplayResult }
   /** An `open` or a `replay` that failed. */

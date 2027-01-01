@@ -186,6 +186,8 @@ export interface TuneSelection {
   readonly sidHash: string;
   /** `null` is the file, which plays its start subtune. */
   readonly subtune: number | null;
+  /** The file's start subtune, from 1. */
+  readonly startSubtune: number;
   readonly title: string;
   readonly fileTitle: string;
   readonly fileName: string;

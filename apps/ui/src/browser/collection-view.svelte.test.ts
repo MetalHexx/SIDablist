@@ -504,6 +504,7 @@ describe('open files', () => {
     expect(t.select).toHaveBeenLastCalledWith({
       sidHash: 'h3',
       subtune: null,
+      startSubtune: 1,
       title: 'Tune h3',
       fileTitle: 'Tune h3',
       fileName: 'h3.sid',

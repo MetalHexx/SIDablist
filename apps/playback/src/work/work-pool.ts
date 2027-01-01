@@ -83,11 +83,9 @@ export function replayRunnerOver(
   };
 }
 
-/** A request that is answered once, under an id of the pool's. */
-type JobRequest = Exclude<AnalysisRequest, { kind: 'scan' }>;
-
 interface Job {
-  readonly request: JobRequest;
+  /** Under an id of the pool's. */
+  readonly request: AnalysisRequest;
   /** The `tuneId` that `hurry` finds it by; only a scan says which tune it is for. */
   readonly tune: string | null;
   /** The replay runner that asked, so that it can drop what it asked for. */
@@ -177,7 +175,7 @@ export function createWorkPool(options: {
 
   function onReply(lane: Lane, thread: Thread, reply: AnalysisReply): void {
     const { job } = thread;
-    if (thread.gone || job === null || reply.kind === 'scan' || reply.id !== job.request.id) return;
+    if (thread.gone || job === null || reply.id !== job.request.id) return;
     thread.job = null;
     job.resolve(reply);
     pump(lane);
@@ -247,7 +245,7 @@ export function createWorkPool(options: {
 
   function submit(
     lane: Lane,
-    request: (id: number) => JobRequest,
+    request: (id: number) => AnalysisRequest,
     about: Pick<Job, 'tune' | 'owner' | 'urgency'>,
   ): Promise<AnalysisReply> {
     return new Promise<AnalysisReply>((resolve, reject) => {

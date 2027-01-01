@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os';
 import type { Device } from '@live-sid/core';
 import { milliseconds, type TimeSource } from '@sidablist/core';
 import type { Wake } from '@sidablist/dj';
@@ -8,8 +9,8 @@ import {
   type NodeMidiPort,
   type NodeMidiPortOptions,
 } from '@sidablist/node-midi';
-import { createWorkerAnalysis, type WorkerAnalysis } from '../analysis/worker-analysis.js';
 import type { PlaybackTimers } from '../runtime/timers.js';
+import { createWorkPool, type WorkPool } from '../work/work-pool.js';
 
 /** Spec-only. Time that moves when a spec says so. */
 export class FakeTime implements TimeSource {
@@ -220,12 +221,13 @@ export function aDevice(overrides: Partial<Device> = {}): Device {
 }
 
 /**
- * Spec-only. The analysis worker over the built `dist/analysis.worker.js`: a thread starts on first
- * use, so a spec that plays nothing starts none. `pnpm test` builds first.
+ * Spec-only. The work pool over the built `dist/analysis.worker.js`: its opening thread starts at
+ * once. `pnpm test` builds first.
  */
-export function aWorkerAnalysis(): WorkerAnalysis {
-  return createWorkerAnalysis({
+export function aWorkPool(): WorkPool {
+  return createWorkPool({
     workerUrl: new URL('../../dist/analysis.worker.js', import.meta.url),
+    cores: availableParallelism(),
   });
 }
 

@@ -24,15 +24,6 @@ const inThread: AnalysisScanner = {
   },
 };
 
-/**
- * A deck's session numbers come from the main thread's own counter and `indexTune`'s from the
- * worker's, so the two could meet and have a deck deepen the scan an index left held. The deck's
- * sessions are negated: the main thread counts up from 1.
- */
-function deckScan(request: ScanRequest): ScanRequest {
-  return { ...request, session: -request.session };
-}
-
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -60,9 +51,6 @@ export function handleWork(request: AnalysisRequest, post: (reply: AnalysisReply
         (record) => post({ kind: 'indexed', id: request.id, record }),
         (error: unknown) => post({ kind: 'index-failed', id: request.id, error: describe(error) }),
       );
-      break;
-    case 'scan':
-      handleScanRequest(deckScan(request.request), (message) => post({ kind: 'scan', message }));
       break;
     case 'open':
       post(

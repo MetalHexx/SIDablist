@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Device } from '../model/types.js';
-import { playRefusal, playability, playerDevice } from './rules.js';
+import type { EngineDeckState } from '../engine/types.js';
+import { playRefusal, playability, playerDevice, playerStateOf } from './rules.js';
+import { STOPPED_PLAYER } from './types.js';
 
 function device(overrides: Partial<Device>): Device {
   return {
@@ -32,6 +34,8 @@ describe('playerDevice', () => {
       second: 'available',
     } as const;
     expect(playerDevice(devices, states)?.id).toBe('first');
+    expect(playerDevice(devices, states, ['first'])?.id).toBe('second');
+    expect(playerDevice(devices, states, ['first', 'second'])).toBeNull();
   });
 
   it('is null when none is on and available, or the states do not know the device', () => {
@@ -78,5 +82,49 @@ describe('playRefusal', () => {
     );
     expect(playRefusal({ readable: true, sids: 1, fm: false }, device({}))).toBeNull();
     expect(playRefusal({ readable: true, sids: 7, fm: true }, null)).toBeNull();
+  });
+});
+
+describe('playerStateOf', () => {
+  const last = { sidHash: 'abc', subtune: 2, device: 'd1' };
+  const clip = {
+    id: 'player',
+    tune: { sidHash: 'def', subtune: 1 },
+    voices: [0, 1, 2],
+    ratio: null,
+  } as const;
+  const deck: EngineDeckState = {
+    id: 'player',
+    device: 'd2',
+    borrows: true,
+    output: 'ready',
+    clips: [],
+    waiting: [],
+    bpm: null,
+    onBeat: true,
+    can: { sync: true, lead: false, halve: false, double: false },
+    failure: null,
+  };
+
+  it('lets a waiting clip speak before a playing one, and either before what was last given', () => {
+    const playing = { ...clip, status: 'playing', playsAt: 'normal' } as const;
+    const waiting = { ...clip, tune: { sidHash: 'ghi', subtune: 4 }, until: 'ready' } as const;
+    expect(playerStateOf({ ...deck, clips: [playing] }, last)).toMatchObject({
+      status: 'playing',
+      sidHash: 'def',
+      device: 'd2',
+    });
+    expect(playerStateOf({ ...deck, clips: [playing], waiting: [waiting] }, last)).toMatchObject({
+      status: 'starting',
+      sidHash: 'ghi',
+      subtune: 4,
+    });
+  });
+
+  it('is stopped with nothing last given, whatever failed', () => {
+    expect(playerStateOf({ ...deck, failure: { clip: 'player', reason: 'x' } }, null)).toEqual(
+      STOPPED_PLAYER,
+    );
+    expect(playerStateOf(undefined, null)).toEqual(STOPPED_PLAYER);
   });
 });

@@ -56,6 +56,8 @@ export interface AppSnapshot {
   /** What the Browser has selected. Not persisted. */
   readonly selection: TuneSelection | null;
   readonly player: PlayerState;
+  /** The devices whose own deck plays, is paused or waits: neither the player nor Test may take them. */
+  readonly busyDevices: readonly DeviceId[];
 }
 
 export interface AppCore {
@@ -86,6 +88,8 @@ export interface AppCore {
   startTest(id: DeviceId): void;
   stopTest(): void;
   injectLateFrame(): void;
+  /** Starts playback's timing figures again. */
+  resetTiming(): void;
   acknowledgeLateFrame(): void;
   /** Rejects with storage's reason. */
   addFolder(path: string): Promise<void>;
@@ -95,7 +99,10 @@ export interface AppCore {
   rows(query: RowsQuery): Promise<RowsPage>;
   subtunes(sidHash: string): Promise<readonly SubtuneRow[]>;
   select(selection: TuneSelection | null): void;
-  /** Plays the selection on the first available switched-on device, when there is one and it can play the tune. */
+  /**
+   * Plays the selection on the first available switched-on device that no deck is using, when there
+   * is one and it can play the tune.
+   */
   play(): void;
   stopPlayer(): void;
   /** Saves the settings at once, like `setTheme`. */

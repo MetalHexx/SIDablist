@@ -17,14 +17,16 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
   so what is indexed and what is queried fold alike. `ALL_NODE` is the whole collection: a node but
   not a grouping, so `GroupingId`, `GROUPINGS` and the Library settings do not hold it.
 - `layout/`, `keys/`, `devices/` — pure rules over those records. No timers, no I/O.
-- `messages/` — the message unions both processes speak, `Link`, and the adapters from a real port.
-- `player/` — `PlayerState`, and the rules over it: `playerDevice` (which device plays), `playability`
+- `messages/` — the message unions both processes speak, `Link`, the adapters from a real port and
+  `readPlaybackInbound`, the door playback checks a message with.
+- `player/` — `PlayerState`, and the rules over it: `playerStateOf` (the Developer player, read from
+  its deck in the engine's state), `playerDevice` (which device plays), `playability`
   (the reasons a device cannot play a tune), `playRefusal` (an unreadable file, else `playability`) and
   `NO_PLAYER_DEVICE`.
 - `core/` — `createAppCore`, the model and its choices behind `getSnapshot`/`subscribe`.
 - `engine/` — the performance engine's contract: its plain-data commands and reports, the rules over
-  them, `readEngineCommand` (the door playback checks a command with) and `createEngineClient`, the
-  app core's end of the link.
+  them, `readEngineCommand` (the door's check of a command), `createEngineClient`, the app core's end
+  of the link, and `connectEngineClient`, which puts one on a `Link`.
 
 ## Conventions
 
@@ -45,9 +47,11 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
 
 - **The snapshot is replaced, never mutated.** A UI reads it by identity. Mutating a record in place
   re-renders nothing.
-- **Activity, timing and the player's position never touch the snapshot.** They arrive too often to
-  re-render the app; a change that routes them through `commit` makes the UI redraw on every frame.
-  Only `player-state` is committed.
+- **Activity, timing, progress and the player's position never touch the snapshot.** They arrive too
+  often to re-render the app; a change that routes them through `commit` makes the UI redraw on every
+  frame.
+- **The engine's state changes many times a second while a mix runs.** Only `player` and
+  `busyDevices` come from it into the snapshot, compared by value: commit nothing when neither moved.
 - **`playRefusal` is the one rule for whether a tune may play.** The row dimming, the player card and
   `AppCore.play()` all read it: an unreadable file is refused with or without a device, and
   everything else by `playability`, which judges chip count and FM only. With no device `playability`
@@ -69,9 +73,9 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
 
 ## When a change here ripples
 
-- **Changed a type in `engine/types.ts`?** The door check drops a field it does not name, so the
-  field is lost on the way with no compile error, and `apps/playback`'s engine and the session read
-  the same shapes. Update `engine/read-command.ts`, then run
+- **Changed a type in `engine/types.ts`, or `Device`?** The door check drops a field it does not
+  name, so the field is lost on the way with no compile error, and `apps/playback`'s engine and the
+  session read the same shapes. Update `engine/read-command.ts` or `messages/read-inbound.ts`, then run
   `pnpm --filter @live-sid/core test` and `pnpm --filter @live-sid/playback test`.
 
 - **Changed a storage message (`StorageInbound`, `StorageOutbound`, `StoredPatch`) or a stored
@@ -91,9 +95,10 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
   checks `id`. Keep every record structured-cloneable. Detail: [`apps/storage/AGENTS.md`](../storage/AGENTS.md).
 
 - **Changed a playback message (`PlaybackInbound`, `PlaybackOutbound`, `DeviceStateEntry`,
-  `TimingSnapshot`, `PlayerState`) or `DeviceType`?** `apps/playback`'s host speaks those shapes to every linked
+  `TimingSnapshot`) or `DeviceType`?** `apps/playback`'s host speaks those shapes to every linked
   UI and builds its device types from `DeviceType`, so a renamed field compiles in the host and
-  then plays wrong or goes unseen by the UI. Update the host and run
+  then plays wrong or goes unseen by the UI. A new inbound kind or field also has to pass
+  `messages/read-inbound.ts`. Update the host and run
   `pnpm --filter @live-sid/playback test`. Detail: [`apps/playback/AGENTS.md`](../playback/AGENTS.md).
 
 - **Changed `ShellBridge`?** `apps/desktop/src/preload.cts` implements it and the UI calls it through

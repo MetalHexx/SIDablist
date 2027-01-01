@@ -36,6 +36,8 @@ export interface DeviceManager {
   readonly outputs: readonly string[];
   /** One entry per switched-on device. */
   readonly states: readonly DeviceStateEntry[];
+  /** The handles of every device that is `available`. */
+  readonly open: readonly OpenDevice[];
   /** Replaces the held devices with the switched-on ones of `devices`. */
   setDevices(devices: readonly Device[]): void;
   /** The device's handles while it is `available`, else null. */
@@ -71,6 +73,12 @@ export function createDeviceManager(deps: DeviceManagerDeps): DeviceManager {
 
   function states(): DeviceStateEntry[] {
     return [...held.entries()].map(([device, entry]) => ({ device, state: entry.state }));
+  }
+
+  function available(id: DeviceId): OpenDevice | null {
+    const entry = held.get(id);
+    if (entry?.state !== 'available' || entry.port === null || entry.sink === null) return null;
+    return { device: entry.device, port: entry.port, sink: entry.sink };
   }
 
   function signature(): string {
@@ -209,6 +217,9 @@ export function createDeviceManager(deps: DeviceManagerDeps): DeviceManager {
     get states() {
       return states();
     },
+    get open() {
+      return [...held.keys()].flatMap((id) => available(id) ?? []);
+    },
     setDevices(devices) {
       if (disposed) return;
       const wanted = new Map<DeviceId, Device>();
@@ -232,11 +243,7 @@ export function createDeviceManager(deps: DeviceManagerDeps): DeviceManager {
       }
       reconcile();
     },
-    available(id) {
-      const entry = held.get(id);
-      if (entry?.state !== 'available' || entry.port === null || entry.sink === null) return null;
-      return { device: entry.device, port: entry.port, sink: entry.sink };
-    },
+    available,
     async dispose() {
       if (disposed) return;
       disposed = true;

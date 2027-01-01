@@ -156,6 +156,7 @@ function selectionOf(file: FileRow, subtune: SubtuneRow | null): TuneSelection {
   return {
     sidHash: file.sidHash,
     subtune: subtune === null ? null : subtune.subtune,
+    startSubtune: file.startSubtune,
     title: subtune !== null && subtune.title !== '' ? subtune.title : file.title,
     fileTitle: file.title,
     fileName: file.fileName,
