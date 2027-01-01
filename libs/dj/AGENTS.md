@@ -140,6 +140,11 @@ supplies everything environmental.
   take-over they would break the outgoing tune's last moments and cut a hole. The incoming deck
   joins the sink (`SinkTap.join`), so a tune written for the other model plays on the one the run
   began with. A known limit: TeensyROM's firmware ignores the chip-type message.
+- **A take-over's gate-off needs `LET_GO_MS` before the new tune, whatever the sink schedules.** A
+  gate-off that cannot take a slot goes out at once, so `MixDeck` puts the new tune's first frame no
+  sooner than that after it. Under a `scheduleAheadMs` of `LET_GO_MS`, a take-over asked for at once
+  therefore lands late by the difference; without the delay the voices are not struck again, and the
+  specs' 15 ms schedule-ahead does not show it.
 - **A joined tap counts from the deliveries the sink already had.** `passedCount` and `replaceFrom`
   are relative to that number, so a rewind on the incoming deck leaves the outgoing tune's tail and
   the gate-off in the sink. A `pause` on it still resets the whole sink, tail included. The number is
@@ -152,7 +157,9 @@ supplies everything environmental.
   rests on the record (the hand, the rewind of a record, tapping) does nothing on it.
 - **Lift every tune before setting any down.** `MixDeck.setDown` lifts whatever it displaces, so
   two decks that trade outputs or tunes one at a time lose one of them. Outputs asked in one turn
-  are given together (`giveOutputs`) and a `hand-over` lifts all first.
+  are given together (`giveOutputs`) and a `hand-over` lifts all first. One that cannot lift them
+  all (a sink that throws) is called off: nothing is emptied or ejected, and what did come off is set
+  back down where it was.
 - **Decided is not heard.** A command acts on what the desk has decided (`Slot`), which leads the
   sound by up to the lookahead and the sink's `scheduleAheadMs`; pictures and `heardAt` read
   `HeardDeck`, which keeps due times and adds the schedule-ahead when read. A start is heard at its

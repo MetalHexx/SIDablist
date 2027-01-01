@@ -49,12 +49,12 @@ function counting(mark: number, callsPerFrame = 1): Loadable {
 
 const intervalMs = (load: Loadable): number => load.opened.playIntervalUs / 1000;
 
-function wired(rig: Rig): { port: WirePort; output: DeckOutput } {
+function wired(rig: Rig, aheadMs = AHEAD_MS): { port: WirePort; output: DeckOutput } {
   const port = new WirePort(rig.time);
   const warn = (message: string): void => void rig.warnings.push(message);
   const sink = createAsidSink(port, {
     time: rig.time,
-    scheduleAheadMs: milliseconds(AHEAD_MS),
+    scheduleAheadMs: milliseconds(aheadMs),
     holdMs: milliseconds(LOOKAHEAD_MS),
     log: { warn, error: warn },
   });
@@ -71,9 +71,10 @@ function mixDeck(rig: Rig, id: DeckId, output: DeckOutput): MixDeck {
 async function playing(
   load: Loadable,
   ms = 200,
+  aheadMs = AHEAD_MS,
 ): Promise<{ rig: Rig; port: WirePort; mix: MixDeck }> {
   const rig = new Rig();
-  const { port, output } = wired(rig);
+  const { port, output } = wired(rig, aheadMs);
   const mix = mixDeck(rig, 'a', output);
   await start(rig, mix, load, rig.time.ms);
   run(rig, ms, mix);
@@ -152,6 +153,32 @@ describe('a take-over', () => {
     mix.dispose();
     rig.dispose();
   });
+
+  it.each([
+    ['none ahead, at this moment', 0, 0, 10],
+    ['5 ms ahead, at this moment', 5, 0, 10],
+    ['none ahead, named later', 0, LEAD_MS, LEAD_MS],
+  ])(
+    'on a sink scheduling %s, leaves the voices 10 ms to be let go',
+    async (_, aheadMs, lead, onWireAfterMs) => {
+      const { rig, port, mix } = await playing(counting(FIRST), 200, aheadMs);
+      const calledAt = rig.time.ms;
+
+      await start(rig, mix, counting(SECOND), calledAt + lead);
+      run(rig, 150, mix);
+
+      const frames = framesOf(port);
+      const first = frames.findIndex((frame) => mark(frame) === SECOND);
+      expect(frames[first].stampMs).toBe(calledAt + onWireAfterMs);
+      expect(frames[first].registers.size).toBe(25);
+      expect(frames[first - 1].registers).toEqual(GATE_OFF);
+      expect(frames[first].stampMs - frames[first - 1].stampMs).toBeGreaterThanOrEqual(10);
+      expect(frames.slice(first).map(count)).toEqual(calls(frames.slice(first)));
+      expect(rig.warnings).toEqual([]);
+      mix.dispose();
+      rig.dispose();
+    },
+  );
 
   it('serves six tunes in turn on one pair of decks', async () => {
     const { rig, port, mix } = await playing(counting(1), 100);

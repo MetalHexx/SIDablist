@@ -73,6 +73,14 @@ export interface Heard {
 /**
  * The desk that mixes: `mix` commands own every deck's transport and tempo, so `send` takes only
  * `add-deck`, `remove-deck` and requests.
+ *
+ * The sink of every output given to it has to take frames back: `createAsidSink` with a `holdMs` of
+ * at least the lookahead, on a port that can cancel. With one that does not, the outgoing tune's
+ * frames already delivered play on among the new tune's after a take-over, and nothing warns of it.
+ *
+ * A take-over keeps 10 ms between its gate-off and the new tune, so on a sink whose
+ * `scheduleAheadMs` is under that (`createAsidSink`'s default is 0) one asked for at once comes in
+ * late by the difference.
  */
 export interface MixDj extends Dj {
   mix(command: MixCommand): void;

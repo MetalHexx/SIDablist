@@ -378,12 +378,23 @@ class MixDesk implements MixDj {
       pairs.push({ from, to });
     }
     // Every tune comes off its output before any is set down on another.
-    const lifted: { readonly to: Slot; readonly tune: Deck; readonly tag: string }[] = [];
+    const lifted: {
+      readonly from: Slot;
+      readonly to: Slot;
+      readonly tune: Deck;
+      readonly tag: string;
+    }[] = [];
     for (const { from, to } of pairs) {
       this.tell(from, () => {
         const tune = from.mix.lift();
-        if (tune !== null && from.tag !== null) lifted.push({ to, tune, tag: from.tag });
+        if (tune !== null && from.tag !== null) lifted.push({ from, to, tune, tag: from.tag });
       });
+    }
+    // One deck that cannot give up its tune calls the whole move off: the others take theirs back.
+    if (lifted.length < pairs.length) {
+      this.plugs.log?.warn('dj: called off a hand-over: not every deck could give up its tune');
+      for (const { from, tune } of lifted) this.tell(from, () => this.setDown(from, tune));
+      return;
     }
     for (const { from } of pairs) {
       if (!pairs.some((pair) => pair.to === from)) this.empty(from);
@@ -397,8 +408,10 @@ class MixDesk implements MixDj {
       to.tag = tag;
       to.state = 'playing';
       this.tell(to, () => {
+        // Read first: setting the tune down renders past the first frame it has not sounded.
+        const { frontier, nextDueMs } = tune;
         to.mix.setDown(tune);
-        to.heard.movedIn(tune, tag, now);
+        to.heard.movedIn(tune, tag, frontier, nextDueMs, now);
       });
     }
   }
@@ -512,7 +525,7 @@ class MixDesk implements MixDj {
     }
   }
 
-  /** Puts `slot` on the output it now has, and sets down the tune lifted off the old one. */
+  /** Puts `slot` on the output it now has, and sets down there the tune that was lifted off it. */
   private setDown(slot: Slot, tune: Deck | undefined): void {
     slot.mix.setOutput(slot.output);
     if (tune === undefined) return;

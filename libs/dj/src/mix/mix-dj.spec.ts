@@ -713,6 +713,57 @@ describe('hand-over', () => {
     rig.dispose();
   });
 
+  const move = [{ from: 'a', to: 'b' }];
+  const swap = [...move, { from: 'b', to: 'a' }];
+
+  it('tells a tune that has moved from the first frame on its new wire', async () => {
+    const rig = await playing('b');
+    await rig.play('b', 2);
+    const sent = [sentTo(rig, 'a'), sentTo(rig, 'b')];
+
+    rig.mix({ kind: 'hand-over', moves: swap });
+    await rig.run(AHEAD_MS + 5);
+
+    for (const [id, mark, from] of [
+      ['a', 2, sent[0]],
+      ['b', 1, sent[1]],
+    ] as const) {
+      const first = since(rig, id, from)[0];
+      const heard = rig.heard(id, first.stampMs);
+      expect(heard).toMatchObject({ tag: tagOf(mark) });
+      expect(Math.floor(heard!.frame)).toBe(countOf(first));
+      expect(rig.deck(id)).toMatchObject({ state: 'playing', tag: tagOf(mark) });
+    }
+    rig.dispose();
+  });
+
+  it.each([
+    ['a move', move],
+    ['a swap', swap],
+  ])('is called off in %s when a sink throws as its tune comes off', async (_, moves) => {
+    const rig = await playing('b');
+    await rig.play('b', 2);
+    rig.port('a').broken = true;
+    const sent = sentTo(rig, 'b');
+    const last = countOf(framesOf(rig.port('b')).pop()!)!;
+
+    rig.mix({ kind: 'hand-over', moves });
+    await rig.run(HEARD_MS);
+
+    expect(rig.deck('a')).toMatchObject({
+      state: 'failed',
+      tag: tagOf(1),
+      error: 'the port is gone',
+    });
+    expect(rig.deck('b')).toMatchObject({ state: 'playing', tag: tagOf(2) });
+    const after = since(rig, 'b', sent);
+    expect(after.length).toBeGreaterThan(3);
+    expect(marksOf(rig, 'b', sent)).toEqual([2]);
+    expect(after.map(countOf)).toEqual(calls(after.length, last + 1));
+    expect(rig.heard('b')?.tag).toBe(tagOf(2));
+    rig.dispose();
+  });
+
   it('is refused whole when one deck cannot take its tune', async () => {
     const rig = await playing('b');
     await rig.play('b', 2);

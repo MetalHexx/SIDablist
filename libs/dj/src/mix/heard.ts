@@ -107,7 +107,7 @@ export class HeardDeck {
       last.untilMs = fromMs;
       if (gaveWayMs !== null) last.beforeMs = Math.min(last.beforeMs, gaveWayMs);
     }
-    this.add(deck, fired.tag, fromMs);
+    this.add(deck, fired.tag, deck.frontier, fromMs);
     this.coming.push({
       dueMs: fromMs,
       state: 'playing',
@@ -119,14 +119,17 @@ export class HeardDeck {
     this.fired = fired;
   }
 
-  /** A tune that was playing on another deck has been set down on this one's output. */
-  movedIn(deck: Deck, tag: string, nowMs: number): void {
+  /**
+   * A tune that was playing on another deck has been set down on this one's output. `fromFrame` and
+   * `dueMs` are those of the first frame it had not sounded when it came off the other.
+   */
+  movedIn(deck: Deck, tag: string, fromFrame: number, dueMs: number, nowMs: number): void {
     this.coming.length = 0;
     this.fired = null;
     const atMs = nowMs - this.aheadMs;
     this.quiet(atMs);
-    const fromMs = Math.max(deck.nextDueMs, atMs);
-    this.add(deck, tag, fromMs);
+    const fromMs = Math.max(dueMs, atMs);
+    this.add(deck, tag, fromFrame, fromMs);
     this.coming.push({
       dueMs: fromMs,
       state: 'playing',
@@ -289,11 +292,11 @@ export class HeardDeck {
     return (decided.waiting === 'next' ? decided.next?.tag : decided.tag) ?? '';
   }
 
-  private add(deck: Deck, tag: string, fromMs: number): void {
+  private add(deck: Deck, tag: string, fromFrame: number, fromMs: number): void {
     this.stretches.push({
       deck,
       tag,
-      fromFrame: deck.frontier,
+      fromFrame,
       fromMs,
       untilMs: Number.POSITIVE_INFINITY,
       beforeMs: Number.POSITIVE_INFINITY,

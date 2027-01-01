@@ -1,5 +1,5 @@
 import { describeError, frames, milliseconds } from '@sidablist/core';
-import { Deck, type DeckHost, type DeckOptions, type Loadable } from '../deck/deck.js';
+import { Deck, LET_GO_MS, type DeckHost, type DeckOptions, type Loadable } from '../deck/deck.js';
 import type { DeckId, DjRequest } from '../messages/commands.js';
 import type { DeckOutput, DjPlugs } from '../plugs.js';
 import { createGateOff } from './gate-off.js';
@@ -92,7 +92,8 @@ export class MixDeck {
    * Starts a tune with its first frame due at `dueMs`: `next` is the readied one, `top` the one in
    * the deck again, `here` the one in the deck, held, from where it is. `next` and `top` take over
    * from a sounding tune, and enter at `frame` when one is given. A take-over named for before the
-   * moment of the one still to sound happens at that moment. Resolves once the deck has started.
+   * moment of the one still to sound happens at that moment, and one named too soon for the voices
+   * to be let go first happens as soon as they can have been. Resolves once the deck has started.
    */
   startAt(from: 'next' | 'top' | 'here', dueMs: number, frame?: number): Promise<void> {
     if (from === 'here') return this.carryOn(dueMs);
@@ -265,13 +266,17 @@ export class MixDeck {
     const output = this.output;
     const sounding = outgoing?.rendering === true;
     // What gave way to a tune still to sound plays up to that moment, so nothing can come in sooner.
-    const atMs = sounding ? Math.max(dueMs, outgoing.startsAtMs) : dueMs;
+    let atMs = sounding ? Math.max(dueMs, outgoing.startsAtMs) : dueMs;
     this.gaveWayMs = null;
     if (sounding) {
       const slotMs = outgoing.finishBefore(atMs);
       if (output !== null) this.letVoicesGo(output, slotMs, outgoing.position);
       const aheadMs = output?.sink.capabilities.scheduleAheadMs ?? 0;
-      this.gaveWayMs = slotMs ?? this.plugs.time.now() - aheadMs;
+      const nowMs = this.plugs.time.now();
+      this.gaveWayMs = slotMs ?? nowMs - aheadMs;
+      // A gate-off goes out no sooner than now, and a voice needs it `LET_GO_MS` before it is struck
+      // again: a sink that schedules less far ahead than that puts the new tune back by the rest.
+      if (output !== null) atMs = Math.max(atMs, nowMs - aheadMs + LET_GO_MS);
     }
     outgoing?.release();
     outgoing?.setReporting(false);

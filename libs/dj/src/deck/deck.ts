@@ -115,7 +115,7 @@ import { effectiveTempo } from './tempo.js';
 const DEFAULT_LOOKAHEAD_MS = 15;
 
 /** How long before a take-over the outgoing tune lets its voices go, so they can be struck again. */
-const LET_GO_MS = 10;
+export const LET_GO_MS = 10;
 
 /** What a deck asks of the package that holds it. */
 export interface DeckHost {
