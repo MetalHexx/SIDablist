@@ -71,6 +71,8 @@
     rowEnd?: Snippet<[row: number]> | undefined;
     /** Heads the column of row ends. */
     corner?: Snippet | undefined;
+    /** Stands at the foot of the column of row ends, edge to edge as a group's foot is. */
+    rowEndFoot?: Snippet | undefined;
     tail?: Snippet | undefined;
     /** The primary button went down on a place, and not on a control inside it. */
     onpress?: ((place: CellGridPlace, event: PointerEvent) => void) | undefined;
@@ -111,6 +113,7 @@
     groupFooter,
     rowEnd,
     corner,
+    rowEndFoot,
     tail,
     onpress,
     onmenu,
@@ -151,6 +154,9 @@
     key: number;
     index: number;
   }
+
+  /** Whether there is a column of row ends. */
+  const ended = $derived(rowEnd !== undefined || corner !== undefined || rowEndFoot !== undefined);
 
   let scroller: HTMLElement | undefined;
   let scrollTop = $state(0);
@@ -211,7 +217,7 @@
     const endLine = tracks.length + 1;
     track(rowEndWidth);
     const tailPosition = tail ? position++ : position;
-    const endPosition = rowEnd || corner ? position++ : position;
+    const endPosition = ended ? position++ : position;
     const columns = placed.flatMap((group) => group.columns);
     return {
       template: tracks.map((px) => `${px}px`).join(' '),
@@ -329,7 +335,7 @@
 
     // The column of row ends lies over whatever has scrolled under it.
     const endFrom = Math.min(layout.endStart - node.scrollLeft, node.clientWidth - rowEndWidth);
-    const ends = rowEnd !== undefined || (corner !== undefined && !inRows);
+    const ends = rowEnd !== undefined || (ended && !inRows);
     if (ends && left >= endFrom && left < endFrom + rowEndWidth) {
       return rowEnd && inRows && row < rowCount ? { kind: 'row', row } : null;
     }
@@ -407,7 +413,7 @@
     if (now - nearedAt > EDGE_WAIT_MS) heldAcross = heldDown = undefined;
     nearedAt = now;
     const point = pointInView(x, y);
-    const endWidth = rowEnd || corner ? rowEndWidth : 0;
+    const endWidth = ended ? rowEndWidth : 0;
     const acrossSide = point ? sideOf(point.left, 0, point.node.clientWidth - endWidth) : 0;
     const downSide =
       point && axes === 'both'
@@ -746,7 +752,7 @@
           >
             {@render corner()}
           </div>
-        {:else if rowEnd}
+        {:else if ended}
           <div class="placed end" aria-hidden="true" style:--cell-grid-line={layout.endLine}></div>
         {/if}
       </div>
@@ -805,7 +811,7 @@
             ></div>
           {/each}
         {/each}
-        {#if rowEnd || corner}
+        {#if ended}
           <div class="placed end" aria-hidden="true" style:--cell-grid-line={layout.endLine}></div>
         {/if}
       </div>
@@ -881,7 +887,16 @@
               {@render groupFooter(group.id)}
             </div>
           {/each}
-          {#if rowEnd || corner}
+          {#if rowEndFoot}
+            <div
+              class="footer placed end"
+              role="gridcell"
+              aria-colindex={layout.endPosition}
+              style:--cell-grid-line={layout.endLine}
+            >
+              {@render rowEndFoot()}
+            </div>
+          {:else if ended}
             <div
               class="placed end"
               aria-hidden="true"
@@ -990,12 +1005,13 @@
       display: grid;
     }
 
+    /* The view's color between and beside what is drawn there, as between the groups' rows. */
     .head,
     .foot {
       position: sticky;
       z-index: 2;
       flex: none;
-      background: var(--card);
+      background: var(--view);
       color: var(--card-foreground);
     }
 
@@ -1191,7 +1207,7 @@
       inset-inline-end: 0;
       z-index: 1;
       background: var(--card);
-      border-inline-start: var(--size-line) solid var(--border);
+      border-inline: var(--size-line) solid var(--border);
     }
 
     .row-end {
@@ -1199,7 +1215,7 @@
       align-items: center;
       justify-content: center;
       padding: var(--space-cell) var(--space-cell) 0;
-      background: var(--view);
+      background: var(--card);
       color: var(--foreground);
       outline-offset: calc(-1 * var(--size-ring));
     }

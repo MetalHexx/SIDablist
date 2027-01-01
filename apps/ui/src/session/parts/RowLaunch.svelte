@@ -45,14 +45,16 @@
     onpointerenter={() => onpoint(true)}
     onpointerleave={() => onpoint(false)}
   >
-    {#if since !== null}
-      {#key since}
-        <WaitingMark {since} />
-      {/key}
-    {:else}
-      <Icon name="play-fill" />
-    {/if}
-    <span class="number">{row + 1}</span>
+    <span class="face">
+      {#if since !== null}
+        {#key since}
+          <WaitingMark {since} />
+        {/key}
+      {:else}
+        <Icon name="play-fill" />
+      {/if}
+      <span class="number">{row + 1}</span>
+    </span>
   </Button>
 </div>
 
@@ -69,6 +71,18 @@
 
     .row-launch[data-empty] {
       color: var(--dimmed-foreground);
+    }
+
+    /* The mark at the start, so the marks of every row stand in one line. */
+    .face {
+      --icon-size: var(--size-icon-sm);
+
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      inline-size: 100%;
+      padding-inline-start: calc(var(--space-3) - var(--size-line));
+      font-weight: var(--weight-regular);
     }
 
     .number {

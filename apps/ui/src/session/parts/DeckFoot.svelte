@@ -165,7 +165,7 @@
     </div>
 
     <div class="line">
-      <span class="control" data-active={ringed('mute')}>
+      <span class="control mute" data-active={ringed('mute')}>
         <IconButton
           {...carried('mute')}
           variant="toggle"
@@ -259,17 +259,19 @@
     .foot {
       inline-size: 100%;
       min-inline-size: 0;
-      padding: var(--space-3);
+      padding: calc(var(--space-2) + var(--size-line)) var(--space-3) var(--space-3);
       border-block-start: var(--size-line) solid var(--border);
       background: var(--card);
       color: var(--card-foreground);
     }
 
     .controls {
+      --icon-size: var(--size-icon-sm);
+
       display: flex;
       flex-direction: column;
-      gap: var(--space-1);
-      inline-size: calc(var(--deck-foot-min) - 2 * var(--space-3));
+      gap: calc(var(--space-1) + var(--size-line));
+      inline-size: calc(var(--deck-foot-min) - 2 * var(--space-3) - var(--size-line));
     }
 
     .names {
@@ -284,7 +286,7 @@
       flex: none;
       inline-size: var(--space-1);
       block-size: var(--space-5);
-      margin-inline-end: var(--space-2);
+      margin-inline-end: calc(var(--space-2) + var(--size-line));
       border-radius: var(--radius-pill);
       background: var(--swatch);
     }
@@ -297,8 +299,6 @@
     }
 
     .next {
-      --icon-size: var(--size-icon-sm);
-
       display: flex;
       align-items: center;
       gap: var(--space-1);
@@ -307,7 +307,7 @@
     }
 
     .name + .next {
-      margin-inline-start: var(--space-4);
+      margin-inline-start: calc(var(--space-2) + var(--size-line));
     }
 
     .waiting {
@@ -317,7 +317,7 @@
     .line {
       display: flex;
       align-items: center;
-      gap: var(--space-0);
+      gap: calc(var(--space-0) + var(--size-line));
       block-size: var(--size-control-sm);
     }
 
@@ -339,6 +339,11 @@
       border-radius: inherit;
       box-shadow: inset 0 0 0 var(--size-line) var(--background);
       pointer-events: none;
+    }
+
+    /* A size up: the speaker is drawn smaller within its square than the marks above it. */
+    .mute {
+      --icon-size: var(--size-icon);
     }
 
     .wide {
@@ -363,13 +368,12 @@
     .lap {
       display: flex;
       justify-content: flex-end;
-      min-inline-size: var(--space-7);
-      margin-inline-start: var(--space-2);
+      min-inline-size: var(--size-control-sm);
     }
 
     .tempo {
       margin-inline-end: auto;
-      padding-inline-start: var(--space-0);
+      padding-inline-start: calc(var(--space-0) + var(--size-line));
     }
   }
 </style>

@@ -75,6 +75,7 @@
       <IconButton
         variant="plain"
         size="icon-sm"
+        fill="both"
         tabindex={-1}
         label="Fold"
         icon="chevron-left"
@@ -99,6 +100,7 @@
 
       /* The end is the grid's resize grip. */
       padding-inline: var(--space-3) var(--size-grip);
+      border-inline-end: var(--size-line) solid var(--border);
       background: var(--swatch);
       color: var(--swatch-foreground);
       cursor: grab;
@@ -119,8 +121,13 @@
     }
 
     .fold {
+      --icon-size: var(--size-icon-sm);
+
       display: flex;
       flex: none;
+      inline-size: calc(var(--size-control-sm) - var(--space-1));
+      block-size: var(--space-7);
+      margin-inline-end: calc(-1 * var(--space-0));
       opacity: 0.6;
     }
 

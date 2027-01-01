@@ -98,5 +98,11 @@
       margin-inline-start: var(--space-1);
       color: var(--muted-foreground);
     }
+
+    /* A large figure's unit stays a caption beside it. */
+    .readout[data-size='lg'] > .unit {
+      font-size: var(--text-caption);
+      font-weight: var(--weight-regular);
+    }
   }
 </style>

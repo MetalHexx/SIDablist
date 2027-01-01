@@ -228,11 +228,12 @@
           {#snippet rowEnd(row: number)}
             {@render rowLaunch(view.row(row), row)}
           {/snippet}
-          {#snippet corner()}
-            <span class="one">
+          {#snippet rowEndFoot()}
+            <span class="stop-all">
               <IconButton
-                variant="plain"
+                variant="secondary"
                 size="icon-sm"
+                fill="inline"
                 tabindex={-1}
                 label="Stop all"
                 icon="stop-fill"
@@ -245,10 +246,11 @@
             </span>
           {/snippet}
           {#snippet tail()}
-            <span class="one">
+            <span class="add-deck">
               <IconButton
                 variant="plain"
                 size="icon-sm"
+                fill="both"
                 tabindex={-1}
                 label="Add deck"
                 icon="plus"
@@ -284,11 +286,23 @@
       block-size: 100%;
     }
 
-    /* The corner and the tail are one button wide: it takes back the inset the grid gives. */
-    .one {
+    /* Level with the first line of the controls in a deck's foot. */
+    .stop-all {
+      --icon-size: var(--size-icon-sm);
+
       display: flex;
       flex: 1;
-      justify-content: center;
+      align-self: stretch;
+      align-items: flex-start;
+      padding: calc(var(--space-8) + var(--space-1)) calc(var(--space-1) + var(--size-line)) 0;
+      border-block-start: var(--size-line) solid var(--border);
+    }
+
+    /* As wide as the tail, whose inset it takes back. */
+    .add-deck {
+      display: flex;
+      flex: 1;
+      block-size: var(--size-fold-bar);
       margin-inline: calc(-1 * var(--space-3));
     }
   }

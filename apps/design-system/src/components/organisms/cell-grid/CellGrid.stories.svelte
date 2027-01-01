@@ -546,6 +546,10 @@
   <span>All</span>
 {/snippet}
 
+{#snippet endFootName()}
+  <span class="inset">End</span>
+{/snippet}
+
 {#snippet addGroup()}
   <IconButton label="Add" icon="plus" size="icon-sm" tabindex={-1} data-stop="add" />
 {/snippet}
@@ -574,6 +578,7 @@
       groupFooter={options.foot ?? clearFoot}
       rowEnd={runRow}
       corner={cornerName}
+      rowEndFoot={endFootName}
       tail={addGroup}
       onpress={(place, event) => {
         places[key] = place;

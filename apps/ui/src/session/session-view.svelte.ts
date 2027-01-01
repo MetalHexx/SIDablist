@@ -369,7 +369,10 @@ export function createSessionView(session: Session, options: { platform: Platfor
 
   const filled = $derived(lastFilledRow(arranged));
   const cursorRow = $derived(cursor.at === 'slot' || cursor.at === 'row' ? cursor.row : null);
-  const rowCount = $derived(Math.max(filled + 3, fitted, cursorRow === null ? 0 : cursorRow + 2));
+  // One more than fits whole, so the slots run under the foot rather than stop short of it.
+  const rowCount = $derived(
+    Math.max(filled + 3, fitted && fitted + 1, cursorRow === null ? 0 : cursorRow + 2),
+  );
   const active = $derived(snapshot.ready ? toPlace(cursor) : null);
   const canStop = $derived(controlState(snapshot, { of: 'app', control: 'stop' }).enabled);
 

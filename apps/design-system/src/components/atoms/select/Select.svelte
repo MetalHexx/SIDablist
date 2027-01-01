@@ -95,8 +95,10 @@
       opacity: 0.5;
     }
 
+    /* The least height too: a customizable select has one of its own, above this size. */
     .wrap[data-size='sm'] > .select {
       block-size: var(--size-control-sm);
+      min-block-size: var(--size-control-sm);
     }
 
     .wrap[data-tone='unset'] > .select {
@@ -127,8 +129,17 @@
         gap: var(--space-2);
       }
 
+      /* A chevron, as every other opener has, in place of the browser's triangle. */
       .select::picker-icon {
-        color: var(--muted-foreground);
+        content: '';
+        flex: none;
+        inline-size: var(--space-1);
+        block-size: var(--space-1);
+        margin-inline-end: var(--space-0);
+        border: solid var(--muted-foreground);
+        border-width: 0 var(--size-line) var(--size-line) 0;
+        translate: 0 -25%;
+        rotate: 45deg;
       }
 
       .select::picker(select) {

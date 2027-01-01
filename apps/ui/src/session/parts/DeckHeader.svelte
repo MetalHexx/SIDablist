@@ -21,6 +21,7 @@
     <IconButton
       variant="plain"
       size="icon-sm"
+      fill="both"
       tabindex={-1}
       label="Add track"
       icon="plus"
@@ -58,8 +59,12 @@
     }
 
     .add {
+      --icon-size: var(--size-icon-sm);
+
       display: flex;
       flex: none;
+      inline-size: var(--size-control-sm);
+      block-size: var(--space-7);
       color: var(--muted-foreground);
     }
   }

@@ -85,8 +85,8 @@ holds no model of its own: core is the authority, and persistence is a process b
 ## When a change here ripples
 
 - **Changed `data-area`, `data-control` or a part's accessible names?** `keyboard.ts`, the end-to-end
-  specs in `apps/desktop/e2e/` and the measuring tools in `apps/desktop/tooling/` find things by them,
-  and break with no compile error.
+  specs in `apps/desktop/e2e/` and the measuring tools in `apps/desktop/tooling/` and
+  `apps/storybook/tooling/` find things by them, and break with no compile error.
 - **Moved or renamed a story file, or changed the `*.stories.svelte` naming?** The workbench's glob
   (`apps/storybook/.storybook/main.ts`) finds them: stories vanish with no error. Run
   `pnpm --filter @live-sid/storybook test`.

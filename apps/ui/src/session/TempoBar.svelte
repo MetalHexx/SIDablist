@@ -36,37 +36,47 @@
 <!-- As wide as its controls, so that a narrow bar clips it rather than squeezing them. -->
 <div class="group">
   <Toolbar label="Tempo and transport">
-    <NumberField
-      bind:this={field}
-      data-control={nameOf('bpm')}
-      label="Tempo"
-      unit="BPM"
-      value={bpm.value!}
-      min={bpm.range!.min}
-      max={bpm.range!.max}
-      disabled={!bpm.enabled}
-      onchange={(value) => onuse('bpm', value)}
-    />
-    <Button
-      data-control={nameOf('master')}
-      variant="toggle"
-      caps
-      pressed={master.on ?? false}
-      disabled={!master.enabled}
-      onclick={() => onuse('master')}
-    >
-      Master
-    </Button>
-    <Button
-      data-control={nameOf('auto')}
-      variant="toggle"
-      caps
-      pressed={auto.on ?? false}
-      disabled={!auto.enabled}
-      onclick={() => onuse('auto')}
-    >
-      Auto
-    </Button>
+    <div class="cluster">
+      <span class="tempo">
+        <NumberField
+          bind:this={field}
+          data-control={nameOf('bpm')}
+          label="Tempo"
+          unit="BPM"
+          value={bpm.value!}
+          min={bpm.range!.min}
+          max={bpm.range!.max}
+          disabled={!bpm.enabled}
+          onchange={(value) => onuse('bpm', value)}
+        />
+      </span>
+      <span class="master">
+        <Button
+          data-control={nameOf('master')}
+          variant="toggle"
+          fill="inline"
+          caps
+          pressed={master.on ?? false}
+          disabled={!master.enabled}
+          onclick={() => onuse('master')}
+        >
+          Master
+        </Button>
+      </span>
+      <span class="auto">
+        <Button
+          data-control={nameOf('auto')}
+          variant="toggle"
+          fill="inline"
+          caps
+          pressed={auto.on ?? false}
+          disabled={!auto.enabled}
+          onclick={() => onuse('auto')}
+        >
+          Auto
+        </Button>
+      </span>
+    </div>
     <span class="separator" role="separator" aria-orientation="vertical"></span>
     <span class="wait">
       <Select
@@ -79,25 +89,34 @@
       />
     </span>
     <span class="separator" role="separator" aria-orientation="vertical"></span>
-    <IconButton
-      data-control={nameOf('play')}
-      variant="toggle"
-      label="Play"
-      icon="play-fill"
-      tooltip={`Play ${keys}`}
-      pressed={play.on ?? false}
-      disabled={!play.enabled}
-      onclick={(event) => onuse(event.shiftKey ? 'play-on' : 'play')}
-    />
-    <IconButton
-      data-control={nameOf('stop')}
-      variant="secondary"
-      label="Stop"
-      icon="stop-fill"
-      tooltip={`Stop ${keys}`}
-      disabled={!stop.enabled}
-      onclick={() => onuse('stop')}
-    />
+    <div class="cluster">
+      <span class="transport">
+        <IconButton
+          data-control={nameOf('play')}
+          variant="toggle"
+          fill="inline"
+          label="Play"
+          icon="play-fill"
+          tooltip={`Play ${keys}`}
+          pressed={play.on ?? false}
+          disabled={!play.enabled}
+          onclick={(event) => onuse(event.shiftKey ? 'play-on' : 'play')}
+        />
+      </span>
+      <span class="transport">
+        <!-- A toggle never pressed, for its quiet mark. -->
+        <IconButton
+          data-control={nameOf('stop')}
+          variant="toggle"
+          fill="inline"
+          label="Stop"
+          icon="stop-fill"
+          tooltip={`Stop ${keys}`}
+          disabled={!stop.enabled}
+          onclick={() => onuse('stop')}
+        />
+      </span>
+    </div>
   </Toolbar>
 </div>
 
@@ -114,10 +133,39 @@
       background: var(--border);
     }
 
+    .cluster {
+      display: flex;
+      align-items: center;
+      gap: var(--space-1);
+    }
+
+    /* Widths of their own: nothing beside them moves with what they show. */
+    .tempo {
+      display: grid;
+      inline-size: calc(var(--size-control) * 3 + var(--space-4) + var(--size-line));
+    }
+
+    .master {
+      display: flex;
+      inline-size: calc(var(--size-control) * 2 + var(--space-5));
+    }
+
+    .auto {
+      display: flex;
+      inline-size: calc(var(--size-control) * 2 - var(--space-0));
+    }
+
+    .transport {
+      --icon-size: var(--size-icon-sm);
+
+      display: flex;
+      inline-size: calc(var(--size-control) + var(--space-2));
+    }
+
     /* One width whatever is chosen, so Play and Stop never move. */
     .wait {
       display: flex;
-      inline-size: calc(var(--size-control) * 3);
+      inline-size: calc(var(--size-control) * 3 - var(--space-3) - var(--size-line));
     }
   }
 </style>

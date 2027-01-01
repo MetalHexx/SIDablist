@@ -148,7 +148,8 @@ describe('what is shown', () => {
     await open(fresh());
     expect(view.rowCount).toBe(2);
     view.fit(20);
-    expect(view.rowCount).toBe(20);
+    // One past what fits whole.
+    expect(view.rowCount).toBe(21);
     session().select(slot(0, 30));
     await settle();
     expect(view.rowCount).toBe(32);

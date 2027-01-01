@@ -93,13 +93,15 @@
       data-tip-keys={pressKeys}
       onclick={(event) => onplay(event.shiftKey)}
     >
-      {#if since !== null}
-        {#key since}
-          <WaitingMark {since} />
-        {/key}
-      {:else}
-        <Icon name={face.loaded === 'playing' ? 'pause-fill' : 'play-fill'} />
-      {/if}
+      <span class="glyph">
+        {#if since !== null}
+          {#key since}
+            <WaitingMark {since} />
+          {/key}
+        {:else}
+          <Icon name={face.loaded === 'playing' ? 'pause-fill' : 'play-fill'} />
+        {/if}
+      </span>
     </Button>
   </span>
   <span class="name" data-tip={name} data-tip-cut>{name}</span>
@@ -213,12 +215,21 @@
       opacity: 0.28;
     }
 
+    /* Out to the clip's own edges, over its padding. */
     .play {
       display: grid;
       grid-column: 1;
       grid-row: 1 / -1;
       min-inline-size: 0;
       min-block-size: 0;
+      margin-block: calc(-1 * var(--size-accent-line));
+      margin-inline-start: calc(-1 * var(--space-1));
+    }
+
+    /* Clear of the stripe. */
+    .glyph {
+      display: flex;
+      padding-inline-start: var(--space-1);
     }
 
     .name {
@@ -237,8 +248,6 @@
     }
 
     .marks {
-      --icon-size: var(--size-icon-sm);
-
       display: flex;
       grid-column: 3;
       grid-row: 1;
@@ -267,6 +276,8 @@
       align-self: stretch;
       inline-size: var(--space-7);
       min-block-size: 0;
+      margin-inline: calc(-1 * (var(--space-0) + var(--size-line)))
+        calc(var(--space-0) + var(--size-line));
     }
   }
 </style>

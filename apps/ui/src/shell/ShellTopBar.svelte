@@ -72,9 +72,12 @@
     }
 
     .mark {
+      --icon-size: var(--space-6);
+
       display: flex;
       align-items: center;
-      padding-inline: var(--space-2);
+      padding-inline: calc(var(--space-4) + var(--size-line))
+        calc(var(--space-1) + var(--size-line));
       color: var(--foreground);
     }
 

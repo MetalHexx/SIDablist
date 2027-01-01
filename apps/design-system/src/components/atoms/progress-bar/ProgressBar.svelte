@@ -189,7 +189,7 @@
     /* Taller than the bar, and standing in the track's cut. */
     .mark {
       position: absolute;
-      inset-block: calc(-1 * var(--space-0));
+      inset-block: calc(-1 * (var(--space-0) + var(--size-line)));
       inset-inline-start: calc(var(--progress-bar-mark) * (100% - var(--size-accent-line)));
       inline-size: var(--size-accent-line);
       border-radius: var(--radius-pill);
