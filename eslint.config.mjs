@@ -19,6 +19,22 @@ const bareBuiltins = builtinModules.filter((name) => !name.startsWith('node:'));
 const builtinRoots = bareBuiltins.filter((name) => !name.includes('/'));
 const PLATFORM_IMPORT = 'the library reads the platform through its host';
 
+// What every app is held to when it imports a library.
+const LIBRARY_EXPORTS_ONLY = [
+  {
+    group: ['@sidablist/*/src', '@sidablist/*/src/**'],
+    message: "reach a library through each package's public exports, not its source",
+  },
+  {
+    group: ['@sidablist/*/dist', '@sidablist/*/dist/**'],
+    message: "reach a library through each package's public exports, not its build output",
+  },
+  {
+    group: ['**/libs/**'],
+    message: "reach a library through each package's public exports, not by path",
+  },
+];
+
 export default tseslint.config(
   {
     ignores: [
@@ -211,22 +227,22 @@ export default tseslint.config(
     // An app reaches a library only through the package's public exports.
     files: ['apps/**/*.ts', 'apps/**/*.svelte'],
     rules: {
+      'no-restricted-imports': ['error', { patterns: LIBRARY_EXPORTS_ONLY }],
+    },
+  },
+  {
+    // Playback plays what it is sent and knows of no set. Replaces the options above for these
+    // files, so the library patterns are repeated.
+    files: ['apps/playback/**/*.ts'],
+    rules: {
       'no-restricted-imports': [
         'error',
         {
           patterns: [
+            ...LIBRARY_EXPORTS_ONLY,
             {
-              group: ['@sidablist/*/src', '@sidablist/*/src/**'],
-              message: "reach a library through each package's public exports, not its source",
-            },
-            {
-              group: ['@sidablist/*/dist', '@sidablist/*/dist/**'],
-              message:
-                "reach a library through each package's public exports, not its build output",
-            },
-            {
-              group: ['**/libs/**'],
-              message: "reach a library through each package's public exports, not by path",
+              group: ['@live-sid/core/set', '@live-sid/core/session'],
+              message: 'playback never hears of a set',
             },
           ],
         },
