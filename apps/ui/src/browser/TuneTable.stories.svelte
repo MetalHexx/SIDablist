@@ -116,6 +116,7 @@
       onsort: fn(),
       onselect: fn(),
       onexpand: fn(),
+      onrowpress: fn(),
     },
   });
 </script>
@@ -226,6 +227,25 @@
     await expect(canvas.getByRole('row', { name: /^Commando/ })).not.toHaveAttribute(
       'aria-disabled',
     );
+  }}
+/>
+
+<Story
+  name="Rows to pick up"
+  args={DIMMED}
+  template={stage}
+  play={async ({ canvas, args }) => {
+    // Dimming judges one device: a dimmed tune may still be dropped on another.
+    const four = canvas.getByRole('row', { name: /^Needs four/ });
+    await expect(four).toHaveAttribute('data-grabbable');
+    await userEvent.pointer({ keys: '[MouseLeft]', target: four });
+    await expect(args.onrowpress).toHaveBeenCalledTimes(1);
+    await expect(args.onrowpress).toHaveBeenLastCalledWith(FOUR_SIDS.rowKey, expect.anything());
+
+    const broken = canvas.getByRole('row', { name: /^Broken/ });
+    await expect(broken).not.toHaveAttribute('data-grabbable');
+    await userEvent.pointer({ keys: '[MouseLeft]', target: broken });
+    await expect(args.onrowpress).toHaveBeenCalledTimes(1);
   }}
 />
 

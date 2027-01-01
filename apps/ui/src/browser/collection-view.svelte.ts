@@ -112,6 +112,10 @@ export interface CollectionView {
   settled(): Promise<boolean>;
   toggleRow(id: string, open: boolean): void;
   selectRow(id: string): void;
+  /** The tune of a row, by its id; null while no row held has that id. */
+  selectionAt(id: string): TuneSelection | null;
+  /** Opens or closes the selected row, when that is a file with subtunes. */
+  toggleSelected(open: boolean): void;
 }
 
 /** A node the table can stand on, with its ref as storage returned it. */
@@ -599,19 +603,22 @@ export function createCollectionView(options: CollectionViewOptions): Collection
     }
   }
 
-  function selectRow(id: string) {
+  function selectionAt(id: string): TuneSelection | null {
     const mark = id.lastIndexOf('#');
     const found = findFile(mark < 0 ? id : id.slice(0, mark));
-    if (found === null) return;
-    let subtune: SubtuneRow | null = null;
-    if (mark >= 0) {
-      const number = Number(id.slice(mark + 1));
-      const open = expansions.find((expansion) => expansion.rowKey === found.file.rowKey);
-      subtune = open?.subtunes.find((candidate) => candidate.subtune === number) ?? null;
-      if (subtune === null) return;
-    }
+    if (found === null) return null;
+    if (mark < 0) return selectionOf(found.file, null);
+    const number = Number(id.slice(mark + 1));
+    const open = expansions.find((expansion) => expansion.rowKey === found.file.rowKey);
+    const subtune = open?.subtunes.find((candidate) => candidate.subtune === number);
+    return subtune === undefined ? null : selectionOf(found.file, subtune);
+  }
+
+  function selectRow(id: string) {
+    const selection = selectionAt(id);
+    if (selection === null) return;
     selectedRowId = id;
-    options.select(selectionOf(found.file, subtune));
+    options.select(selection);
   }
 
   // ---- asking for another search
@@ -901,5 +908,9 @@ export function createCollectionView(options: CollectionViewOptions): Collection
     settled,
     toggleRow: (id, open) => void toggleRow(id, open),
     selectRow,
+    selectionAt,
+    toggleSelected(open) {
+      if (selectedRowId !== null) void toggleRow(selectedRowId, open);
+    },
   };
 }

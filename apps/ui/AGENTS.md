@@ -39,6 +39,10 @@ holds no model of its own: core is the authority, and persistence is a process b
 - **In the Library, Right and Left move between the tree and the table.** Tab switches views, so these
   are the keyboard's way across: `App.svelte` wires each side's `onleave` to the other's way in. Enter
   opens and closes in the tree; in the table it places the tune, and `+` and `-` open and close.
+- **Space is the transport's, never a button's.** Wherever no text is typed, `keyboard.ts` takes it
+  before the focused element does, as it takes Enter, `+` and `-` on the table's rows. `TreeGrid`
+  leaves a key the map has taken alone; the kit's `Tree` does not, so Space on a node also opens or
+  closes it.
 - **Every tree and table question on its way carries the same search.** Storage gives a search up as
   soon as a question with another text arrives, so a new question must use the controller's current
   search and drop the replies to the old one.
@@ -102,6 +106,10 @@ holds no model of its own: core is the authority, and persistence is a process b
 - **Changed the top bar's height, or the theme's `window` colors?** Main reads the same data for the
   first paint; `chrome.ts` must keep sending the same values. Detail:
   [`apps/design-system/AGENTS.md`](../design-system/AGENTS.md).
+
+- **Changed `LiveSidDev.session`, or what `Session` offers?** The measuring tool and the end-to-end
+  specs in `apps/desktop/` drive the session through it on the running page, and break with no compile
+  error.
 
 ## Commands
 

@@ -203,6 +203,16 @@
 
   const undo = (user: User) => user.keyboard('{Control>}z{/Control}');
 
+  /** The Library's table of a story, once it has its rows. */
+  async function library({ canvas }: Stage) {
+    const table = canvas.getByRole('treegrid', { name: 'Tunes' });
+    const row = (title: string) =>
+      within(table).getByRole('row', { name: new RegExp(`^${title}`) });
+    await waitFor(() => expect(within(table).getAllByRole('row').length).toBeGreaterThan(1));
+    const subtunes = () => table.querySelectorAll<HTMLElement>('[role="row"][aria-level="2"]');
+    return { table, row, subtunes };
+  }
+
   /** A track's header, its name field and the grip that resizes it. */
   function headers({ canvas, arranged, track }: Stage) {
     const header = (name: string) => canvas.getByRole('columnheader', { name });
@@ -640,6 +650,170 @@
 
     await userEvent.keyboard('{Alt>}1{/Alt}');
     await waitFor(() => expect(cell(0, 2)).toHaveFocus());
+  }}
+/>
+
+<Story
+  template={app}
+  name="A tune and a subtune dragged from the Library"
+  loaders={over(mix)}
+  play={async ({ canvasElement, loaded }) => {
+    const shown = stage(canvasElement, loaded);
+    const { cell, grid, playing } = shown;
+    const { layer, targets } = marks(canvasElement);
+    const user = userEvent.setup();
+    await playing(2);
+    const { row, subtunes } = await library(shown);
+
+    const tune = await pickUp(user, row('Ace II'), centre(cell(1, 0)));
+    await waitFor(() => expect(targets()).toEqual([slotName(shown, 1, 0)]));
+    await expect(layer()).toHaveTextContent(/^Ace II$/);
+    await expect(layer()).toHaveAttribute('data-effect', 'move');
+    await tune.release();
+    await waitFor(() => expect(nameAt(shown, 1, 0)).toBe('Ace II'));
+    await expect(layer()).toBeNull();
+    await expect(grid()).toContainElement(document.activeElement as HTMLElement);
+
+    await user.click(row('Arkanoid').querySelector('[data-chevron]')!);
+    await waitFor(() => expect(subtunes().length).toBeGreaterThan(1));
+    const subtune = await pickUp(user, subtunes()[1]!, centre(cell(1, 1)));
+    await waitFor(() => expect(targets()).toEqual([slotName(shown, 1, 1)]));
+    await subtune.release();
+    await waitFor(() => expect(nameAt(shown, 1, 1)).toBe('Arkanoid · 2'));
+  }}
+/>
+
+<Story
+  template={app}
+  name="A tune its device cannot play"
+  loaders={over(mix)}
+  play={async ({ canvasElement, loaded }) => {
+    const shown = stage(canvasElement, loaded);
+    const { canvas, cell, arranged, playing } = shown;
+    const { layer, targets } = marks(canvasElement);
+    const user = userEvent.setup();
+    await playing(2);
+    const { table, row } = await library(shown);
+    // It needs two SIDs, and every device here has one.
+    await user.type(canvas.getByRole('searchbox', { name: 'Search the library' }), 'Reflections');
+    await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(2));
+    const before = arranged();
+
+    const held = await pickUp(user, row('Reflections'), centre(cell(1, 0)));
+    await waitFor(() => expect(layer()).toHaveAttribute('data-effect', 'refused'));
+    await expect(targets()).toEqual([]);
+    await held.release();
+
+    await waitFor(() => expect(layer()).toBeNull());
+    await expect(arranged()).toBe(before);
+  }}
+/>
+
+<Story
+  template={app}
+  name="Enter fills the next free slot of a selected track"
+  loaders={over(at(mix, (a) => ({ at: 'track', track: allTracks(a)[0]!.id })))}
+  play={async ({ canvasElement, loaded }) => {
+    const shown = stage(canvasElement, loaded);
+    const { playing, enter } = shown;
+    await playing(2);
+    const { row } = await library(shown);
+    await enter();
+    await userEvent.keyboard('{Alt>}5{/Alt}');
+    await waitFor(() => expect(row('Ace II')).toHaveFocus());
+
+    // Rows 1 and 2 are taken, the first of them by what the deck has loaded.
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(nameAt(shown, 0, 2)).toBe('Ace II'));
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(nameAt(shown, 0, 3)).toBe('Ace II'));
+    await expect(row('Ace II')).toHaveFocus();
+  }}
+/>
+
+<Story
+  template={app}
+  name="Enter opens a folder in the tree"
+  loaders={over(mix)}
+  play={async ({ canvasElement, loaded }) => {
+    const shown = stage(canvasElement, loaded);
+    const { canvas, arranged, playing, enter } = shown;
+    await playing(2);
+    const { row } = await library(shown);
+    await enter();
+    const before = arranged();
+    await userEvent.keyboard('{Alt>}5{/Alt}');
+    await waitFor(() => expect(row('Ace II')).toHaveFocus());
+    await userEvent.keyboard('{ArrowLeft}');
+    const folder = () => canvas.getByRole('treeitem', { name: /^Music/ });
+    await waitFor(() => expect(canvas.getByRole('treeitem', { name: /^All/ })).toHaveFocus());
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => expect(folder()).toHaveFocus());
+
+    await userEvent.keyboard('{Enter}');
+    await canvas.findByRole('treeitem', { name: /^Games/ });
+    await expect(folder()).toHaveAttribute('aria-expanded', 'true');
+    await expect(arranged()).toBe(before);
+  }}
+/>
+
+<Story
+  template={app}
+  name="The top bar's tempo and transport"
+  loaders={over(mix)}
+  play={async ({ canvasElement, loaded }) => {
+    const shown = stage(canvasElement, loaded);
+    const { core, playback, canvas, cell, foot, playing, enter } = shown;
+    const bar = within(canvas.getByRole('toolbar', { name: 'Tempo and transport' }));
+    const tempo = bar.getByRole('spinbutton', { name: 'Tempo' });
+    const play = bar.getByRole('button', { name: 'Play' });
+    await playing(2);
+    const { row } = await library(shown);
+    await waitFor(() => expect(play).toHaveAttribute('aria-pressed', 'true'));
+
+    await enter();
+    await userEvent.keyboard('{Alt>}0{/Alt}');
+    await waitFor(() => expect(tempo).toHaveFocus());
+    await userEvent.keyboard('{Alt>}5{/Alt}');
+    await waitFor(() => expect(row('Ace II')).toHaveFocus());
+    await userEvent.keyboard('{Alt>}1{/Alt}');
+    await waitFor(() => expect(cell(3, 1)).toHaveFocus());
+    await userEvent.keyboard('{Alt>}0{/Alt}');
+    await waitFor(() => expect(tempo).toHaveFocus());
+
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('151{Enter}');
+    await waitFor(() => expect(core.session.getSnapshot().set.played.bpm).toBe(151));
+    await expect(playback.received).toContainEqual({
+      kind: 'engine',
+      command: { kind: 'tempo', bpm: 151 },
+    });
+    // The scripted playback runs no clock: this is what playback reports of a deck that follows.
+    const { decks } = core.session.getSnapshot().engine;
+    playback.say({ decks: decks.map((deck, i) => (i === 1 ? { ...deck, bpm: 151 } : deck)) });
+    await waitFor(() => expect(foot(1).getByText('151.0')).toBeVisible());
+
+    await userEvent.click(bar.getByRole('button', { name: 'Stop' }));
+    await playing(0);
+    await waitFor(() => expect(play).toHaveAttribute('aria-pressed', 'false'));
+    await userEvent.click(play);
+    await playing(2);
+    await waitFor(() => expect(play).toHaveAttribute('aria-pressed', 'true'));
+  }}
+/>
+
+<Story
+  template={app}
+  name="Sync chosen in the settings"
+  loaders={over(mix)}
+  play={async ({ canvasElement, loaded }) => {
+    const { core, canvas, playing } = stage(canvasElement, loaded);
+    await playing(2);
+    core.openSettings('playback');
+    await canvas.findByRole('dialog', { name: 'Settings' });
+    await expect(canvas.getByRole('radio', { name: 'Beat' })).toBeChecked();
+    await userEvent.click(canvas.getByRole('radio', { name: 'Tempo' }));
+    await waitFor(() => expect(core.getSnapshot().settings.playback.sync).toBe('tempo'));
   }}
 />
 

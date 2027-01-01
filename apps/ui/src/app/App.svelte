@@ -1,7 +1,14 @@
 <script lang="ts">
   import type { AppCore, ShellBridge } from '@live-sid/core';
   import { SEARCH_MAX_CHARS, VIEWS, browserShowing, keyLabel, stripShowing } from '@live-sid/core';
-  import type { ViewAsk } from '@live-sid/core/session';
+  import {
+    controlName,
+    controlState,
+    type AppControl,
+    type ControlRef,
+    type MixerControl,
+    type ViewAsk,
+  } from '@live-sid/core/session';
   import { SearchField } from '@live-sid/design-system';
   import { onMount, tick } from 'svelte';
   import BrowserPanel from '../browser/BrowserPanel.svelte';
@@ -11,6 +18,7 @@
   import { createCollectionView } from '../browser/collection-view.svelte.js';
   import SessionView from '../session/SessionView.svelte';
   import { createSessionView } from '../session/session-view.svelte.js';
+  import TempoBar from '../session/TempoBar.svelte';
   import ShellPanels from '../shell/ShellPanels.svelte';
   import ShellTopBar from '../shell/ShellTopBar.svelte';
   import ViewPlaceholder from '../shell/ViewPlaceholder.svelte';
@@ -76,6 +84,24 @@
   });
 
   let sessionGrid = $state<ReturnType<typeof SessionView>>();
+  let tempoBar = $state<ReturnType<typeof TempoBar>>();
+
+  /** What the top bar's tempo and transport are drawn from. */
+  // svelte-ignore state_referenced_locally
+  let sessionSnapshot = $state.raw(core.session.getSnapshot());
+  onMount(() => {
+    const take = () => (sessionSnapshot = core.session.getSnapshot());
+    const release = core.session.subscribe(take);
+    take();
+    return release;
+  });
+
+  /** The top bar names its controls bare; three of them are the mixer's. */
+  function barControl(control: AppControl | MixerControl): ControlRef {
+    return control === 'bpm' || control === 'master' || control === 'auto'
+      ? { of: 'mixer', control }
+      : { of: 'app', control };
+  }
 
   onMount(() => core.onAsk((ask) => void answer(ask)));
 
@@ -87,6 +113,7 @@
         await tick();
         if (ask.area === 'session') sessionGrid?.focus();
         else if (ask.area === 'library') focusLibrary();
+        else tempoBar?.focus();
         break;
       case 'menu':
         sessionGrid?.openMenu();
@@ -97,11 +124,9 @@
       case 'devices':
         sessionGrid?.pickDevice(ask.deck);
         break;
-      case 'subtunes': {
-        const row = collection.selectedRowId;
-        if (row !== null) collection.toggleRow(row, ask.open);
+      case 'subtunes':
+        collection.toggleSelected(ask.open);
         break;
-      }
     }
   }
 
@@ -109,6 +134,13 @@
   function focusLibrary() {
     if (collection.rowCount > 0) tunePane?.resume();
     else searchBox?.focus();
+  }
+
+  /** A press on a tune's row selects it, and a drag from there carries it to a slot. */
+  function grabRow(id: string, event: PointerEvent) {
+    collection.selectRow(id);
+    const tune = collection.selectionAt(id);
+    if (tune !== null) sessionView.grabTune(tune, event);
   }
 
   /** Down in the box: into the table once it shows what is typed, unless the DJ has typed or moved on. */
@@ -162,7 +194,17 @@
           onview={(view) => core.setView(view)}
           onacknowledge={() => core.acknowledgeLateFrame()}
           onsettings={() => core.openSettings()}
-        />
+        >
+          {#snippet tempo()}
+            <TempoBar
+              bind:this={tempoBar}
+              state={(control) => controlState(sessionSnapshot, barControl(control))}
+              control={(control) => controlName(barControl(control))}
+              platform={bridge?.platform ?? 'windows'}
+              onuse={(control, value) => core.session.use(controlName(barControl(control)), value)}
+            />
+          {/snippet}
+        </ShellTopBar>
       {/snippet}
       {#snippet main()}
         {#each VIEWS as view (view)}
@@ -218,6 +260,7 @@
               onsort={collection.sortBy}
               onselect={collection.selectRow}
               onexpand={collection.toggleRow}
+              onrowpress={grabRow}
               onleave={() => browseTree?.focus()}
             />
           {/snippet}
@@ -259,6 +302,7 @@
       theme={snapshot.settings.theme}
       zoom={snapshot.settings.zoom}
       developerMode={snapshot.settings.developerMode}
+      sync={snapshot.settings.playback.sync}
       sources={snapshot.sources}
       library={snapshot.settings.library}
       entries={snapshot.entries}
@@ -273,6 +317,7 @@
       ontheme={(id) => core.setTheme(id)}
       onzoom={(level) => core.setZoom(level)}
       ondeveloper={(on) => core.setDeveloperMode(on)}
+      onsync={(sync) => core.setSync(sync)}
       onswitch={(output, on) => core.switchOutput(output, on)}
       onselect={(id) => core.selectDevice(id)}
       onupdate={(id, patch) => core.updateDevice(id, patch)}

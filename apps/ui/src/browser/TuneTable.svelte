@@ -36,7 +36,9 @@
     onsort: (column: ColumnId) => void;
     onselect: (id: string) => void;
     onexpand: (id: string, expanded: boolean) => void;
-    /** Left arrow leaves the table for what is beside it; Enter then opens and closes a file. */
+    /** The primary button went down on a readable tune's row, where a drag of it can begin. */
+    onrowpress: (id: string, event: PointerEvent) => void;
+    /** Left arrow leaves the table for what is beside it. */
     onleave?: (() => void) | undefined;
   }
 
@@ -54,6 +56,7 @@
     onsort,
     onselect,
     onexpand,
+    onrowpress,
     onleave,
   }: Props = $props();
 
@@ -143,6 +146,7 @@
         },
         expandable: false,
         expanded: false,
+        grabbable: file.readable,
         ...dimming,
         ...(playing && player.subtune === subtune.subtune ? { marker: true } : {}),
       };
@@ -157,6 +161,7 @@
       cells: fileCells(file),
       expandable: file.subtunes > 1,
       expanded: entry.subtuneCount > 0,
+      grabbable: file.readable,
       ...dimming,
       ...(playing && !shownBelow ? { marker: true } : {}),
     };
@@ -184,6 +189,7 @@
     {selected}
     {onselect}
     {onexpand}
+    {onrowpress}
     {onleave}
   />
 </div>

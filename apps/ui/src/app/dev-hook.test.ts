@@ -26,6 +26,7 @@ describe('installDevHook', () => {
     remove = installDevHook(core, bridge(false));
     expect(globalThis.__liveSidDev?.snapshot()).toBe(core.getSnapshot());
     expect(globalThis.__liveSidDev?.timing()).toBeNull();
+    expect(globalThis.__liveSidDev?.session).toBe(core.session);
     remove();
     expect(globalThis.__liveSidDev).toBeUndefined();
   });

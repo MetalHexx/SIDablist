@@ -8,6 +8,7 @@ import type {
   TimingSnapshot,
   TuneSelection,
 } from '@live-sid/core';
+import type { Session } from '@live-sid/core/session';
 
 /** What an agent reads and drives on the running page. Present only in development. */
 export interface LiveSidDev {
@@ -25,6 +26,8 @@ export interface LiveSidDev {
   setGrouping(id: GroupingId, on: boolean): void;
   setColumn(id: ColumnId, on: boolean): void;
   select(selection: TuneSelection | null): void;
+  /** Session View's set and what performs it, as the grid acts on it. */
+  readonly session: Session;
 }
 
 declare global {
@@ -47,6 +50,7 @@ export function installDevHook(core: AppCore, bridge: ShellBridge | undefined): 
     setGrouping: (id, on) => core.setGrouping(id, on),
     setColumn: (id, on) => core.setColumn(id, on),
     select: (selection) => core.select(selection),
+    session: core.session,
   };
   return () => {
     release();

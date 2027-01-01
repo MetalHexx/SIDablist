@@ -12,12 +12,14 @@ import {
   type ColumnId,
   type EngineTune,
   type FileRow,
+  type NodeRef,
   type PlaybackInbound,
   type PlaybackOutbound,
   type RowsPage,
   type RowsQuery,
   type StorageInbound,
   type StorageOutbound,
+  type TreeNodeInfo,
   type TuneKey,
 } from '@live-sid/core';
 import { controlName, type Session, type SessionSnapshot } from '@live-sid/core/session';
@@ -80,6 +82,18 @@ function fileRow(tune: ScriptedTune, place: number): FileRow {
     fm: false,
     readable: true,
   };
+}
+
+/** All, and the one source folder with a folder in it, each counting every tune. */
+function treeOf(node: NodeRef | null, count: number): readonly TreeNodeInfo[] {
+  const folder = (path: readonly string[], label: string, hasChildren: boolean): TreeNodeInfo => {
+    return { ref: { grouping: 'sources', path }, label, count, hasChildren, offline: false };
+  };
+  if (node === null) {
+    const all = { ref: ALL_NODE, label: ALL_LABEL, count, hasChildren: false, offline: false };
+    return [all, folder(['music'], 'Music', true)];
+  }
+  return node.path.length === 1 ? [folder(['music', 'games'], 'Games', false)] : [];
 }
 
 /** Where a column's value is in a row, when not under the column's own name. */
@@ -166,14 +180,7 @@ export function scriptedApp(options: ScriptedAppOptions): {
         break;
       }
       case 'tree': {
-        const all = {
-          ref: ALL_NODE,
-          label: ALL_LABEL,
-          count: tunes.length,
-          hasChildren: false,
-          offline: false,
-        };
-        const nodes = message.node === null ? [all] : [];
+        const nodes = treeOf(message.node, tunes.length);
         storage.send({ kind: 'tree-result', id: message.id, nodes });
         break;
       }

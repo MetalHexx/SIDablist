@@ -521,6 +521,42 @@ describe('open files', () => {
     t.done();
   });
 
+  it('names the tune of any row it holds without selecting it', async () => {
+    const t = await opened();
+    t.view.toggleRow('h3', true);
+    await settle();
+    expect(t.view.selectionAt('h2')).toMatchObject({ sidHash: 'h2', subtune: null });
+    expect(t.view.selectionAt('h3#4')).toMatchObject({
+      sidHash: 'h3',
+      subtune: 4,
+      title: 'Part 4',
+      fileTitle: 'Tune h3',
+    });
+    expect(t.view.selectionAt('h3#9')).toBeNull();
+    expect(t.view.selectionAt('gone')).toBeNull();
+    expect(t.select).not.toHaveBeenCalled();
+    expect(t.view.selectedRowId).toBeNull();
+    t.done();
+  });
+
+  it('opens and closes the selected file, and nothing from one of its subtunes', async () => {
+    const t = await opened();
+    t.view.toggleSelected(true);
+    await settle();
+    expect(t.subtunes).not.toHaveBeenCalled();
+    t.view.selectRow('h3');
+    t.view.toggleSelected(true);
+    await settle();
+    expect(t.view.rowCount).toBe(455);
+    t.view.selectRow('h3#2');
+    t.view.toggleSelected(false);
+    expect(t.view.rowCount).toBe(455);
+    t.view.selectRow('h3');
+    t.view.toggleSelected(false);
+    expect(t.view.rowCount).toBe(450);
+    t.done();
+  });
+
   it('carries an unreadable file into its selection', async () => {
     const t = setup();
     t.rows.mockImplementation(async () => ({
