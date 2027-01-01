@@ -49,6 +49,12 @@ export interface Beat {
  */
 type Pace = 'follow' | 'lead' | 'own';
 
+/**
+ * What of the pictures may have moved since `stirred` was last asked: rendered frames alone move
+ * nothing but whether a deck is on the beat.
+ */
+export type Stirred = 'nothing' | 'on-beat' | 'all';
+
 /** What the desk keeps of one tune's tempo. It moves with the tune from deck to deck. */
 export class TuneTempo {
   ratio: TempoRatio = 'normal';
@@ -88,7 +94,12 @@ export interface TempoSlot {
   readonly state: MixDeckPicture['state'];
   readonly apart: boolean;
   readonly output: DeckOutput | null;
-  readonly heard: { readonly tune: TuneTempo | null; readonly playing: boolean };
+  readonly heard: {
+    readonly tune: TuneTempo | null;
+    readonly playing: boolean;
+    /** Moves on whenever `tune` or `playing` may have. */
+    readonly turns: number;
+  };
   follows: boolean;
   /** The tempo of the tune in the deck, as decided; null with none. */
   tune: TuneTempo | null;
@@ -118,6 +129,8 @@ export class TempoDesk<S extends TempoSlot> {
   private holding: 'beat' | 'tempo' = 'beat';
   /** When the tempo last set lands. */
   private landsAtMs = 0;
+  /** Whether `hear` has still to hear that tempo, and so to read the clock. */
+  private unheard = true;
   private starts = 0;
   /** The lead rules are to be looked at again. */
   private unsettled = false;
@@ -125,8 +138,9 @@ export class TempoDesk<S extends TempoSlot> {
   private readonly heard = new Float64Array(1);
   /** Counts what the desk has changed, for `stirred`: whatever can change a picture counts. */
   private changes = 0;
-  /** What `stirred` last saw: the changes, the frames rendered and the tempo heard. */
+  /** What `stirred` last saw: the changes, the turns heard, the frames rendered and the tempo. */
   private seenChanges = -1;
+  private seenTurns = -1;
   private seenFrames = -1;
   private readonly seenBpm = new Float64Array(1);
 
@@ -371,11 +385,17 @@ export class TempoDesk<S extends TempoSlot> {
     return this.heard[0];
   }
 
-  /** Reads the clock's tempo as heard, which on a silent desk is the tempo last set. */
+  /**
+   * Reads the clock's tempo as heard, which on a silent desk is the tempo last set. Once that has
+   * been heard there is nothing to read until another is set, and it allocates nothing.
+   */
   hear(): void {
+    if (!this.unheard) return;
     for (const slot of this.decks()) {
       if (slot.mix.playing?.rendering === true) {
-        this.heard[0] = this.clock.bpmAt(this.time.now() - this.aheadMs());
+        const atMs = this.time.now() - this.aheadMs();
+        this.heard[0] = this.clock.bpmAt(atMs);
+        this.unheard = atMs < this.landsAtMs;
         return;
       }
     }
@@ -383,23 +403,27 @@ export class TempoDesk<S extends TempoSlot> {
   }
 
   /**
-   * Whether what the desk says of the pictures may have changed since this was last asked: it changed
-   * something, a frame was rendered or the tempo heard moved. Allocates nothing.
+   * What of the pictures may have changed since this was last asked: anything, when the desk changed
+   * something, a deck's tune was heard to change or the tempo heard moved. Allocates nothing.
    */
-  stirred(): boolean {
+  stirred(): Stirred {
     let rendered = 0;
-    for (const slot of this.decks()) rendered += slot.mix.playing?.frontier ?? 0;
-    if (
-      this.changes === this.seenChanges &&
-      rendered === this.seenFrames &&
-      this.heard[0] === this.seenBpm[0]
-    ) {
-      return false;
+    let turns = 0;
+    for (const slot of this.decks()) {
+      rendered += slot.mix.playing?.frontier ?? 0;
+      turns += slot.heard.turns;
     }
-    this.seenChanges = this.changes;
+    const moved =
+      this.changes !== this.seenChanges ||
+      turns !== this.seenTurns ||
+      this.heard[0] !== this.seenBpm[0];
+    if (!moved && rendered === this.seenFrames) return 'nothing';
     this.seenFrames = rendered;
+    if (!moved) return 'on-beat';
+    this.seenChanges = this.changes;
+    this.seenTurns = turns;
     this.seenBpm[0] = this.heard[0];
-    return true;
+    return 'all';
   }
 
   /** The slowest tempo the mix can be set to, which a leader narrows. */
@@ -428,14 +452,17 @@ export class TempoDesk<S extends TempoSlot> {
     };
   }
 
-  /** Whether `picture` still says what `deckPicture` would. */
-  matches(picture: MixDeckPicture, slot: S): boolean {
+  /** Whether `picture` still says what `deckPicture` would, looking only at what has `stirred`. */
+  matches(picture: MixDeckPicture, slot: S, stirred: Stirred): boolean {
+    if (stirred === 'nothing') return true;
     const tune = slot.heard.tune;
+    if (picture.onBeat !== this.onBeat(slot, tune, slot.heard.playing)) return false;
+    // The rest is worked out from numbers that would be boxed for every frame.
+    if (stirred === 'on-beat') return true;
     return (
       picture.follows === slot.follows &&
       picture.bpm === this.bpmOf(tune, this.heard[0]) &&
       picture.ratio === this.ratioOf(tune) &&
-      picture.onBeat === this.onBeat(slot, tune, slot.heard.playing) &&
       picture.canFollow === this.canFollow(tune) &&
       picture.canLead === (tune?.beat != null) &&
       picture.canHalve === this.canStep(slot, tune, SLOWER) &&
@@ -600,6 +627,7 @@ export class TempoDesk<S extends TempoSlot> {
   private land(bpm: number, atMs: number): void {
     this.lead.setTempo(bpm, atMs);
     this.landsAtMs = atMs;
+    this.unheard = true;
     this.changes++;
     for (const slot of this.decks()) {
       const tune = slot.tune;

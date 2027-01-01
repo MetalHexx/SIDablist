@@ -63,6 +63,17 @@ In a workspace where a framework is installed at the root, an accidental framewo
 fine. Here there is nothing to resolve it to, and CI proves the point by building and testing
 `core` with nothing else installed.
 
+## One clock, one leader
+
+Decks that play together share one clock, and one source at a time leads it: a deck, or the mixer
+when no deck does. The leader gives the tempo, and the clock keeps the beat as a map from beats to
+moments on the host's timeline.
+
+A deck that follows takes each frame's due time from that map rather than adding one interval to the
+last, so it cannot drift from the beat however long it plays, and a frame rendered again lands where
+the map says. A new tempo is set no sooner than the frames already rendered ahead, so every deck
+turns at one instant and none renders again.
+
 ## What belongs in core
 
 One question decides it: **does this need to know where the playhead is, or what the user wants?**

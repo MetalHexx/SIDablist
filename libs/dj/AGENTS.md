@@ -70,7 +70,9 @@ messages and supplies everything environmental.
   included), `asid-sink.spec.ts` (the real ASID sink over a fake port),
   `take-over.realtime.spec.ts` (the mix desk's take-over on `libs/node-midi`'s real release thread
   and real time: the next tune's first frame on time and nothing on the wire between the gate-off and
-  it) and `rules-easy-to-lose.spec.ts` (the behaviours a rewrite drops quietly).
+  it), `eight-decks.realtime.spec.ts` (eight decks the same way through take-overs, a moved tune,
+  starts of all eight and a dragged tempo: every release read, and every start accounted for) and
+  `rules-easy-to-lose.spec.ts` (the behaviours a rewrite drops quietly).
 - `scripts/bench-open.mjs` — the manual bench of what giving a deck a tune costs the thread that
   plays, run from `dist`.
 
@@ -189,9 +191,26 @@ messages and supplies everything environmental.
 - **The lead is not settled while a first sound is still coming in** (`StartDesk.gathering`). The
   deck appointed to it may have the shorter lead-in and not have started, and settling would pass the
   lead to one that has, which would bring its own tempo over the one just brought.
-- **The mix's pictures work the tempo values out again only when `TempoDesk.stirred` says so:** it
-  counted a change, a frame was rendered or the heard tempo moved. Computing them at every wake boxes
-  numbers. A new path that changes what a picture says of tempo counts itself, or is reported late.
+- **The mix's pictures work the tempo values out again only as far as `TempoDesk.stirred` says:**
+  all of them when the desk counted a change, a tune was heard to change (`HeardDeck.turns`) or the
+  heard tempo moved, and only whether a deck is on the beat when frames alone were rendered, which
+  is nearly every wake. A fraction handed back by a function the engine has not inlined is boxed, so
+  working the rest out each time allocates for every frame. A new path that changes what a picture
+  says of tempo counts itself, or is reported late, and one that sets the clock's tempo goes through
+  `land`, or `hear` never reads it.
+- **A following deck's due times come from the clock's map**, each from the beat its frame falls on,
+  never from the last one plus an interval. A change of the map moves the frames still to render, and
+  a moment worked out from a frame's length drifts off the beat.
+- **Follow, ratio and hold are put on again after a move.** A tune lifted and set down can go back
+  past the frame its pace was last changed on, so the desk tells it all again (`TempoDesk.moved`).
+  A new way of moving a tune that misses this plays it at whatever it was told before.
+- **A tempo lands at the horizon,** a lookahead ahead of now, on every deck at once, so none renders
+  again. One landing sooner would turn back the due times of frames already rendered.
+- **A frame that has just passed can still be taken back.** The ASID sink's `replaceFrom` judges
+  what has passed by the clock, and the port releases a frame a moment after its time: a rewind or
+  a take-over inside that moment withdraws the frame and never sends it again, and a start stamped
+  there is still reported, with no release at its stamp. It takes a late release thread: seen with
+  a port modelled 2 ms late, never on the real threads of the eight-deck spec.
 - **A deck just started is settling, and the same turn can reach it again.** The engine's `play()`
   settles some microtasks later: `Deck.startAt` waits for it, `MixDeck` replaces a settling spare
   (it can take no tune), and a tune lifted then has no restore point to seed (`seedCurrent`). A new
@@ -492,6 +511,12 @@ messages and supplies everything environmental.
   schedule-ahead. The specs take `@sidablist/asid` built: build it, then run
   `pnpm --filter @sidablist/dj test`. Detail: [`src/proof/asid-sink.spec.ts`](./src/proof/asid-sink.spec.ts)
   and [`src/mix/mix-dj.spec.ts`](./src/mix/mix-dj.spec.ts)
+- **Changed the beat map of `libs/clock` (`beatAt`, `timeOf`, what a tempo change or a placed beat
+  keeps) or what `createAsidSink`'s `holdMs` holds?** A following deck's due times and a start's
+  moment are read from the map, and take-overs and rewinds take frames back from the sink; off by a
+  frame, only the real-time and mix specs show it. Build both, then run
+  `pnpm --filter @sidablist/dj test`. Detail:
+  [`libs/clock/AGENTS.md`](../clock/AGENTS.md)
 - **Changed a type a host implements or switches over (`Dj`, `DjPlugs`, `DjInbound`, `DjReport`,
   `DeckOutput`, `DeckPicture`, or the mix desk's `MixDj`, `MixDjPlugs`, `MixCommand`, `MixPicture`,
   `Heard`)?** `mixReport` carries more than the picture, so a host tells them apart by `kind`.
@@ -501,8 +526,8 @@ messages and supplies everything environmental.
   `mix/validate.spec.ts`. The browser adapter carries the plain desk only. Detail:
   [`src/plugs.ts`](./src/plugs.ts)
 
-- **Changed `DjPlugs`, `Wake`, `DeckOutput` or the report shapes (`DeckUpdate`, `loaded`,
-  `load-failed`)?** `apps/playback`'s test runner builds the desk on those plugs, reads each
+- **Changed `DjPlugs`, `Wake`, `DeckOutput`, a command or the report shapes (`DeckUpdate`, `loaded`,
+  `load-failed`)?** `apps/playback` builds the desk on those plugs, sends it commands, reads each
   `update`'s `position` and stops on `load-failed`, so a changed shape breaks it with no compile
   error where a field is only read. Run `pnpm --filter @live-sid/playback test`. Detail:
   [`apps/playback/AGENTS.md`](../../apps/playback/AGENTS.md).
@@ -528,6 +553,11 @@ milliseconds at the 50th / 90th / 99th percentile, on a Ryzen 9 3900X, Windows 1
 | -------------------------------------- | -------------- | -------------- |
 | Bundled, 100 loads                     | 4.5 / 8 / 11   | 0.85 / 2 / 8.5 |
 | 500 of HVSC (474 timed, 26 not opened) | 2.3 / 4.8 / 16 | 0.62 / 2 / 11  |
+
+`proof/eight-decks.realtime.spec.ts` prints its figures on each run. On the same machine, over
+about 25 s with its priority raised: about 15,100 releases, none more than 5 ms late (the worst 0.5
+to 4.8 ms), the longest wake 7 to 11 ms, and all 38 starts heard, each released within 1 ms of its
+line.
 
 ## Further reading
 

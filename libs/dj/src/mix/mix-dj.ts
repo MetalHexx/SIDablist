@@ -754,9 +754,14 @@ class MixDesk implements MixDj {
       if (slot.heard.playing && !slot.apart) playing = true;
       if (!same || last === null) continue;
       const deck = last.decks[i];
-      same = slot.heard.matches(deck, slot) && (!stirred || tempo.matches(deck, slot));
+      same = slot.heard.matches(deck, slot) && tempo.matches(deck, slot, stirred);
     }
-    if (same && last !== null && last.playing === playing && (!stirred || this.mixStands(last))) {
+    if (
+      same &&
+      last !== null &&
+      last.playing === playing &&
+      (stirred !== 'all' || this.mixStands(last))
+    ) {
       return;
     }
     this.sent = this.picture(playing);

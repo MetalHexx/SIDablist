@@ -91,6 +91,8 @@ const STRETCHES_KEPT = 4;
 export class HeardDeck {
   /** The sink of the output the deck plays on, or last did. */
   sink: SidSink | null = null;
+  /** Moves on whenever `tune` or `playing` may have. */
+  turns = 0;
 
   private state: State = 'empty';
   private tag: string | null = null;
@@ -246,6 +248,7 @@ export class HeardDeck {
   ): void {
     this.coming.length = 0;
     this.fired = null;
+    this.turns++;
     this.state = state;
     this.tag = tag;
     this.heardTune = tune;
@@ -277,6 +280,7 @@ export class HeardDeck {
     while (this.coming.length > 0 && this.dueOf(this.coming[0]) + ahead <= nowMs) {
       const change = this.coming[0];
       this.coming.shift();
+      this.turns++;
       this.state = change.state;
       this.tag = change.tag;
       this.heardTune = change.tune;
