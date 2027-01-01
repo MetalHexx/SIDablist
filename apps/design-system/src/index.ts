@@ -69,6 +69,13 @@ export {
 } from './components/organisms/tree-grid/TreeGrid.svelte';
 export { default as SelectableList } from './components/organisms/selectable-list/SelectableList.svelte';
 export {
+  default as CellGrid,
+  type CellGridColumn,
+  type CellGridGroup,
+  type CellGridMove,
+  type CellGridPlace,
+} from './components/organisms/cell-grid/CellGrid.svelte';
+export {
   default as ContextMenu,
   type MenuEntry,
 } from './components/organisms/context-menu/ContextMenu.svelte';
