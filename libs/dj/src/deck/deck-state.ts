@@ -23,15 +23,17 @@ export const SPEED = 3;
 export const NUDGE = 4;
 export const JUMP = 5;
 export const LAST_POSITION = 6;
+/** How often the playhead has gone back since the tune came in: the laps of a tune that loops. */
+export const LAP = 7;
 /** The hand's doubles: where it anchors the record, where the last tick left the position, how far it moved, the release speed, the grip, the rate. */
-export const HAND_ANCHOR = 7;
-export const HAND_EXPECTED = 8;
-export const HAND_TRAVEL = 9;
-export const HAND_RELEASE_SPEED = 10;
-export const HAND_GRIP = 11;
-export const HAND_RATE = 12;
+export const HAND_ANCHOR = 8;
+export const HAND_EXPECTED = 9;
+export const HAND_TRAVEL = 10;
+export const HAND_RELEASE_SPEED = 11;
+export const HAND_GRIP = 12;
+export const HAND_RATE = 13;
 /** Where the slip departures' doubles begin: `SLIP_DEPARTURES` runs of `SLIP_CELL_STRIDE`. */
-export const SLIP_CELLS_AT = 13;
+export const SLIP_CELLS_AT = 14;
 const SLIP_DEPARTURES = 2;
 export const SLIP_CELL_STRIDE = 5;
 /** The live loop's doubles; each holds `NaN` while it has nothing to say. */
@@ -113,7 +115,7 @@ export interface DeckStateImage {
  *   aside, untouched, in the main list). Targets and settings are held by reference:
  *   a command is immutable, and a save allocates nothing;
  * - what the between-tick logic compares against: the engine snapshot last read (by identity), the
- *   hand-offs landed, the playhead last seen;
+ *   hand-offs landed, the playhead last seen and the laps counted from it;
  * - the hand: its state, anchor, the position it expects, travel, samples with their count and head,
  *   release speed, grip, rate and whether the throw has started. The rate source runs inside the
  *   tick and changes these, so a rewind replays it from the numbers the slot holds;

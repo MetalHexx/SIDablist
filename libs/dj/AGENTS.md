@@ -11,10 +11,11 @@ supplies everything environmental.
   tells the host), `validate.ts` (`validateInbound`, the guard for untrusted input) and `setting-table.ts` (`SETTING`, the
   fixed numbered settings, and `describeSetting`: each one's kind, chip field, voice and range; a number
   is never reused, and the validator and the deck both read the table).
-- `src/plugs.ts` — the plugs a host supplies (`DjPlugs`, `Wake`, `HeavyWork`, `DeckOutput`) and the
-  `Dj` surface.
-- `src/dj.ts` — `createDj`: decks kept by id, validation and the refusal log, and the one wake that
-  follows whichever decks are rendering.
+- `src/plugs.ts` — the plugs a host supplies (`DjPlugs`, `Wake`, `HeavyWork`, `DeckOutput`, and
+  `MixDjPlugs` for the mix desk) and the `Dj` and `MixDj` surfaces.
+- `src/dj.ts` — `createDj`: decks kept by id, validation and the refusal log.
+- `src/deck-wake.ts` — `DeckWake`, the one wake that follows whichever decks are rendering, which
+  both desks run.
 - `src/deck/` — one deck. `deck.ts` is the deck: the command log, the flush and rewind, loading, taps,
   events and the picture. Around it: `driven-clock.ts` (the engine's `FrameClock`, ticked only by the deck),
   `sink-tap.ts` (the engine's `SidSink`, mapping the output's counts onto stream frames),
@@ -34,9 +35,12 @@ supplies everything environmental.
   plays, with images across its first beat. A deck takes one with `putOpened` (no init, no register
   record), moves it with `placeAt` and starts it at a named moment with `startAt`; those are the
   package's own, not messages.
-- `src/mix/` — `mix-deck.ts` (`MixDeck`: the two `Deck`s behind one deck id, one playing and one
-  ready, and the only thing that moves a sink between them: the take-over, hold, and lifting a tune
-  off one output and setting it down on another) and `gate-off.ts`.
+- `src/mix/` — the mix desk. `mix-dj.ts` (`createMixDj`: the decks as decided, the commands, waiting
+  starts, outputs given and a failed deck), `heard.ts` (`HeardDeck`: one deck as heard, which its
+  picture and `heardAt` read), `mix-deck.ts` (`MixDeck`: the two `Deck`s behind one deck id, one
+  playing and one ready, and the only thing that moves a sink between them: the take-over, hold, and
+  lifting a tune off one output and setting it down on another), `commands.ts` (`MixCommand`),
+  `reports.ts` (`MixPicture`), `validate.ts` (`validateMix`) and `gate-off.ts`.
 - `src/heavy-work/inline.ts` — `createInlineHeavyWork`, replay and scan on the calling thread, for Node,
   tests and the bench.
 - `src/index.ts` — the main path's public surface. Browser-only files live under `src/browser/` and
@@ -50,8 +54,8 @@ supplies everything environmental.
   express a `play` after a `pause` or `stop` (`deck/deck.spec.ts` exercises that, though not frame
   for frame), and a seek to a frame with no prepared image compares equal only while no other rewind
   lands before the image is ready, because a ready landing is fixed when a deck first sees the image
-  ready, so the two decks fix it on different frames) and `measure-allocation.ts` (a copy of core's,
-  which core does not export).
+  ready, so the two decks fix it on different frames), `mix-rig.ts` (the mix desk on real ASID sinks
+  over `wire-port.ts`) and `measure-allocation.ts` (a copy of core's, which core does not export).
   `src/__fixtures__/` holds the tunes cleared for redistribution (`still-time`, `insid3-out`); no
   other HVSC tune goes in this package.
 - `src/proof/` — specs only, across the whole package: `equivalence.spec.ts` (a deck against a bare
@@ -62,6 +66,10 @@ supplies everything environmental.
 
 ## Conventions
 
+- The mix desk's words, in names, reasons and docs: **deck**; **tune**; **next**, the tune readied
+  behind the one in the deck; **lead**, what sets the mix's tempo, and **follow**, what keeps to it;
+  **tempo**; **beat**; **line**, the beat or bar line a start waits for. Never **sync**: on this chip
+  it means hard sync.
 - Messages are plain data: no classes, functions, `Map`, `Set`, `Date` or `undefined`-only meaning, so
   they survive structured clone and `postMessage`. Frames in a command are tune frames unless the field
   says stream frame.
@@ -130,7 +138,29 @@ supplies everything environmental.
   began with. A known limit: TeensyROM's firmware ignores the chip-type message.
 - **A joined tap counts from the deliveries the sink already had.** `passedCount` and `replaceFrom`
   are relative to that number, so a rewind on the incoming deck leaves the outgoing tune's tail and
-  the gate-off in the sink. A `pause` on it still resets the whole sink, tail included.
+  the gate-off in the sink. A `pause` on it still resets the whole sink, tail included. The number is
+  learnt at the deck's `begin`: a change logged between `join` and `begin` reads every delivery as
+  still to pass and lands that far off, so set up an incoming deck (`MixDeck.dress`) before joining.
+- **A held tune is paused, never stopped.** The engine's `stop()` runs the tune's init and returns to
+  the top. The mix desk's `stop` is the same `pause` as its `pause`, and only the pictures differ
+  (`Deck.hold`).
+- **Readying asks for no register record.** A mix deck's tune comes in by `putOpened`, so whatever
+  rests on the record (the hand, the rewind of a record, tapping) does nothing on it.
+- **Lift every tune before setting any down.** `MixDeck.setDown` lifts whatever it displaces, so
+  two decks that trade outputs or tunes one at a time lose one of them. Outputs asked in one turn
+  are given together (`giveOutputs`) and a `hand-over` lifts all first.
+- **Decided is not heard.** A command acts on what the desk has decided (`Slot`), which leads the
+  sound by up to the lookahead and the sink's `scheduleAheadMs`; pictures and `heardAt` read
+  `HeardDeck`, which keeps due times and adds the schedule-ahead when read. A start is heard at its
+  first frame, whatever halts a deck at once. A command that changes what sounds tells both, and a
+  refusal is judged on the decided side alone.
+- **A deck just started is settling, and the same turn can reach it again.** The engine's `play()`
+  settles some microtasks later: `Deck.startAt` waits for it, `MixDeck` replaces a settling spare
+  (it can take no tune), and a tune lifted then has no restore point to seed (`seedCurrent`). A new
+  call into a deck is tried twice in one turn.
+- **A closure anywhere in a function allocates on every call, an early return included.** V8 makes
+  the captured scope on entry. A mix desk wake with nothing changed allocates nothing, which is why
+  `applyOutputs` is apart from `giveOutputs`; `mix/mix-dj.allocation.spec.ts` measures it.
 - **A load always schedules its own flush.** Other commands wait for the next wake when a rewind has
   already run since the sink last passed a frame (`Deck.schedule`), but a load deferred that way
   applies inside a wake, where `stop()` halts the clock and the engine's `play()` follows a wake
@@ -417,9 +447,20 @@ supplies everything environmental.
   Unit specs can stay green while a deck stops matching a bare engine, a replay of its own run, or
   the real ASID sink, and those fail by frame and register. Run the whole package's tests, `proof/`
   included. Detail: [`src/proof/determinism.spec.ts`](./src/proof/determinism.spec.ts)
-- **Changed `libs/asid`'s sink (`passedCount`, `replaceFrom`, `deliver`, `reset`)?** This package takes
-  `@sidablist/asid` as a dev dependency for one spec, and a deck's rewind rests on those counts. Run
+- **Changed `libs/asid`'s sink (`passedCount`, `replaceFrom`, `deliver`, `deliverNow`, `reset`,
+  `end`, `holdMs` or `capabilities.scheduleAheadMs`)?** A deck's rewind and a take-over's join rest
+  on those counts (a `replaceFrom` past the end answers with the deliveries so far), and the mix
+  desk silences a device with `reset`, `deliverNow` and `end` and times what is heard by the
+  schedule-ahead. The specs take `@sidablist/asid` built: build it, then run
   `pnpm --filter @sidablist/dj test`. Detail: [`src/proof/asid-sink.spec.ts`](./src/proof/asid-sink.spec.ts)
+  and [`src/mix/mix-dj.spec.ts`](./src/mix/mix-dj.spec.ts)
+- **Changed a type a host implements or switches over (`Dj`, `DjPlugs`, `DjInbound`, `DjReport`,
+  `DeckOutput`, `DeckPicture`, or the mix desk's `MixDj`, `MixDjPlugs`, `MixCommand`, `MixPicture`,
+  `Heard`)?** Hosts live outside this repo too, so a member added to one of the plain desk's types
+  breaks their build with nothing failing here: what only the mix needs goes in the mix's own types.
+  A `MixCommand` change also needs its rule in `validate.ts`, which refuses unknown fields; run
+  `mix/validate.spec.ts`. The browser adapter carries the plain desk only. Detail:
+  [`src/plugs.ts`](./src/plugs.ts)
 
 - **Changed `DjPlugs`, `Wake`, `DeckOutput` or the report shapes (`DeckUpdate`, `loaded`,
   `load-failed`)?** `apps/playback`'s test runner builds the desk on those plugs, reads each

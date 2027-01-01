@@ -41,7 +41,7 @@ import type {
   DeckRegisters,
   DeckUpdate,
 } from '../messages/reports.js';
-import type { DeckOutput, DjPlugs } from '../plugs.js';
+import type { DeckOutput, DjPlugs, Heard } from '../plugs.js';
 import { SETTING_SLOTS } from '../messages/setting-table.js';
 import type { OpenedTune } from '../open-tune.js';
 import {
@@ -63,6 +63,7 @@ import {
   HAND_DOWN,
   HAND_THROWN,
   JUMP,
+  LAP,
   LAST_POSITION,
   NOT_WAITING,
   NUDGE,
@@ -120,10 +121,15 @@ const LET_GO_MS = 10;
 export interface DeckHost {
   /** The deck's clock may have started or stopped: the package's one wake follows the decks. */
   syncWake(): void;
+  /**
+   * Takes what a deck threw in work no caller waits for, and what an engine call it waited on
+   * rejected with. Without it a rejection is logged and a throw is left to surface as it is.
+   */
+  deckFailed?(deck: Deck, error: unknown): void;
 }
 
 /** How a deck is made. */
-interface DeckOptions {
+export interface DeckOptions {
   /**
    * Whether the deck saves the crossing images loops start from, on by default. A deck that loops
    * nothing leaves them out and keeps a much smaller restore ring.
@@ -196,8 +202,11 @@ const WORST_REWIND_MS = 2;
 const SEEK_FRAMES_KEPT = 8;
 const LANDINGS_KEPT = 8;
 
-/** Delivered frames whose due time and position are kept, for a tap's mark to look back through. */
+/** Delivered frames whose due time and position are kept, for `heardFrame` and a tap's mark. */
 const HISTORY_FRAMES = 512;
+
+/** How far past a moment a frame's due time may be and still count as due by it: float noise. */
+const DUE_TOLERANCE_MS = 1e-6;
 
 /** The mark at which a run of taps first fits a grid. */
 const FIT_FROM_TAPS = 4;
@@ -295,6 +304,10 @@ export class Deck {
   private busy = false;
   /** Engine calls that returned a promise and have not settled: the deck renders nothing meanwhile. */
   private settling = 0;
+  /** Resolves when the latest of them has settled. */
+  private settlement: Promise<void> = Promise.resolve();
+  /** Counts the starts, holds and ends of the deck, so a start made to wait knows it was overtaken. */
+  private course = 0;
   private microtaskPending = false;
 
   /** The last entry applied at the frame about to render: what a restore point saved now contains. */
@@ -337,14 +350,18 @@ export class Deck {
   private readonly loopCaptures: boolean;
 
   /**
-   * The due time and the position of each delivered frame, by frame % `HISTORY_FRAMES`, which a tap
-   * marks from. Outside `DeckState` on purpose: a rewind re-renders frames and overwrites their
-   * entries, and the re-render is the truth. `historyFrom` is the first frame delivered since the
-   * load and `historyTop` the newest ever written, so a frame older than `historyTop` by the
-   * length of the history has been overwritten; both are -1 while nothing has been delivered.
+   * The due time, position, lap and interval of each delivered frame, by frame % `HISTORY_FRAMES`,
+   * which `heardFrame` and a tap's mark read. Outside `DeckState` on purpose: a rewind re-renders
+   * frames and overwrites their entries, and the re-render is the truth. A new tune leaves them, so
+   * what was last heard of the one before can still be read. `historyFrom` is the first frame
+   * delivered since the load and `historyTop` the newest ever written, so a frame older than
+   * `historyTop` by the length of the history has been overwritten; both are -1 while nothing has
+   * been delivered.
    */
   private readonly sentDueMs = new Float64Array(HISTORY_FRAMES);
   private readonly sentPosition = new Float64Array(HISTORY_FRAMES);
+  private readonly sentStepUs = new Float64Array(HISTORY_FRAMES);
+  private readonly sentLap = new Int32Array(HISTORY_FRAMES);
   private historyFrom = -1;
   private historyTop = -1;
   /** The record's note starts: made once when it lands, and kept by the record they come from. */
@@ -498,6 +515,59 @@ export class Deck {
   /** Whether an opened tune has played to its end: the deck renders no further. */
   get atEnd(): boolean {
     return this.player.getPosition() >= this.endFrame;
+  }
+
+  /** The laps counted since the tune came in. */
+  get lap(): number {
+    return this.state.cells[LAP];
+  }
+
+  /** The next stream frame to render. */
+  get frontier(): number {
+    return this.state.stream;
+  }
+
+  /** The engine's reason when the tune has failed it; null otherwise. */
+  get engineError(): string | null {
+    const snapshot = this.player.getSnapshot();
+    return snapshot.transport === 'error' ? (snapshot.error ?? 'the engine failed') : null;
+  }
+
+  /** The last `setMuted`. */
+  get isMuted(): boolean {
+    return this.muted;
+  }
+
+  /** The capacity of the last `keep-deliveries`. */
+  get keptDeliveries(): number {
+    return this.deliveryCapacity;
+  }
+
+  /** Resolves once the engine call the deck waits on has settled; null when it waits on none. */
+  whenSettled(): Promise<void> | null {
+    return this.settling > 0 ? this.settlement : null;
+  }
+
+  /**
+   * Fills `into` with where the tune was at due time `dueMs`, from the frames delivered since stream
+   * frame `fromFrame` and due before `beforeMs`: the latest of them due by then, moved on by the time
+   * since, at most one frame. False when none of the last `HISTORY_FRAMES` had fallen due. Allocates
+   * nothing.
+   */
+  heardFrame(fromFrame: number, dueMs: number, beforeMs: number, into: Heard): boolean {
+    const top = this.state.stream - 1;
+    const oldest = Math.max(fromFrame, top - HISTORY_FRAMES + 1, 0);
+    for (let frame = top; frame >= oldest; frame--) {
+      const slot = frame % HISTORY_FRAMES;
+      const sentMs = this.sentDueMs[slot];
+      if (sentMs > dueMs + DUE_TOLERANCE_MS || sentMs >= beforeMs) continue;
+      const stepMs = this.sentStepUs[slot] / 1000;
+      into.framesPerMs = 1 / stepMs;
+      into.frame = this.sentPosition[slot] + Math.min(Math.max((dueMs - sentMs) / stepMs, 0), 1);
+      into.lap = this.sentLap[slot];
+      return true;
+    }
+    return false;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -754,6 +824,7 @@ export class Deck {
     state.snapshot = null;
     state.lastHandOffs = 0;
     state.cells[LAST_POSITION] = player.getPosition();
+    state.cells[LAP] = 0;
     this.rebuildRing();
     this.phase = 'ready';
     this.setMuted(load.muted);
@@ -789,11 +860,18 @@ export class Deck {
 
   /**
    * Starts a held deck with its first frame due at `dueMs`. Resolves once the engine has settled;
-   * the caller then wakes the deck.
+   * the caller then wakes the deck. A deck still waiting on its engine starts once it has settled,
+   * unless it has been held, started, released or ejected meanwhile.
    */
   startAt(dueMs: number): Promise<void> {
     if (this.disposed) return Promise.resolve();
-    if (this.phase !== 'ready' || this.clock.started || this.settling > 0) {
+    const settled = this.whenSettled();
+    if (settled !== null) {
+      const course = ++this.course;
+      return settled.then(() => (course === this.course ? this.startAt(dueMs) : undefined));
+    }
+    this.course++;
+    if (this.phase !== 'ready' || this.clock.started) {
       this.plugs.log?.warn(`dj: deck ${this.id}: startAt needs a held deck`);
       return Promise.resolve();
     }
@@ -843,6 +921,7 @@ export class Deck {
   /** Lets go of the sink, sending it nothing, and stops the clock. */
   release(): void {
     if (this.disposed) return;
+    this.course++;
     this.tap.release();
     this.clock.stop();
     this.afterWork();
@@ -934,6 +1013,7 @@ export class Deck {
    */
   hold(as: 'paused' | 'stopped'): void {
     if (this.disposed || this.phase !== 'ready') return;
+    this.course++;
     const pause: DeckCommand = { kind: 'pause', deck: this.id };
     this.stopPress = as === 'stopped' ? pause : null;
     this.receive(pause);
@@ -1041,8 +1121,18 @@ export class Deck {
     this.microtaskPending = true;
     void Promise.resolve().then(() => {
       this.microtaskPending = false;
-      this.flush();
+      this.detached(() => this.flush());
     });
+  }
+
+  /** Runs work no caller waits for. What it throws goes to a host that takes a deck's failures. */
+  private detached(work: () => void): void {
+    try {
+      work();
+    } catch (error) {
+      if (this.host.deckFailed === undefined) throw error;
+      this.host.deckFailed(this, error);
+    }
   }
 
   private flush(): void {
@@ -1454,7 +1544,10 @@ export class Deck {
     }
     if (state.liveOn) this.live.afterTick(snapshot);
     const position = player.getPosition();
-    if (snapshot.loop !== null && position < state.cells[LAST_POSITION]) passEnded = true;
+    if (position < state.cells[LAST_POSITION]) {
+      state.cells[LAP]++;
+      if (snapshot.loop !== null) passEnded = true;
+    }
     state.cells[LAST_POSITION] = position;
     if (passEnded) this.resolvePassEnds(frame);
     const settling = this.hand.afterTick();
@@ -2064,12 +2157,17 @@ export class Deck {
     this.settling++;
     const done = (): void => {
       this.settling--;
-      if (this.settling === 0) this.settled();
+      if (this.settling === 0) this.detached(() => this.settled());
     };
-    return promise.then(done, (error: unknown) => {
-      this.plugs.log?.warn(`dj: deck ${this.id}: ${describeError(error)}`);
+    this.settlement = promise.then(done, (error: unknown) => {
+      if (this.host.deckFailed === undefined) {
+        this.plugs.log?.warn(`dj: deck ${this.id}: ${describeError(error)}`);
+      } else {
+        this.host.deckFailed(this, error);
+      }
       done();
     });
+    return this.settlement;
   }
 
   private settled(): void {
@@ -2147,8 +2245,12 @@ export class Deck {
     if (this.clock.started) this.seedCurrent(ring);
   }
 
-  /** Re-seeds the restore point for the state the deck is in now. */
+  /**
+   * Re-seeds the restore point for the state the deck is in now. With no run begun yet (the engine's
+   * `play()` still settling) there is none to seed: `afterBegin` saves the first.
+   */
   private seedCurrent(ring: RestoreRing): void {
+    if (this.runStart < 0) return;
     const frontier = this.state.stream;
     if (frontier === this.runStart) {
       this.capture(ring.startRun(this.runStart), frontier - 1, this.watermark);
@@ -2410,6 +2512,7 @@ export class Deck {
     state.snapshot = null;
     state.lastHandOffs = 0;
     state.cells[LAST_POSITION] = player.getPosition();
+    state.cells[LAP] = 0;
     this.rebuildRing();
   }
 
@@ -2582,6 +2685,8 @@ export class Deck {
     const slot = frame % HISTORY_FRAMES;
     this.sentDueMs[slot] = dueMs;
     this.sentPosition[slot] = position;
+    this.sentStepUs[slot] = update.intervalUs;
+    this.sentLap[slot] = this.state.cells[LAP];
     if (this.historyFrom < 0 || frame < this.historyFrom) this.historyFrom = frame;
     if (frame > this.historyTop) this.historyTop = frame;
     update.lapProgress = this.lapProgress(position);

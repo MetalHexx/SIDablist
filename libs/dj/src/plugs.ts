@@ -2,6 +2,9 @@ import type { EngineLog, ReplayRunner, SidSink, TimeSource } from '@sidablist/co
 import type { AnalysisScanner } from '@sidablist/analysis';
 import type { DeckId, DjInbound } from './messages/commands.js';
 import type { DjReport } from './messages/reports.js';
+import type { MixCommand } from './mix/commands.js';
+import type { MixReport } from './mix/reports.js';
+import type { OpenedTune } from './open-tune.js';
 
 /** The host's wake-up: calls `onWake` about every `periodUs`, and keeps doing so on a hidden page. */
 export interface Wake {
@@ -43,4 +46,39 @@ export interface Dj {
   /** Points a deck at an output, or takes it off with null. */
   setOutput(deck: DeckId, output: DeckOutput | null): void;
   dispose(): void;
+}
+
+/** The plugs of a desk that mixes: it takes tunes already opened and reports the mix. */
+export interface MixDjPlugs extends DjPlugs {
+  /** Resolves a tune to one opened with `openTune`, away from the thread that plays. */
+  readonly fetchOpened: (tune: string, subtune: number) => Promise<OpenedTune>;
+  /** Receives the mix's pictures, none of them ahead of the sound. */
+  readonly mixReport: (message: MixReport) => void;
+  /** Whether restore points keep loop images; default true. */
+  readonly loops?: boolean;
+}
+
+/** Where the tune on a deck's output is at one moment. The host's own object, which `heardAt` fills. */
+export interface Heard {
+  /** The host's name for the load that is sounding. */
+  tag: string;
+  /** The playhead, in tune frames. */
+  frame: number;
+  /** How often the tune has come round. */
+  lap: number;
+  /** How fast the playhead moves. */
+  framesPerMs: number;
+}
+
+/**
+ * The desk that mixes: `mix` commands own every deck's transport and tempo, so `send` takes only
+ * `add-deck`, `remove-deck` and requests.
+ */
+export interface MixDj extends Dj {
+  mix(command: MixCommand): void;
+  /**
+   * Fills `into` with what the deck's output sounds at `atMs`, on the `TimeSource` timeline. False
+   * for a silent deck and before a tune's first frame, leaving `into` alone. Allocates nothing.
+   */
+  heardAt(deck: DeckId, atMs: number, into: Heard): boolean;
 }
