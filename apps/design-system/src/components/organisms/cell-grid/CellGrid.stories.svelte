@@ -700,6 +700,29 @@
 </Story>
 
 <Story
+  name="Narrower than the view"
+  play={async ({ canvas }) => {
+    const grid = canvas.getByRole('grid');
+    const rowEnd = canvas.getAllByRole('rowheader')[0]!;
+    const edge = box(grid).left + grid.clientWidth;
+    await waitFor(() => expect(Math.abs(box(rowEnd).right - edge)).toBeLessThan(1));
+    await expect(grid.scrollWidth).toBe(grid.clientWidth);
+    // It scrolls down with no bar to show for it.
+    await expect(grid.scrollHeight).toBeGreaterThan(grid.clientHeight);
+    await expect(grid.clientWidth).toBe(grid.offsetWidth);
+    // What follows the last group stays beside it, and the room to spare comes after.
+    const add = canvas.getByRole('button', { name: 'Add' });
+    const last = canvas.getByRole('columnheader', { name: 'Second group' });
+    await expect(box(add).left - box(last).right).toBeLessThan(box(add).width);
+    await expect(box(rowEnd).left - box(add).right).toBeGreaterThan(box(add).width);
+  }}
+>
+  {#snippet template(args)}
+    {@render between('columns', args)}
+  {/snippet}
+</Story>
+
+<Story
   name="Wider than the view"
   play={async ({ canvas, canvasElement }) => {
     const grid = canvas.getByRole('grid');

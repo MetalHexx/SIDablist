@@ -213,21 +213,19 @@
     const tailStart = across;
     const tailLine = tracks.length + 1;
     track(tailWidth);
-    const endStart = across;
-    const endLine = tracks.length + 1;
-    track(rowEndWidth);
+    // The filler that takes what the view has to spare, so that the row ends stay at its edge.
+    const endLine = tracks.length + 2;
     const tailPosition = tail ? position++ : position;
     const endPosition = ended ? position++ : position;
     const columns = placed.flatMap((group) => group.columns);
     return {
-      template: tracks.map((px) => `${px}px`).join(' '),
+      template: [...tracks.map((px) => `${px}px`), 'minmax(0, 1fr)', `${rowEndWidth}px`].join(' '),
       groups: placed,
       columns,
       open: columns.filter((column) => !column.folded),
       tailStart,
       tailLine,
       tailPosition,
-      endStart,
       endLine,
       endPosition,
       columnCount: position - 1,
@@ -341,7 +339,7 @@
     const row = Math.floor((top + node.scrollTop - headHeight) / CELL_ROW_HEIGHT_PX);
 
     // The column of row ends lies over whatever has scrolled under it.
-    const endFrom = Math.min(layout.endStart - node.scrollLeft, node.clientWidth - rowEndWidth);
+    const endFrom = node.clientWidth - rowEndWidth;
     const ends = rowEnd !== undefined || (ended && !inRows);
     if (ends && left >= endFrom && left < endFrom + rowEndWidth) {
       return rowEnd && inRows && row < rowCount ? { kind: 'row', row } : null;
@@ -999,10 +997,30 @@
       outline-offset: calc(-1 * var(--size-ring));
     }
 
+    /* Only the bar along the foot is drawn. The standard properties cannot hide one bar alone, and
+       while either is set Chromium ignores these. */
+    @media (forced-colors: none) {
+      .scroller {
+        scrollbar-color: auto;
+        scrollbar-width: auto;
+      }
+
+      .scroller::-webkit-scrollbar {
+        width: 0;
+        height: var(--size-grip);
+      }
+
+      .scroller::-webkit-scrollbar-thumb {
+        background: var(--scrollbar);
+        border-radius: var(--radius-pill);
+      }
+    }
+
     .canvas {
       display: flex;
       flex-direction: column;
       inline-size: max-content;
+      min-inline-size: 100%;
       min-block-size: 100%;
       grid-template-columns: var(--cell-grid-tracks);
     }
