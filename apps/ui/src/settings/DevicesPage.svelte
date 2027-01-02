@@ -15,6 +15,8 @@
     states: Readonly<Record<DeviceId, DeviceState>>;
     deviceTypes: readonly DeviceTypeInfo[];
     selectedDevice: DeviceId | null;
+    /** Whether a deck on the shown device plays, is paused or waits. */
+    busy: boolean;
     test: { readonly device: DeviceId; readonly step: number | null } | null;
     onswitch: (output: string, on: boolean) => void;
     onselect: (id: DeviceId) => void;
@@ -27,6 +29,7 @@
     states,
     deviceTypes,
     selectedDevice,
+    busy,
     test,
     onswitch,
     onselect,
@@ -50,6 +53,7 @@
       <DeviceDetails
         device={selected}
         state={states[selected.id]}
+        {busy}
         {deviceTypes}
         {test}
         onupdate={(patch) => onupdate(selected.id, patch)}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import {
+    MAX_DEVICE_NAME,
     TEST_STEPS,
     type ChipModel,
     type Clock,
@@ -21,8 +22,10 @@
 
   interface Props {
     device: Device;
-    /** Playback's report for this device; Test follows it and nothing else. */
+    /** Playback's report for this device; Test needs it `available`. */
     state: DeviceState | undefined;
+    /** Whether a deck on this device plays, is paused or waits: Test may not take it then. */
+    busy: boolean;
     deviceTypes: readonly DeviceTypeInfo[];
     /** The test playback reports, whichever device it is on. */
     test: { readonly device: string; readonly step: number | null } | null;
@@ -36,7 +39,7 @@
   ];
   const NO_TYPE = '';
 
-  let { device, state, deviceTypes, test, onupdate, ontest }: Props = $props();
+  let { device, state, busy, deviceTypes, test, onupdate, ontest }: Props = $props();
 
   const uid = $props.id();
   const typeOptions = $derived([
@@ -47,7 +50,7 @@
   let draft = $derived(device.name);
   const testing = $derived(test !== null && test.device === device.id);
   // Stop stays reachable while a test runs, whatever playback reports meanwhile.
-  const testDisabled = $derived(state !== 'available' && !testing);
+  const testDisabled = $derived((state !== 'available' || busy) && !testing);
 
   function commitName() {
     const name = draft.trim();
@@ -68,7 +71,12 @@
 <div class="details">
   <FormRow label="Name" for={`${uid}-name`}>
     {#snippet control()}
-      <TextField id={`${uid}-name`} bind:value={draft} onchange={commitName} />
+      <TextField
+        id={`${uid}-name`}
+        maxlength={MAX_DEVICE_NAME}
+        bind:value={draft}
+        onchange={commitName}
+      />
     {/snippet}
   </FormRow>
   <FormRow label="Output" for={`${uid}-output`}>

@@ -21,6 +21,7 @@ const DEVICE: Device = {
 const TUNE: TuneSelection = {
   sidHash: 'b',
   subtune: null,
+  startSubtune: 1,
   title: 'Delta',
   fileTitle: 'Delta',
   fileName: 'Delta.sid',
@@ -34,6 +35,7 @@ function card(
   player: Partial<PlayerState> = {},
   selection: TuneSelection | null = TUNE,
   available = true,
+  busyDevices: readonly string[] = [],
 ) {
   return playerCard(
     {
@@ -41,6 +43,7 @@ function card(
       player: { ...STOPPED_PLAYER, ...player },
       devices: [DEVICE],
       states: { d1: available ? 'available' : 'missing' },
+      busyDevices,
     },
     5000,
   );
@@ -75,6 +78,13 @@ describe('playerCard', () => {
       canPlay: false,
     });
     expect(card({}, TUNE, false)).toMatchObject({ statusText: NO_PLAYER_DEVICE, canPlay: false });
+  });
+
+  it('cannot play when a deck is using every device', () => {
+    expect(card({}, TUNE, true, ['d1'])).toMatchObject({
+      statusText: NO_PLAYER_DEVICE,
+      canPlay: false,
+    });
   });
 
   it('says an unreadable file cannot play, with a device or without one', () => {

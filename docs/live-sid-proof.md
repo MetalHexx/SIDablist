@@ -106,6 +106,13 @@ One record per session:
 - The listening verdict, and where any break, stutter or wobble was heard: which step, and when.
 - The packaged check: pass or fail, the installer's name, and what the output did on close.
 
+## Eight decks under a busy screen
+
+Late frames, launches on their line and a screen that keeps drawing with eight decks at once are
+measured on fake outputs by a tool of its own: [`live-sid-session-performance.md`](./live-sid-session-performance.md).
+Follow it when a change touches playback's timing, Session View's grid or anything redrawn while
+decks play.
+
 ## The Browser on all of HVSC
 
 How fast the Browser answers on the whole collection, and that reading it does not make a frame late,

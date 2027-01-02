@@ -504,6 +504,7 @@ describe('open files', () => {
     expect(t.select).toHaveBeenLastCalledWith({
       sidHash: 'h3',
       subtune: null,
+      startSubtune: 1,
       title: 'Tune h3',
       fileTitle: 'Tune h3',
       fileName: 'h3.sid',
@@ -517,6 +518,42 @@ describe('open files', () => {
     expect(t.select.mock.lastCall?.[0]).toMatchObject({ subtune: 2, title: 'Second' });
     t.view.selectRow('h3#1');
     expect(t.select.mock.lastCall?.[0]).toMatchObject({ subtune: 1, title: 'Tune h3' });
+    t.done();
+  });
+
+  it('names the tune of any row it holds without selecting it', async () => {
+    const t = await opened();
+    t.view.toggleRow('h3', true);
+    await settle();
+    expect(t.view.selectionAt('h2')).toMatchObject({ sidHash: 'h2', subtune: null });
+    expect(t.view.selectionAt('h3#4')).toMatchObject({
+      sidHash: 'h3',
+      subtune: 4,
+      title: 'Part 4',
+      fileTitle: 'Tune h3',
+    });
+    expect(t.view.selectionAt('h3#9')).toBeNull();
+    expect(t.view.selectionAt('gone')).toBeNull();
+    expect(t.select).not.toHaveBeenCalled();
+    expect(t.view.selectedRowId).toBeNull();
+    t.done();
+  });
+
+  it('opens and closes the selected file, and nothing from one of its subtunes', async () => {
+    const t = await opened();
+    t.view.toggleSelected(true);
+    await settle();
+    expect(t.subtunes).not.toHaveBeenCalled();
+    t.view.selectRow('h3');
+    t.view.toggleSelected(true);
+    await settle();
+    expect(t.view.rowCount).toBe(455);
+    t.view.selectRow('h3#2');
+    t.view.toggleSelected(false);
+    expect(t.view.rowCount).toBe(455);
+    t.view.selectRow('h3');
+    t.view.toggleSelected(false);
+    expect(t.view.rowCount).toBe(450);
     t.done();
   });
 

@@ -28,10 +28,12 @@ async function developAndTest(page: Page): Promise<void> {
   await sections.getByText('Developer').click();
   await page.getByRole('switch', { name: 'Dev Mode' }).click();
   await sections.getByText('Devices').click();
-  const test = page.getByRole('button', { name: 'Test', exact: true });
+  // Scoped to the dialog: the session grid behind it has Stop buttons of its own.
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  const test = settings.getByRole('button', { name: 'Test', exact: true });
   await expect.poll(() => test.isDisabled()).toBe(false);
   await test.click();
-  await page.getByRole('button', { name: 'Stop', exact: true }).waitFor();
+  await settings.getByRole('button', { name: 'Stop', exact: true }).waitFor();
   await page.keyboard.press('Escape');
   await developerPanel(page).waitFor();
 }

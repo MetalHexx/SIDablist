@@ -33,10 +33,13 @@
   ],
   "dependencies": {
     "@sidablist/analysis": "workspace:*",
+    "@sidablist/clock": "workspace:*",
     "@sidablist/core": "workspace:*"
   },
   "devDependencies": {
     "@sidablist/asid": "workspace:*",
+    "@sidablist/node-midi": "workspace:*",
+    "@types/node": "^24.0.0",
     "typescript": "^6.0.3",
     "vitest": "^5.0.0"
   },

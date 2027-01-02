@@ -46,6 +46,14 @@
 />
 
 <Story
+  name="Passes data attributes"
+  args={{ 'data-tip': 'Send notifications' }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByRole('switch')).toHaveAttribute('data-tip', 'Send notifications');
+  }}
+/>
+
+<Story
   name="Disabled"
   args={{ checked: false, disabled: true }}
   play={async ({ canvas, args }) => {

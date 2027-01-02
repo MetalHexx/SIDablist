@@ -54,9 +54,11 @@ inFlight }` is a legitimate answer, not a failure — but a sink that knows its 
   every loop wrap. `deliverNow` frames go out at once, so they are neither counted nor replaceable.
 
   These two are not behind a capability, though the rule below says a capability a sink cannot honour
-  is a flag rather than a throw: every sink can honour them. A sink that holds nothing — ASID sends
-  each frame to its port at once, stamped ahead — has passed every frame, so `passedCount()` is the
-  number of `deliver` calls and `replaceFrom` drops nothing and returns that number.
+  is a flag rather than a throw: every sink can honour them. A sink that holds nothing — ASID by
+  default sends each frame to its port at once, stamped ahead — has passed every frame, so
+  `passedCount()` is the number of `deliver` calls and `replaceFrom` drops nothing and returns that
+  number. Given `holdMs` and a port that can cancel, ASID instead takes back what the port has not
+  released.
 
 ## What a capability flag means
 

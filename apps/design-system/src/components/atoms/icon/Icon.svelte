@@ -29,9 +29,17 @@
     | 'arrow-up'
     | 'arrow-down'
     | 'search'
-    | 'list';
+    | 'list'
+    | 'play-fill'
+    | 'pause-fill'
+    | 'stop-fill'
+    | 'to-start-fill'
+    | 'speaker'
+    | 'speaker-off'
+    | 'metronome-off'
+    | 'warning';
 
-  /** SVG path data on a 16 by 16 grid, drawn as strokes. */
+  /** SVG path data on a 16 by 16 grid, drawn as strokes unless named in `FILLED_ICONS`. */
   export const ICON_PATHS: Readonly<Record<IconName, string>> = {
     gear: 'M8 6.25a1.75 1.75 0 1 0 0 3.5 1.75 1.75 0 0 0 0-3.5ZM8 3.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9ZM8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M12.6 3.4l-1.4 1.4M4.8 11.2l-1.4 1.4',
     'chevron-left': 'M10 3.5 5.5 8l4.5 4.5',
@@ -66,7 +74,23 @@
     'arrow-down': 'M8 3v10M4 9l4 4 4-4',
     search: 'M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9ZM10.25 10.25l3.25 3.25',
     list: 'M2.5 4h.01M6 4h7.5M2.5 8h.01M6 8h7.5M2.5 12h.01M6 12h7.5',
+    'play-fill': 'M4.5 3v10l8.5-5Z',
+    'pause-fill': 'M4 3.5h3v9H4ZM9 3.5h3v9H9Z',
+    'stop-fill': 'M4 4h8v8H4Z',
+    'to-start-fill': 'M3.5 3.5h2v9h-2ZM12.5 3.5v9l-6-4.5Z',
+    speaker: 'M2.5 6.25h2.4L8.25 3.5v9L4.9 9.75H2.5ZM10.75 5.75a3.2 3.2 0 0 1 0 4.5',
+    'speaker-off': 'M2.5 6.25h2.4L8.25 3.5v9L4.9 9.75H2.5ZM10.75 6.25l3.5 3.5M14.25 6.25l-3.5 3.5',
+    'metronome-off': 'M4.25 13.5 6.5 3h3l2.25 10.5ZM2.5 2.5l11 11',
+    warning: 'M8 2.75l6 10.5H2ZM8 6.75v3M8 11.5h.01',
   };
+
+  /** The icons drawn as solid shapes, without a stroke. */
+  export const FILLED_ICONS: ReadonlySet<IconName> = new Set<IconName>([
+    'play-fill',
+    'pause-fill',
+    'stop-fill',
+    'to-start-fill',
+  ]);
 </script>
 
 <script lang="ts">
@@ -77,13 +101,15 @@
   }
 
   let { name, label }: Props = $props();
+
+  const filled = $derived(FILLED_ICONS.has(name));
 </script>
 
 <svg
   class="icon"
   viewBox="0 0 16 16"
-  fill="none"
-  stroke="currentColor"
+  fill={filled ? 'currentColor' : 'none'}
+  stroke={filled ? 'none' : 'currentColor'}
   stroke-width="1.5"
   stroke-linecap="round"
   stroke-linejoin="round"

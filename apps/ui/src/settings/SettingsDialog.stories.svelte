@@ -13,6 +13,7 @@
       theme: 'dark',
       zoom: 100,
       developerMode: false,
+      sync: 'beat',
       sources: [],
       library: {
         groupings: Object.fromEntries(GROUPINGS.map((id) => [id, true])) as Record<
@@ -28,12 +29,14 @@
       states: {},
       deviceTypes: [],
       selectedDevice: null,
+      busy: false,
       test: null,
       onclose: fn(),
       onpage: fn(),
       ontheme: fn(),
       onzoom: fn(),
       ondeveloper: fn(),
+      onsync: fn(),
       onswitch: fn(),
       onselect: fn(),
       onupdate: fn(),
@@ -88,6 +91,20 @@
       'page',
     );
     await expect(canvas.getByRole('radiogroup', { name: 'Library sections' })).toBeVisible();
+  }}
+/>
+
+<Story
+  name="Playback"
+  args={{ page: 'playback' }}
+  play={async ({ canvas, args }) => {
+    await canvas.findByRole('dialog', { name: 'Settings' });
+    await expect(canvas.getByRole('button', { name: 'Playback' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await userEvent.click(canvas.getByRole('radio', { name: 'Tempo' }));
+    await expect(args.onsync).toHaveBeenLastCalledWith('tempo');
   }}
 />
 

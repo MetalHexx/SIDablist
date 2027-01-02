@@ -11,6 +11,10 @@ owns the Storybook and Vitest configuration and nothing a component looks like.
   `addon-svelte-csf`, and `defineMeta` comes from `@storybook/svelte-vite`.
 - `.storybook/preview.ts` — imports the design system's `styles.css`, adds the Dark/Light `theme`
   toolbar global and applies it with the app's own `applyTheme`, and sets `a11y.test = 'error'`.
+- `tooling/compare-blueprint.mjs` — run by hand: sets Session View's four stories beside the blueprint
+  they were designed from, measures their parts and exits 1 on a difference it does not list as
+  meant. It starts a Storybook of its own. The record of the comparison, and how to run it, is
+  [`docs/live-sid-session-check.md`](../../docs/live-sid-session-check.md).
 - `vite.config.ts` — the Svelte plugin; `vitest.config.ts` merges it with the Storybook test plugin
   and the Playwright Chromium browser. `@storybook/addon-vitest` applies the preview's annotations
   itself, so there is no setup file.
@@ -41,6 +45,10 @@ owns the Storybook and Vitest configuration and nothing a component looks like.
 - **Changed `applyTheme`, the `styles.css` export or story file naming in `apps/design-system`?** The
   preview and the story glob read them: stories render unstyled or are not found, with no compile
   error. Run `pnpm --filter @live-sid/storybook test`.
+- **Renamed a Session view story (`Fresh`, `Mix`, `Long`, `No device`) or its title, or changed a
+  part's role, accessible name, `data-control` or the cell grid's `data-grid-*` markup?**
+  `tooling/compare-blueprint.mjs` finds stories by id and parts by those, runs only by hand, and so
+  breaks unnoticed. Run it.
 - **Changed the story glob?** Keep one glob per source (`apps/design-system`, `apps/ui`).
 - **Changed a theme token?** The story run checks contrast in Dark only, so a green run says nothing
   about Light. Run `pnpm --filter @live-sid/design-system test` too: its theme spec checks the text

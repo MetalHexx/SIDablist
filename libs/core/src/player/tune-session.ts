@@ -10,6 +10,7 @@ import { describeError } from '../common/errors.js';
 import { playCallsPerSecond } from '../clock/play-rate.js';
 import type { PlayRate } from '../clock/play-rate.js';
 import { frames, type Frames } from '../units.js';
+import type { TuneStart } from './sid-player.js';
 
 /** The assumed length the scrub and playhead percentages are measured against — not the tune's real,
  * unmeasured length. A single tunable constant, not derived from anything about the file. */
@@ -93,9 +94,14 @@ export interface TuneSession {
    *  is stamped with, since two loads of the same file are two machines. */
   readonly loadGeneration: number;
 
-  /** Rebuilds the machine and register frame for `file`. Does not initialise a subtune — the
-   *  coordinator calls `initSubtune()` once it has decided what else a fresh load resets. */
-  load(file: SidFile): void;
+  /** Rebuilds the machine and register frame for `file`, keeping `start` until the next load. Does
+   *  not initialise a subtune — the coordinator calls `initSubtune()` once it has decided what else
+   *  a fresh load resets. */
+  load(file: SidFile, start?: TuneStart): void;
+
+  /** The image `start.held` has at `frame`, or null when it has none or the current subtune is not
+   *  `start`'s. */
+  heldImageAt(frame: Frames): ReplayResult | null;
 
   /** Zeroes the position counter — what a fresh play run or a fresh load starts from. */
   resetPosition(): void;
@@ -109,7 +115,8 @@ export interface TuneSession {
    *  back and notifies once itself, after everything is in place. */
   adoptIndexedLengthFrames(lengthFrames: Frames | null): void;
 
-  /** Re-inits the machine and marks every register dirty, so the chip cannot inherit the old state. */
+  /** Re-inits the machine and marks every register dirty, so the chip cannot inherit the old state.
+   *  The loaded `start`'s subtune is restored from its image instead of running init. */
   initSubtune(song: number): boolean;
 
   /** Moves to `song`, clamped to the tune's range. A no-op when it is already the current one, so a
@@ -247,6 +254,7 @@ class TuneSessionImpl implements TuneSession {
   private _frame: RegisterFrame | null = null;
   private _framesRendered: Frames = frames(0);
   private _loadGeneration = 0;
+  private _start: TuneStart | null = null;
   /** Stamped onto every request this session hands the runner, so responses can be told apart by age.
    *  Shared with `replayImage` rather than counted separately: the runner is one shared worker, and
    *  two counters could stamp two live requests with the same id. */
@@ -285,8 +293,9 @@ class TuneSessionImpl implements TuneSession {
     return this._loadGeneration;
   }
 
-  load(file: SidFile): void {
+  load(file: SidFile, start?: TuneStart): void {
     this._file = file;
+    this._start = start ?? null;
     this._loadGeneration++;
     this._frame = createRegisterFrame();
     this._machine = createC64Machine(file, this._frame);
@@ -318,12 +327,18 @@ class TuneSessionImpl implements TuneSession {
     }
 
     const clamped = clamp(song, 1, this._subtuneCount);
+    const start = this._start;
     try {
-      const result = machine.initSubtune(clamped);
-      if (!result.completed) {
-        this.host.warn(
-          `SID player: subtune ${clamped} init ran out of cycles (${result.cyclesUsed}) — playing it anyway.`,
-        );
+      if (start !== null && clamped === start.subtune) {
+        machine.restore(start.image.machine);
+        frame.restoreValues(start.image.registers);
+      } else {
+        const result = machine.initSubtune(clamped);
+        if (!result.completed) {
+          this.host.warn(
+            `SID player: subtune ${clamped} init ran out of cycles (${result.cyclesUsed}) — playing it anyway.`,
+          );
+        }
       }
     } catch (error) {
       this.host.fail(`subtune ${clamped} could not be initialised — ${describeError(error)}`);
@@ -337,13 +352,19 @@ class TuneSessionImpl implements TuneSession {
     // holds are not the ring's to drop — each is a snapshot of its own, kept or discarded there.
     this.host.resetAnchors();
     this.host.recordAnchor(machine, frame, this._framesRendered);
-    // Init just ran, so this is the moment the CIA latch becomes meaningful — mirroring it any
-    // earlier would read a rate the tune hasn't actually programmed yet.
+    // Init has run, here or behind the restored image, so this is the moment the CIA latch becomes
+    // meaningful — mirroring it any earlier would read a rate the tune hasn't programmed yet.
     this.host.syncPlayRate(machine);
     this._currentSubtune = clamped;
     this.host.clearError();
     this.host.markDirty();
     return true;
+  }
+
+  heldImageAt(frame: Frames): ReplayResult | null {
+    const start = this._start;
+    if (start === null || start.subtune !== this._currentSubtune) return null;
+    return start.held?.find((image) => image.frame === frame) ?? null;
   }
 
   selectSubtune(song: number): void {

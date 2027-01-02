@@ -48,9 +48,9 @@ components`.
 - **`--size-traffic-inset`** is the strip macOS's traffic lights take at the start of `TopBar`. It is
   `0px` by default and `88px` under `:root[data-platform='mac'][data-frame='custom']` in
   `tokens.css`; the app sets those two attributes on the document (`apps/ui/src/main.ts`).
-- **Heights that script computes with have a data twin.** `--size-titlebar`, `--size-tree-row` and
-  `--size-grid-row` in `tokens.css` equal `topBarHeightPx`, `treeRowHeightPx` and `gridRowHeightPx`
-  in `sizes.json`; `css/tokens.spec.ts` holds them together.
+- **Heights that script computes with have a data twin.** `--size-titlebar`, `--size-tree-row`,
+  `--size-grid-row` and `--size-cell-row` in `tokens.css` equal `topBarHeightPx`, `treeRowHeightPx`,
+  `gridRowHeightPx` and `cellRowHeightPx` in `sizes.json`; `css/tokens.spec.ts` holds them together.
 - **An icon takes its size from `--icon-size`.** A component that draws a smaller or larger icon sets
   that property on what holds it; it never reaches into `Icon`.
 - **No component-library dependency.** Bits UI and shadcn-svelte are read, never installed or
@@ -106,6 +106,14 @@ SvelteKit documentation. Here's how to use the available tools effectively:
   Where a component can hold another of itself, select with `>`.
 - **A popover is anchored by its source.** `showPopover({ source })` is what `position-area` measures
   from; the `anchor` attribute does nothing, and the popover lands in the window's corner.
+- **What is drawn hundreds of times, or moves every frame, is measured in the app,** with
+  `apps/desktop/tooling/measure-session.mjs`. Each of these has cost a full session grid its frames:
+  an animation started anew for every event (they pile up until collected, and every style
+  recalculation walks them); a transform or opacity animated on an element that repeats (a recomposite
+  of the window each frame, or a layer each); a state on a container styling its descendants
+  (`:focus-within .x` restyles every one); a row that is a stacking context before one that sticks
+  (a layer for every row after it); and a keyed `each` that reuses its elements in another order
+  (Svelte moves them all).
 
 ## When a change here ripples
 
@@ -113,6 +121,11 @@ SvelteKit documentation. Here's how to use the available tools effectively:
   `sizes.json`, so a CSS-only change leaves gaps or overlaps as the list scrolls. Change the token and
   its twin together and run the package's tests. The same holds for any row that is not an item, such
   as `Tree`'s separator with or without a heading: it must be exactly one row high.
+- **Changed how many swatches there are, or their order (`styling/tokens/swatches.ts`)?** A set
+  stores a color as a place among them, and `apps/core` states their number and hues itself
+  (`set/defaults.ts`), so stored colors change or point at nothing. Change both and run
+  `pnpm --filter @live-sid/ui test`, whose `session/color-count.test.ts` holds the counts together.
+  Detail: [`apps/core/AGENTS.md`](../core/AGENTS.md).
 - **Renamed or removed a token?** Every component and `apps/ui` names tokens as plain strings, so
   nothing fails to compile and the value silently falls back to nothing. Run `pnpm lint` and the
   package's tests.

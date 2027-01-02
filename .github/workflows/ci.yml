@@ -1,8 +1,9 @@
 # CI. Two required checks gate every pull request:
 #   - verify: install, build, bundle, lint, typecheck, test, the end-to-end suite, then publint and attw --pack per library
 #     (libs/* only: app packages are private and not published).
-#   - core-isolated: builds and tests libs/core from a copy outside the workspace, with npm and
-#     nothing else installed — the executable form of core's zero-runtime-dependency rule.
+#   - core-isolated: builds and tests libs/core, then libs/clock, each from a copy of its own outside
+#     the workspace, with npm and nothing else installed — the executable form of the
+#     zero-runtime-dependency rule those two hold to.
 #
 # Branch protection requiring both "verify" and "core-isolated" before merge is a GitHub
 # repository setting (Settings > Branches > branch protection rules), not something this file can
@@ -124,4 +125,24 @@ jobs:
 
       - name: Build and test with nothing else installed
         working-directory: ${{ env.CORE_DIR }}/libs/core
+        run: npm run build && npm test
+
+      - name: Resolve the clock's isolated directory
+        run: echo "CLOCK_DIR=$RUNNER_TEMP/clock-isolated" >> "$GITHUB_ENV"
+
+      # The same two-level nesting as core's copy, for the same reasons.
+      - name: Copy the clock outside the workspace
+        run: |
+          rm -rf "$CLOCK_DIR"
+          mkdir -p "$CLOCK_DIR/libs"
+          cp -R libs/clock "$CLOCK_DIR/libs/clock"
+          rm -rf "$CLOCK_DIR/libs/clock/node_modules" "$CLOCK_DIR/libs/clock/dist"
+          cp tsconfig.base.json "$CLOCK_DIR/tsconfig.base.json"
+
+      - name: Install the clock with npm, no workspace above it
+        working-directory: ${{ env.CLOCK_DIR }}/libs/clock
+        run: npm install
+
+      - name: Build and test the clock with nothing else installed
+        working-directory: ${{ env.CLOCK_DIR }}/libs/clock
         run: npm run build && npm test

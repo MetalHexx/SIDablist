@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createTimingMeter } from './timing-meter.js';
+import { STREAM_BREAK_MS, createTimingMeter } from './timing-meter.js';
 
 describe('createTimingMeter', () => {
   it('is all zeros before any release', () => {
@@ -75,6 +75,25 @@ describe('createTimingMeter', () => {
     expect(meter.record(100, 100)).toBe(false);
     expect(meter.record(120, 160)).toBe(true);
     expect(meter.snapshot()).toMatchObject({ lateFrames: 1, driftMs: 40, worstGapMs: 60 });
+  });
+
+  it('takes a long silence between timestamps as a new stream, not a gap, and keeps the counts', () => {
+    const meter = createTimingMeter({ lateAfterMs: 5 });
+    meter.record(100, 100);
+    meter.record(120, 130);
+    // The next stream's first frames fell due before its first release, as a deck's start does.
+    expect(meter.record(1000, 1031)).toBe(false);
+    expect(meter.record(1020, 1031.5)).toBe(false);
+    expect(meter.record(1040, 1040)).toBe(false);
+    expect(meter.record(1060, 1060)).toBe(false);
+    expect(meter.snapshot()).toMatchObject({ lateFrames: 1, worstGapMs: 30, released: 6 });
+  });
+
+  it('counts the gap to a release whose timestamp is not long after the last', () => {
+    const meter = createTimingMeter();
+    meter.record(100, 100);
+    meter.record(100 + STREAM_BREAK_MS, 100 + STREAM_BREAK_MS);
+    expect(meter.snapshot().worstGapMs).toBe(STREAM_BREAK_MS);
   });
 
   it('starts afresh after reset', () => {

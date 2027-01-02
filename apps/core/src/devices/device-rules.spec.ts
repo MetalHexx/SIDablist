@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Device } from '../model/types.js';
-import { deviceEntries, switchOutput, updateDevice } from './device-rules.js';
+import { MAX_DEVICE_NAME, deviceEntries, switchOutput, updateDevice } from './device-rules.js';
 
 const dev = (over: Partial<Device>): Device => ({
   id: 'a',
@@ -50,6 +50,12 @@ describe('updateDevice', () => {
       updateDevice(devices, 'a', { name: 'B', clock: 'ntsc', chips: ['8580', '8580'], type: 't' }),
     ).toEqual([dev({ name: 'B', clock: 'ntsc', chips: ['8580', '8580'], type: 't' })]);
     expect(updateDevice(devices, 'a', { type: null })[0]).toEqual(devices[0]);
+  });
+
+  it('takes a name as long as the limit and refuses a longer one', () => {
+    const longest = 'n'.repeat(MAX_DEVICE_NAME);
+    expect(updateDevice(devices, 'a', { name: longest })[0].name).toBe(longest);
+    expect(updateDevice(devices, 'a', { name: `${longest}n` })).toBe(devices);
   });
 
   it('refuses an empty name, an out-of-range chip list and an unknown id', () => {

@@ -37,3 +37,11 @@
     await expect(canvas.queryByRole('img')).toBeNull();
   }}
 />
+
+<Story
+  name="Filled"
+  args={{ name: 'play-fill', label: 'Play' }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByRole('img', { name: 'Play' })).toBeInTheDocument();
+  }}
+/>

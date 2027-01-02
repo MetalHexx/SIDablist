@@ -97,6 +97,49 @@ describe('the ASID sink on the frame path', () => {
   });
 });
 
+describe('a holding ASID sink on the frame path', () => {
+  it('allocates nothing delivering, reading the passed count and replacing held frames', async () => {
+    let nowMs = 0;
+    const time: TimeSource = { now: () => milliseconds(nowMs) };
+    const port = new CountingPort();
+    port.supportsCancel = true;
+    port.cancelPending = () => true;
+    const sink = createAsidSink(port, {
+      time,
+      scheduleAheadMs: milliseconds(15),
+      holdMs: milliseconds(60),
+    });
+    const frame = makeFrame();
+    // Delivery `n` since the start is due `n` intervals in; three are held ahead of the time.
+    let delivered = 0;
+    let replaced = 0;
+    let passed = 0;
+
+    const stretch = (): void => {
+      for (let i = 0; i < STRETCH_LENGTH; i++) {
+        nowMs += FRAME_INTERVAL_MS;
+        while (delivered * FRAME_INTERVAL_MS <= nowMs + 2 * FRAME_INTERVAL_MS) {
+          frame.values[0] = delivered & 0x7f;
+          const dueAtMs = milliseconds(delivered * FRAME_INTERVAL_MS);
+          sink.deliver(frame, frames(delivered), dueAtMs, false);
+          delivered++;
+        }
+        passed = sink.passedCount();
+        const resume = sink.replaceFrom(passed + 1);
+        replaced += delivered - resume;
+        delivered = resume;
+      }
+    };
+
+    const { heapGrowthBytes, scavenges } = await measureAllocation(stretch);
+
+    expect(scavenges).toBe(0);
+    expect(heapGrowthBytes).toBeLessThan(ALLOCATION_NOISE_BYTES);
+    expect(replaced).toBeGreaterThan(STRETCH_LENGTH);
+    expect(passed).toBeGreaterThan(STRETCH_LENGTH);
+  });
+});
+
 describe('a ring that overflows', () => {
   it('re-sends only the newest sends on a retime, the oldest having been dropped from tracking', () => {
     let nowMs = 1_000;

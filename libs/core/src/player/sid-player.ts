@@ -1,5 +1,6 @@
 import type { Frames, Microseconds } from '../units.js';
 import type { SidFile } from '../sid/sid-file.model.js';
+import type { ReplayResult } from '../replay/replay-to-frame.js';
 import type { DetectedLoopFrames } from '../timeline/track-structure.js';
 import type { TimingMode } from '../clock/play-rate.js';
 import type {
@@ -32,6 +33,21 @@ export interface SavedPlayerState {
 }
 
 /**
+ * A tune whose init has already run elsewhere, such as `replayToFrame` to frame 0 on a worker, for
+ * `SidPlayer.loadTune`. The images are used as handed: one of another file or subtune, or taken
+ * with a voice muted, plays wrong with no error.
+ */
+export interface TuneStart {
+  /** From 1; loaded in place of the file's start subtune. */
+  readonly subtune: number;
+  /** At frame 0: this file and subtune after init, no voice muted. */
+  readonly image: ReplayResult;
+  /** Images of this file and subtune the host has at other frames, no voice muted. One at the track
+   *  loop's start, or a running loop's, saves the replay that would build it. */
+  readonly held?: readonly ReplayResult[];
+}
+
+/**
  * The shape a consumer sees, decided once and in isolation from the coordinator that populates it
  * (`createSidPlayer`). Every operation a consumer needs has a route: through here, to the
  * application, or to the sink — nothing is dropped silently.
@@ -53,7 +69,11 @@ export interface SidPlayer {
   getStats(): PlayerStats;
 
   // Transport and timeline
-  loadTune(file: SidFile): void;
+  /** Loads `file` and initialises its start subtune on the calling thread. With `start`, that
+   *  subtune's image is restored wherever its init would run (this load, a play from `stopped`, a
+   *  `stop`), so this thread never runs it; another subtune still runs its own init. The next load
+   *  drops `start`. */
+  loadTune(file: SidFile, start?: TuneStart): void;
   play(): Promise<void>;
   pause(): void;
   stop(): void;
@@ -64,6 +84,24 @@ export interface SidPlayer {
    *  first. In varispeed it moves the varispeed position at once, clamped to the record, with no
    *  replay; settings apply at once. */
   seek(frame: Frames, settings?: JumpSettings): Promise<void>;
+  /** Puts `image` (this file and subtune) on the machine and leaves the player `paused` at its
+   *  frame, sending nothing: a seek that needs no replay. Restarts the delivery history and drops a
+   *  jump still in flight. False, changing nothing, while playing, in varispeed or with no tune. */
+  placeAt(image: ReplayResult): boolean;
+  /**
+   * Moves on by `count` frames as live play would, sending none: laps, a queued hand-off and the
+   * track's end are taken as a tick takes them, and the gate-off a lap owes uses up one of the
+   * `count`. The shadow counts clock ticks, so it stays put. Every register is dirty afterwards.
+   * With `release` and the transport `playing`, a gate-off is owed ahead of that resync, as after a
+   * jump. A `stopped` player that moved reads `paused`, so `play()` carries on from there.
+   *
+   * Runs on the calling thread at the tune's own cost (about 0.04 ms a frame for most tunes, up to
+   * 1.5 ms), so bound `count` with `lastCallCycles`. Allocates nothing a tick does not.
+   *
+   * Returns the frames run: fewer when the track ended or the play routine failed, and 0 with no
+   * tune, a transport of `ended` or `error`, or a host's rate source driving varispeed.
+   */
+  runSilently(count: number, options?: { readonly release?: boolean }): number;
   selectSubtune(song: number): void;
   /** Selects the next subtune, clamped to the tune's range. A no-op at the last subtune. */
   nextSubtune(): void;
@@ -223,12 +261,19 @@ export interface SidPlayer {
    */
   restoreState(from: SavedPlayerState): void;
 
+  /** 6502 cycles the last play call took, live or silent; 0 before the loaded tune's first.
+   *  Pulled, never notified, and allocates nothing. */
+  readonly lastCallCycles: number;
+
   // Rate
   setTempo(multiplier: number): void;
   setNominalIntervalUs(us: Microseconds): void;
   setTimingMode(mode: TimingMode): void;
 
   // Register state the performer drives
+  /** Marks every register dirty, so the next frame carries all of them. A saved state holds the
+   *  mark. */
+  resendRegisters(): void;
   setVoiceMuted(voice: number, muted: boolean): void;
   setVoiceHeld(voice: number, held: boolean): void;
   clearVoiceMutes(): void;

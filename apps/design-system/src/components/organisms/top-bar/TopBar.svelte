@@ -34,6 +34,11 @@
       background: var(--titlebar);
     }
 
+    /* With nothing to centre, the end keeps its whole width and the start has the rest. */
+    .bar:has(> .center:empty) {
+      grid-template-columns: minmax(0, 1fr) auto max-content;
+    }
+
     /* The window controls take the strip outside `titlebar-area`; outside a desktop shell the env()
        fallbacks leave the bar unpadded. `--size-traffic-inset` is what macOS's traffic lights need. */
     .bar[data-window-controls='overlay'] {

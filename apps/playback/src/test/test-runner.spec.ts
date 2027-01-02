@@ -13,18 +13,21 @@ import {
   ASID_MSG_STOP,
 } from '@sidablist/asid';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createDeviceManager } from '../devices/device-manager.js';
 import { createPlaybackHost, type PlaybackHost } from '../host.js';
 import { TEST_TUNE_LOOP_FRAMES } from '../test-tune/test-tune.js';
 import {
   aDevice,
-  aWorkerAnalysis,
+  aWorkPool,
   DoubleMidi,
   FakeTime,
   ManualTimers,
   ManualWake,
   settle,
 } from '../testing/doubles.js';
-import { LOOKAHEAD_MS, REPORT_TICK_MS, TIMING_EVERY_MS } from './test-runner.js';
+import { REPORT_TICK_MS } from '../reports.js';
+import { LOOKAHEAD_MS, SCHEDULE_AHEAD_MS } from '../timing/ahead.js';
+import { createTestRunner } from './test-runner.js';
 
 const WAKE_STEP_MS = 10;
 
@@ -61,10 +64,11 @@ async function rig(devices: readonly Device[], outputs: readonly string[]): Prom
     midi,
     time,
     wake,
-    playerWake: new ManualWake(),
+    engineWake: new ManualWake(),
     timers,
     log,
-    analysis: aWorkerAnalysis(),
+    work: aWorkPool(),
+    cpuUsage: () => ({ user: 0, system: 0 }),
     stall: (ms) => {
       stalls.push(ms);
       time.ms += ms;
@@ -120,7 +124,7 @@ describe('playback host: test runner', () => {
       r = await rig([aDevice()], ['TeensyROM']);
     });
 
-    it('greets a new link with the device types, the outputs with their states, the test state and the player state', async () => {
+    it('greets a new link with the device types, the outputs with their states, the test state and the engine', async () => {
       expect(r.received.slice(0, 3)).toEqual([
         { kind: 'device-types', types: [{ id: 'teensyrom', label: 'TeensyROM' }] },
         { kind: 'outputs', outputs: ['TeensyROM'], states: [] },
@@ -137,7 +141,9 @@ describe('playback host: test runner', () => {
         'device-types',
         'outputs',
         'test-state',
-        'player-state',
+        'engine-state',
+        'engine-tunes',
+        'engine-progress',
       ]);
       expect(got[1]).toMatchObject({ states: [{ device: 'dev-1', state: 'available' }] });
     });
@@ -164,17 +170,21 @@ describe('playback host: test runner', () => {
       expect(r.midi.ports[0].packets(ASID_MSG_STOP)).toHaveLength(0);
     });
 
-    it('stops on request: a stop packet, the deck gone, and a final timing and test state', async () => {
+    it('stops on request: a stop packet, the deck gone, a test state and one last timing', async () => {
       await r.tell({ kind: 'test', device: 'dev-1', on: true });
       await settle();
       await r.play(200);
+      await r.tick();
       const timings = r.seen('timing').length;
       await r.tell({ kind: 'test', device: 'dev-1', on: false });
       expect(r.midi.ports[0].packets(ASID_MSG_STOP).length).toBeGreaterThan(0);
-      expect(r.seen('timing').length).toBe(timings + 1);
-      expect(r.received.at(-1)).toEqual({ kind: 'test-state', device: null, step: null });
-      expect(r.timers.running(REPORT_TICK_MS)).toBe(0);
+      expect(r.seen('test-state').at(-1)).toEqual({ kind: 'test-state', device: null, step: null });
       expect(r.wake.periodUs).toBeNull();
+
+      await r.tick();
+      expect(r.seen('timing').length).toBe(timings + 1);
+      await r.tick();
+      expect(r.timers.running(REPORT_TICK_MS)).toBe(0);
     });
 
     it('does not start on a device that is not available', async () => {
@@ -202,57 +212,10 @@ describe('playback host: test runner', () => {
       expect(r.midi.ports[1].closed).toBe(true);
     });
 
-    it('stops and logs when the tune fails to load', async () => {
-      const broken = aDevice({ chips: ['6502' as never] });
-      await r.tell({ kind: 'devices', devices: [broken] });
-      await r.tell({ kind: 'test', device: 'dev-1', on: true });
-      await settle();
-      expect(r.errors.join('\n')).toMatch(/test-tune:6502/);
-      expect(r.received.at(-1)).toEqual({ kind: 'test-state', device: null, step: null });
-    });
-
-    it('sends activity at most once per tick, and none when nothing was released', async () => {
-      await r.tell({ kind: 'test', device: 'dev-1', on: true });
-      await settle();
-      await r.play(300);
-      expect(r.seen('activity')).toHaveLength(0);
-      await r.tick();
-      expect(r.seen('activity')).toHaveLength(1);
-      expect(r.seen('activity')[0].frames).toBeGreaterThan(5);
-      await r.tick();
-      await settle();
-      expect(r.seen('activity')).toHaveLength(1);
-    });
-
-    it('sends timing every 250 ms of a test, and the meter starts afresh with the next test', async () => {
-      await r.tell({ kind: 'test', device: 'dev-1', on: true });
-      await settle();
-      await r.play(100);
-      await r.tick();
-      expect(r.seen('timing')).toHaveLength(0);
-      await r.play(TIMING_EVERY_MS);
-      await r.tick();
-      const [first] = r.seen('timing');
-      expect(first.timing.released).toBeGreaterThan(10);
-      expect(first.timing.worstGapMs).toBeGreaterThan(0);
-      expect(first.timing.lateFrames).toBe(0);
-
+    it('injects a late frame into a test, and ignores the request when nothing plays', async () => {
       await r.tell({ kind: 'inject-late-frame' });
-      await r.play(WAKE_STEP_MS);
-      await r.tell({ kind: 'test', device: 'dev-1', on: true });
-      const stopped = r.seen('timing').at(-1)?.timing;
-      expect(stopped?.lateFrames).toBeGreaterThan(0);
+      expect(r.stalls).toEqual([]);
 
-      await settle();
-      await r.play(100);
-      await r.tell({ kind: 'test', device: 'dev-1', on: false });
-      const restarted = r.seen('timing').at(-1)?.timing;
-      expect(restarted?.lateFrames).toBe(0);
-      expect(restarted?.released).toBeGreaterThan(0);
-      expect(restarted?.released).toBeLessThan(first.timing.released);
-    });
-
-    it('measures at least one late frame after an injected stall, and none in a clean run', async () => {
       await r.tell({ kind: 'test', device: 'dev-1', on: true });
       await settle();
       await r.play(600);
@@ -260,18 +223,11 @@ describe('playback host: test runner', () => {
       expect(r.seen('late-frame')).toHaveLength(0);
 
       await r.tell({ kind: 'inject-late-frame' });
-      expect(r.stalls).toEqual([LOOKAHEAD_MS + 15 + 2 * 19.95]);
+      expect(r.stalls).toEqual([LOOKAHEAD_MS + SCHEDULE_AHEAD_MS + 40]);
       await r.play(WAKE_STEP_MS);
       await r.tick();
-      const lates = r.seen('late-frame');
-      expect(lates.length).toBeGreaterThanOrEqual(1);
-      expect(lates[0].latenessMs).toBeGreaterThan(5);
+      expect(r.seen('late-frame')[0]?.latenessMs).toBeGreaterThan(5);
       expect(r.seen('activity').length).toBeGreaterThan(0);
-    });
-
-    it('ignores inject-late-frame when no test plays', async () => {
-      await r.tell({ kind: 'inject-late-frame' });
-      expect(r.stalls).toEqual([]);
     });
   });
 
@@ -307,5 +263,41 @@ describe('playback host: test runner', () => {
       await r.tell({ kind: 'test', device: 'dev-1', on: true });
       expect(got.some((m) => m.kind === 'test-state' && m.device === 'dev-1')).toBe(true);
     });
+  });
+});
+
+describe('createTestRunner', () => {
+  it('stops and logs when the tune fails to load, and says it stopped by itself', async () => {
+    const time = new FakeTime();
+    const errors: string[] = [];
+    const failed: string[] = [];
+    const sent: PlaybackOutbound[] = [];
+    const manager = createDeviceManager({
+      midi: new DoubleMidi(time, ['TeensyROM']),
+      time,
+      timers: new ManualTimers(),
+      onChange: () => undefined,
+      onUnavailable: () => undefined,
+    });
+    manager.setDevices([aDevice({ chips: ['6502' as never] })]);
+    await settle();
+    const runner = createTestRunner({
+      time,
+      wake: new ManualWake(),
+      log: { warn: () => undefined, error: (m) => void errors.push(m) },
+      send: (message) => sent.push(message),
+      onFailed: (device) => failed.push(device),
+    });
+
+    const open = manager.available('dev-1');
+    if (open === null) throw new Error('the device is not open');
+    runner.start(open);
+    await settle();
+
+    expect(errors.join('\n')).toMatch(/test-tune:6502/);
+    expect(failed).toEqual(['dev-1']);
+    expect(sent.at(-1)).toEqual({ kind: 'test-state', device: null, step: null });
+    runner.dispose();
+    await manager.dispose();
   });
 });

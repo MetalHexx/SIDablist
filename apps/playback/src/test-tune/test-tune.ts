@@ -32,9 +32,15 @@ function writeText(bytes: Uint8Array, offset: number, text: string): void {
   }
 }
 
-/** The test tune as PSID v2 file bytes: PAL, one song, played once per frame, on `options.model`. */
-export function buildTestTune(options: { readonly model: ChipModel }): Uint8Array {
-  const payload = [LOAD_ADDRESS & 0xff, LOAD_ADDRESS >> 8, ...DRIVER, ...script.bytes];
+/**
+ * `script`, as `encodeScript` makes it, behind the driver as PSID v2 file bytes: PAL, one song,
+ * played once per frame, on `options.model`.
+ */
+export function psidOf(
+  script: Uint8Array,
+  options: { readonly model: ChipModel; readonly title: string },
+): Uint8Array {
+  const payload = [LOAD_ADDRESS & 0xff, LOAD_ADDRESS >> 8, ...DRIVER, ...script];
   const bytes = new Uint8Array(HEADER_BYTES + payload.length);
   const view = new DataView(bytes.buffer);
 
@@ -47,7 +53,7 @@ export function buildTestTune(options: { readonly model: ChipModel }): Uint8Arra
   view.setUint16(0x0e, 1, false);
   view.setUint16(0x10, 1, false);
   view.setUint32(0x12, 0, false);
-  writeText(bytes, 0x16, 'Live SID test tune');
+  writeText(bytes, 0x16, options.title);
   writeText(bytes, 0x36, 'Live SID');
   writeText(bytes, 0x56, '2026 Live SID');
   view.setUint16(
@@ -57,4 +63,9 @@ export function buildTestTune(options: { readonly model: ChipModel }): Uint8Arra
   );
   bytes.set(payload, HEADER_BYTES);
   return bytes;
+}
+
+/** The test tune as PSID file bytes, on `options.model`. */
+export function buildTestTune(options: { readonly model: ChipModel }): Uint8Array {
+  return psidOf(script.bytes, { model: options.model, title: 'Live SID test tune' });
 }

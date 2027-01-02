@@ -1,12 +1,8 @@
-import { clamp } from '@sidablist/core';
 import type { DeckId, DjInbound } from './messages/commands.js';
 import { validateInbound } from './messages/validate.js';
 import type { Dj, DjPlugs, DeckOutput } from './plugs.js';
 import { Deck } from './deck/deck.js';
-
-/** The wake's period is a third of the shortest lookahead among the decks that render, within these bounds. */
-const MIN_WAKE_MS = 1;
-const MAX_WAKE_MS = 10;
+import { DeckWake } from './deck-wake.js';
 
 /**
  * The DJ desk. Decks are made on demand by `add-deck`, kept by id, and driven through `send`; the
@@ -21,7 +17,6 @@ export function createDj(plugs: DjPlugs): Dj {
   /** Decks in the order they were added. */
   let order: Deck[] = [];
   let disposed = false;
-  let wakePeriodUs: number | null = null;
 
   const refuse = (reason: string): void => plugs.log?.warn(`dj: refused ${reason}`);
 
@@ -32,18 +27,7 @@ export function createDj(plugs: DjPlugs): Dj {
     for (const deck of order) {
       if (deck.rendering && deck.lookaheadMs < shortest) shortest = deck.lookaheadMs;
     }
-    if (shortest === Number.POSITIVE_INFINITY) {
-      if (wakePeriodUs !== null) {
-        plugs.wake.stop();
-        wakePeriodUs = null;
-      }
-      return;
-    }
-    const periodUs = clamp(shortest / 3, MIN_WAKE_MS, MAX_WAKE_MS) * 1000;
-    if (periodUs === wakePeriodUs) return;
-    if (wakePeriodUs !== null) plugs.wake.stop();
-    wakePeriodUs = periodUs;
-    plugs.wake.start(periodUs, onWake);
+    wake.follow(shortest);
   };
 
   const onWake = (): void => {
@@ -53,6 +37,7 @@ export function createDj(plugs: DjPlugs): Dj {
     syncWake();
   };
 
+  const wake = new DeckWake(plugs.wake, onWake);
   const host = { syncWake };
 
   return {

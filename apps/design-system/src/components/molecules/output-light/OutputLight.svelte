@@ -14,15 +14,26 @@
 
   let { activity, warning = false, label, onclick }: Props = $props();
 
-  // Alternating between two identical animations restarts the flash on every change. Setting the
-  // attribute straight on the element keeps a burst of activity from re-rendering anything. The
-  // template still declares `data-flash` so the compiler sees the styles that match it.
+  // Setting the attribute straight on the element keeps a burst of activity from re-rendering
+  // anything. The template still declares `data-flash` so the compiler sees the style that matches it.
   let seen: number | undefined;
+  /**
+   * The one animation of the flash, wound back for each change. A new one per change of a stream
+   * stays in the page until it is collected, and every style recalculation walks all of them: within
+   * a minute a busy page draws a quarter of its frames.
+   */
+  let flash: Animation | undefined;
 
   const flasher: Attachment<HTMLElement> = (light) => {
     const current = activity;
     if (seen !== undefined && seen !== current) {
-      light.dataset['flash'] = light.dataset['flash'] === 'a' ? 'b' : 'a';
+      if (flash === undefined || flash.playState === 'idle') {
+        light.dataset['flash'] = '';
+        [flash] = light.getAnimations();
+      } else {
+        flash.currentTime = 0;
+        flash.play();
+      }
     }
     seen = current;
   };
@@ -79,25 +90,15 @@
       opacity: 0.35;
     }
 
-    .light[data-flash='a'] {
-      animation: flash-a calc(var(--motion-base) * 2) ease-out;
-    }
-
-    .light[data-flash='b'] {
-      animation: flash-b calc(var(--motion-base) * 2) ease-out;
+    .light[data-flash] {
+      animation: flash calc(var(--motion-base) * 2) ease-out;
     }
 
     .out[data-warning] .light {
       opacity: 1;
     }
 
-    @keyframes flash-a {
-      from {
-        opacity: 1;
-      }
-    }
-
-    @keyframes flash-b {
+    @keyframes flash {
       from {
         opacity: 1;
       }

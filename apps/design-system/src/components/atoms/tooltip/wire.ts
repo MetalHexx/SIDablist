@@ -1,4 +1,5 @@
-const SHOW_DELAY_MS = 450;
+/** How long a pointer rests on a trigger before its tip shows. */
+export const SHOW_DELAY_MS = 450;
 
 /**
  * Connects a trigger to its tooltip popover: anchors the tip to the trigger and shows it after a

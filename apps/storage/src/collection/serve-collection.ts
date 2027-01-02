@@ -14,13 +14,14 @@ const inThread = (collection: Collection): AsyncQueries => ({
 });
 
 /**
- * Answers `add-folder`, `remove-source`, `tree`, `rows` and `subtunes` over `link` (a query that
- * throws, such as one for a node that is not there, is answered `failed`), sends `sources` on
+ * Answers `add-folder`, `remove-source`, `tree`, `rows`, `subtunes` and `tune-bytes` over `link` (a
+ * query that throws, such as one for a node that is not there, is answered `failed`), sends `sources` on
  * connect and whenever it changes, and `collection-changed` as the collection reports it. Kinds it
  * does not own are ignored, so it sits beside `serveStorage` on the same link. `queries` answers
  * `tree`, `rows` and `subtunes`: by default the collection itself, on this thread; storage's process
- * passes a worker's so a query never waits behind the thread that reads a collection. Returns the
- * function that stops serving this link.
+ * passes a worker's so a query never waits behind the thread that reads a collection. `tune-bytes`
+ * is always the collection's: a worker reads the database, not the files. Returns the function that
+ * stops serving this link.
  */
 export function serveCollection(
   collection: Collection,
@@ -84,6 +85,13 @@ export function serveCollection(
             kind: 'subtunes-result',
             id: message.id,
             subtunes: await queries.subtunes(message.sidHash),
+          }));
+          return;
+        case 'tune-bytes':
+          answer(message.id, async () => ({
+            kind: 'tune-bytes-result',
+            id: message.id,
+            bytes: await collection.readTune(message.sidHash),
           }));
           return;
         default:

@@ -3,7 +3,17 @@
   import { expect, fn, userEvent } from 'storybook/test';
   import DeveloperPanel from './DeveloperPanel.svelte';
 
-  const TIMING = { jitterMs: 0.42, worstGapMs: 3.5, lateFrames: 0, driftMs: 0.12, released: 480 };
+  const TIMING = {
+    jitterMs: 0.42,
+    worstGapMs: 3.5,
+    lateFrames: 0,
+    driftMs: 0.12,
+    released: 480,
+    launches: 0,
+    worstLaunchMs: 0,
+    worstLaunchFrames: 0,
+    cores: 0.2,
+  };
 
   const { Story } = defineMeta({
     title: 'Developer/DeveloperPanel',

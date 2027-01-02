@@ -11,6 +11,14 @@
     "./testing": {
       "types": "./dist/testing/index.d.ts",
       "import": "./dist/testing/index.js"
+    },
+    "./set": {
+      "types": "./dist/set/index.d.ts",
+      "import": "./dist/set/index.js"
+    },
+    "./session": {
+      "types": "./dist/session/index.d.ts",
+      "import": "./dist/session/index.js"
     }
   },
   "main": "./dist/index.js",
@@ -19,6 +27,12 @@
     "*": {
       "testing": [
         "./dist/testing/index.d.ts"
+      ],
+      "set": [
+        "./dist/set/index.d.ts"
+      ],
+      "session": [
+        "./dist/session/index.d.ts"
       ]
     }
   },

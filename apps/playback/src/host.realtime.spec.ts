@@ -8,7 +8,7 @@ import { createNodeWake } from './runtime/node-wake.js';
 import { stall } from './runtime/stall.js';
 import { nodeTimers } from './runtime/timers.js';
 import { LATE_AFTER_MS } from './timing/timing-meter.js';
-import { aDevice, aWorkerAnalysis } from './testing/doubles.js';
+import { aDevice, aWorkPool } from './testing/doubles.js';
 
 /**
  * The host over what runs in production but the hardware: the real release thread (on node-midi's
@@ -41,10 +41,11 @@ describe('the playback host on real time, over the real release thread', () => {
       midi: createFakeMidiSystem([{ name: 'TeensyROM' }]),
       time: createNodeTime(),
       wake: createNodeWake(),
-      playerWake: createNodeWake(),
+      engineWake: createNodeWake(),
       stall,
       timers: nodeTimers,
-      analysis: aWorkerAnalysis(),
+      cpuUsage: () => process.cpuUsage(),
+      work: aWorkPool(),
     });
     const [playbackEnd, ui] = createLinkPair<PlaybackInbound, PlaybackOutbound>();
     const received: PlaybackOutbound[] = [];
@@ -91,8 +92,10 @@ describe('the playback host on real time, over the real release thread', () => {
     await until(() => seen('late-frame').length > lateBefore, 'the late frame the stall makes');
     expect(seen('late-frame')[lateBefore].latenessMs).toBeGreaterThan(LATE_AFTER_MS);
 
+    const timingsBefore = seen('timing').length;
     ui.send({ kind: 'test', device: 'dev-1', on: false });
     await until(() => seen('test-state').at(-1)?.device === null, 'the test to stop');
+    await until(() => seen('timing').length > timingsBefore, 'the last timing');
     expect(seen('timing').at(-1)?.timing.lateFrames).toBeGreaterThan(steady?.lateFrames ?? 0);
   }, 20_000);
 });

@@ -1,9 +1,10 @@
 # dj
 
-The DJ logic over a deck's playhead: when and where it goes, in industry DJ terms (decks, loops, cues,
-slip, the live looper, the hand and rewind). It is its own module because it sits above `libs/core`,
-`libs/analysis` and its callers, and must know no application: a host sends it plain messages and
-supplies everything environmental.
+The DJ logic: a deck over one playhead (when and where it goes, in industry DJ terms: decks, loops,
+cues, slip, the live looper, the hand and rewind) and the mix desk that plays several together. It is
+its own module because it sits above `libs/core`, `libs/analysis` and `libs/clock` and below its
+callers, and must know no application: a host sends it plain messages and supplies everything
+environmental.
 
 ## How it works
 
@@ -11,12 +12,15 @@ supplies everything environmental.
   tells the host), `validate.ts` (`validateInbound`, the guard for untrusted input) and `setting-table.ts` (`SETTING`, the
   fixed numbered settings, and `describeSetting`: each one's kind, chip field, voice and range; a number
   is never reused, and the validator and the deck both read the table).
-- `src/plugs.ts` — the plugs a host supplies (`DjPlugs`, `Wake`, `HeavyWork`, `DeckOutput`) and the
-  `Dj` surface.
-- `src/dj.ts` — `createDj`: decks kept by id, validation and the refusal log, and the one wake that
-  follows whichever decks are rendering.
+- `src/plugs.ts` — the plugs a host supplies (`DjPlugs`, `Wake`, `HeavyWork`, `DeckOutput`, and
+  `MixDjPlugs` for the mix desk) and the `Dj` and `MixDj` surfaces.
+- `src/dj.ts` — `createDj`: decks kept by id, validation and the refusal log.
+- `src/deck-wake.ts` — `DeckWake`, the one wake that follows whichever decks are rendering, which
+  both desks run.
 - `src/deck/` — one deck. `deck.ts` is the deck: the command log, the flush and rewind, loading, taps,
   events and the picture. Around it: `driven-clock.ts` (the engine's `FrameClock`, ticked only by the deck),
+  `pace.ts` (`DeckPace`: following a beat clock, whose beats then give the due times, and coming back
+  onto the beat or leaving it),
   `sink-tap.ts` (the engine's `SidSink`, mapping the output's counts onto stream frames),
   `restore-ring.ts` (the restore points), `reshape.ts` (the frames kept beside them, and shaping the
   held ones again when a setting that only shapes the output changes), `deck-state.ts` (`DeckState`, the package's own saved state),
@@ -30,6 +34,19 @@ supplies everything environmental.
   on it; `loops.ts` and `hand.ts` tell it where a departure begins and ends) and `live-loop.ts`
   (`DeckLiveLoop`: the grid's crossing lines, the live loop's start, resizing and end back into the
   loop underneath; `loops.ts` adopts it as the running loop and ends it when a loop lands over it).
+- `src/open-tune.ts` — `openTune`, pure: a tune parsed and initialised away from the thread that
+  plays, with images across its first beat. A deck takes one with `putOpened` (no init, no register
+  record), moves it with `placeAt` and starts it at a named moment with `startAt`; those are the
+  package's own, not messages.
+- `src/mix/` — the mix desk. `mix-dj.ts` (`createMixDj`: the decks as decided, the commands,
+  outputs given and a failed deck), `starts.ts` (`StartDesk`: the starts that wait, for their tunes
+  and then for the moment each deck has to come in, and the first sound of a mix), `heard.ts`
+  (`HeardDeck`: one deck as heard, which its picture, `heardAt` and `started` read), `mix-deck.ts` (`MixDeck`: the two `Deck`s behind one deck id, one
+  playing and one ready, and the only thing that moves a sink between them: the take-over, hold, and
+  lifting a tune off one output and setting it down on another), `tempo-desk.ts` (`TempoDesk`: the
+  mix's beat clock and tempo, who leads it, and the follow, ratio and hold each deck's tune is told),
+  `lead-rules.ts` (who leads, as pure functions), `commands.ts` (`MixCommand`), `reports.ts`
+  (`MixPicture`, `MixStarted`), `validate.ts` (`validateMix`) and `gate-off.ts`.
 - `src/heavy-work/inline.ts` — `createInlineHeavyWork`, replay and scan on the calling thread, for Node,
   tests and the bench.
 - `src/index.ts` — the main path's public surface. Browser-only files live under `src/browser/` and
@@ -37,23 +54,35 @@ supplies everything environmental.
 - `src/browser/` — the only code that touches a browser, exported through `@sidablist/dj/browser` (and `./browser/wake.worker`) and never from the root: `time.ts` (`createBrowserTime`), `wake.ts` and `wake.worker.ts` (`createBrowserWake`, a worker-timer or silent-audio wake with `readings` for late wakes), `heavy-work.ts` (`createBrowserHeavyWork`: core’s worker replay runners and a worker-backed scanner over workers the app builds) and `carry.ts` (`serveDj` on the package’s side, `connectDj` on the host’s, over any `PortLike`: a `MessagePort`, a `Worker` or a worker’s global).
 - `src/testing/` — helpers for specs, never exported; typechecked with the DOM, excluded from the
   main-path check. `harness.ts` (fake time, a manual wake, a `Rig` over `createDj`), `holding-sink.ts`
-  (a sink that holds frames until its time passes them), `compare.ts` (a straight deck against a
+  (a sink that holds frames until its time passes them), `wire-port.ts` (a MIDI port that records
+  what reaches the wire, for specs on the real ASID sink), `compare.ts` (a straight deck against a
   rewound one; the straight deck is sent every command up front and only advanced, so it cannot
   express a `play` after a `pause` or `stop` (`deck/deck.spec.ts` exercises that, though not frame
   for frame), and a seek to a frame with no prepared image compares equal only while no other rewind
   lands before the image is ready, because a ready landing is fixed when a deck first sees the image
-  ready, so the two decks fix it on different frames) and `measure-allocation.ts` (a copy of core's,
-  which core does not export).
+  ready, so the two decks fix it on different frames), `mix-rig.ts` (the mix desk on real ASID sinks
+  over `wire-port.ts`, whose `run` yields between wakes: a deck a wake starts is still settling until
+  the turn ends) and `measure-allocation.ts` (a copy of core's, which core does not export).
   `src/__fixtures__/` holds the tunes cleared for redistribution (`still-time`, `insid3-out`); no
   other HVSC tune goes in this package.
 - `src/proof/` — specs only, across the whole package: `equivalence.spec.ts` (a deck against a bare
   engine, with and without a settings list off home, and two decks told the same commands),
   `determinism.spec.ts` (a run replayed from its `landed` events, taps and their `grid-fitted` events
-  included), `asid-sink.spec.ts` (the real ASID sink over a fake port) and
+  included), `asid-sink.spec.ts` (the real ASID sink over a fake port),
+  `take-over.realtime.spec.ts` (the mix desk's take-over on `libs/node-midi`'s real release thread
+  and real time: the next tune's first frame on time and nothing on the wire between the gate-off and
+  it), `eight-decks.realtime.spec.ts` (eight decks the same way through take-overs, a moved tune,
+  starts of all eight and a dragged tempo: every release read, and every start accounted for) and
   `rules-easy-to-lose.spec.ts` (the behaviours a rewrite drops quietly).
+- `scripts/bench-open.mjs` — the manual bench of what giving a deck a tune costs the thread that
+  plays, run from `dist`.
 
 ## Conventions
 
+- The mix desk's words, in names, reasons and docs: **deck**; **tune**; **next**, the tune readied
+  behind the one in the deck; **lead**, what sets the mix's tempo, and **follow**, what keeps to it;
+  **tempo**; **beat**; **line**, the beat or bar line a start waits for. Never **sync**: on this chip
+  it means hard sync.
 - Messages are plain data: no classes, functions, `Map`, `Set`, `Date` or `undefined`-only meaning, so
   they survive structured clone and `postMessage`. Frames in a command are tune frames unless the field
   says stream frame.
@@ -61,7 +90,8 @@ supplies everything environmental.
 - A module worker gets no import map: a worker script that imports a bare `@sidablist/*` specifier needs the app’s bundler, so the app builds core’s `replay.worker` and analysis’s `scan.worker` and passes factories. `wake.worker.ts` imports nothing so it loads as it is, and declares a local shape for `self` because `DedicatedWorkerGlobalScope` is not in the DOM lib.
 - The carry’s wire is plain data (`inbound`, `report`, `fetch-tune`, `tune-bytes`, `tune-failed`); a message added to it joins both `serveDj` and `connectDj`. `connectDj` sends a copy of the bytes `fetchTune` returns, so a host may keep and reuse them.
 - The main path takes the clock, the log, workers and the wake-up through plugs. It reads no clock,
-  writes no console and builds no worker.
+  sets no timer, writes no console, builds no worker and reaches no platform (`process`, `fetch`,
+  `Buffer` and `node:*` imports are linted out too).
 - Nothing here names an application, a screen or a product; vocabulary is the DJ's.
 - The package never subscribes to the engine: it drives `libs/core` and reads its answers.
 
@@ -114,6 +144,94 @@ supplies everything environmental.
   has no public one, so a sink switched in while playing gets only the registers that change after
   the switch; its far end starts with an incomplete chip until the tune writes each register.
   Re-sending a playing deck's registers is left to the cutover.
+- **A take-over sends no `end` and no `begin`, so the chip model is not told again.** ASID's stop and
+  start both reset the SID on the C64 and go out ahead of frames already scheduled: sent at a
+  take-over they would break the outgoing tune's last moments and cut a hole. The incoming deck
+  joins the sink (`SinkTap.join`), so a tune written for the other model plays on the one the run
+  began with. A known limit: TeensyROM's firmware ignores the chip-type message.
+- **A take-over's gate-off needs `LET_GO_MS` before the new tune, whatever the sink schedules.** A
+  gate-off that cannot take a slot goes out at once, so `MixDeck` puts the new tune's first frame no
+  sooner than that after it. Under a `scheduleAheadMs` of `LET_GO_MS`, a take-over asked for at once
+  therefore lands late by the difference; without the delay the voices are not struck again, and the
+  specs' 15 ms schedule-ahead does not show it.
+- **A joined tap counts from the deliveries the sink already had.** `passedCount` and `replaceFrom`
+  are relative to that number, so a rewind on the incoming deck leaves the outgoing tune's tail and
+  the gate-off in the sink. A `pause` on it still resets the whole sink, tail included. The number is
+  learnt at the deck's `begin`: a change logged between `join` and `begin` reads every delivery as
+  still to pass and lands that far off, so set up an incoming deck (`MixDeck.dress`) before joining.
+- **A held tune is paused, never stopped.** The engine's `stop()` runs the tune's init and returns to
+  the top. The mix desk's `stop` is the same `pause` as its `pause`, and only the pictures differ
+  (`Deck.hold`).
+- **Readying asks for no register record.** A mix deck's tune comes in by `putOpened`, so whatever
+  rests on the record (the hand, the rewind of a record, tapping) does nothing on it.
+- **Lift every tune before setting any down.** `MixDeck.setDown` lifts whatever it displaces, so
+  two decks that trade outputs or tunes one at a time lose one of them. Outputs asked in one turn
+  are given together (`giveOutputs`) and a `hand-over` lifts all first. One that cannot lift them
+  all (a sink that throws) is called off: nothing is emptied or ejected, and what did come off is set
+  back down where it was.
+- **Decided is not heard.** A command acts on what the desk has decided (`Slot`), which leads the
+  sound by up to the lookahead and the sink's `scheduleAheadMs`; pictures and `heardAt` read
+  `HeardDeck`, which keeps due times and adds the schedule-ahead when read. A start is heard at its
+  first frame, whatever halts a deck at once. The picture's `leader` is the heard one too
+  (`TempoDesk.heardLeader`). A command that changes what sounds tells both, and a
+  refusal is judged on the decided side alone. A host is given the decided side by `stands`: a new
+  field of the picture needs its decided answer there too, or a host acts on the tune just replaced.
+- **A wake starts, then renders, then shows.** `StartDesk.run` hands each due start to its take-over
+  before the decks render; the picture and `started` come last, from what has been heard. A start is
+  fixed only within its lookahead and one frame of the outgoing tune, so until then a moved tempo
+  moves it: its moments are made again only when `TempoDesk.revision` moves, so anything new that
+  changes when a tune has to come in counts itself there or calls `StartDesk.invalidate`.
+- **The first sound of a mix places its beat at now, with a number below 0.** `BeatClock.timeOf`
+  answers a beat below a placed one from the old count, so placing beat 0 at the moment it falls
+  gives every lead-in before it a moment from that count. The beat named for now is a hair under the
+  longest lead-in, because a pace's own arithmetic can come out an ulp under it, and `align` then
+  moves the first frame far into the past. Lines chosen before a placement are chosen again. "Now"
+  is the one reading the start desk judges and plans that start with: placed at a later reading,
+  that moment is answered from the old count, the start looks late and waits for its next line. A
+  fake time that stands still between reads does not show it.
+- **Silence is judged by the wake or the microtask, never inside the command that made it.** A host
+  that stops every deck sends one `stop` a deck in one turn, and a start waiting on the last of them
+  must be cancelled by its own `stop`, not set off by the others'. A command sends off at once only
+  the start it makes itself; `StartDesk.leave` starts nothing.
+- **The lead is not settled while its deck is still to come in** (`StartDesk.holdsLead`): the deck
+  appointed by a first sound, or, with the mixer leading, the one a start brings a tempo with, once
+  others of it have come in. Settling would pass the lead to a deck already playing, which would
+  bring its own tempo over, or none. A leader that has started and then stopped passes on at once.
+- **A start that brings a tempo is planned round it** (`StartDesk.chooseBringer`, `leadMs`). A leader
+  that does not follow brings its tempo as its own deck comes in, which may be after others of the
+  start have, so they are counted at that tempo and timed on the clock as it will be. The beat then
+  moves by the whole difference (`TempoDesk.takeUp`, from `TuneTempo.line`), and a following deck
+  sends itself only to the nearest beat, so one still short of its first beat is told its line again
+  (`TempoDesk.keepToLine`), as it is when the bringer leaves the start. Until the beat has moved
+  those decks are off the current count on purpose: a tempo moved meanwhile aims them short by the
+  move still to come (`StartDesk.keepUnderWay`), never at the line itself.
+- **The mix's pictures work the tempo values out again only as far as `TempoDesk.stirred` says:**
+  all of them when the desk counted a change, a tune was heard to change (`HeardDeck.turns`) or the
+  heard tempo moved, and only whether a deck is on the beat when frames alone were rendered, which
+  is nearly every wake. A fraction handed back by a function the engine has not inlined is boxed, so
+  working the rest out each time allocates for every frame. A new path that changes what a picture
+  says of tempo counts itself, or is reported late, and one that sets the clock's tempo goes through
+  `land`, or `hear` never reads it.
+- **A following deck's due times come from the clock's map**, each from the beat its frame falls on,
+  never from the last one plus an interval. A change of the map moves the frames still to render, and
+  a moment worked out from a frame's length drifts off the beat.
+- **Follow, ratio and hold are put on again after a move.** A tune lifted and set down can go back
+  past the frame its pace was last changed on, so the desk tells it all again (`TempoDesk.moved`).
+  A new way of moving a tune that misses this plays it at whatever it was told before.
+- **A tempo lands at the horizon,** a lookahead ahead of now, on every deck at once, so none renders
+  again. One landing sooner would turn back the due times of frames already rendered.
+- **A frame that has just passed can still be taken back.** The ASID sink's `replaceFrom` judges
+  what has passed by the clock, and the port releases a frame a moment after its time: a rewind or
+  a take-over inside that moment withdraws the frame and never sends it again, and a start stamped
+  there is still reported, with no release at its stamp. It takes a late release thread: seen with
+  a port modelled 2 ms late, never on the real threads of the eight-deck spec.
+- **A deck just started is settling, and the same turn can reach it again.** The engine's `play()`
+  settles some microtasks later: `Deck.startAt` waits for it, `MixDeck` replaces a settling spare
+  (it can take no tune), and a tune lifted then has no restore point to seed (`seedCurrent`). A new
+  call into a deck is tried twice in one turn.
+- **A closure anywhere in a function allocates on every call, an early return included.** V8 makes
+  the captured scope on entry. A mix desk wake with nothing changed allocates nothing, which is why
+  `applyOutputs` is apart from `giveOutputs`; `mix/mix-dj.allocation.spec.ts` measures it.
 - **A load always schedules its own flush.** Other commands wait for the next wake when a rewind has
   already run since the sink last passed a frame (`Deck.schedule`), but a load deferred that way
   applies inside a wake, where `stop()` halts the clock and the engine's `play()` follows a wake
@@ -167,9 +285,9 @@ supplies everything environmental.
 - **`play()` settles asynchronously, so await it.** It sets the transport only after its clock start
   resolves; a `pause()` any earlier does nothing. Every engine call that returns a promise is awaited,
   and the deck renders nothing and holds later commands until it settles.
-- **A sink that holds nothing never rewinds a frame.** The real ASID sink's `passedCount()` is its
-  deliveries and `replaceFrom` returns it, so a command lands on the next frame to render and nothing
-  is redone. A sink that reports fewer frames passed than it was handed makes the deck re-render
+- **A sink that holds nothing never rewinds a frame.** The real ASID sink with no `holdMs` is one:
+  its `passedCount()` is its deliveries and `replaceFrom` returns it, so a command lands on the next
+  frame to render and nothing is redone. A sink that reports fewer frames passed than it was handed makes the deck re-render
   frames the far end already has: duplicated on the wire, with no error. `proof/asid-sink.spec.ts`
   catches it.
 - **A replay is exact from `fixed`, and from nothing else.** A `landed` event's `fixed` is
@@ -184,7 +302,13 @@ supplies everything environmental.
   lines, `CROSSING_RESERVE`, keeping 2 crossings each, and a free one), whether or not the deck has a
   grid. A 120 ms deck holds about 14 slots, so a few MB over the 136 KB a slot's machine and loop-entry
   images take. A ring is made off the frame path and rebuilt (a new lookahead, the tune's own rate
-  changing), not grown.
+  changing), not grown. Two exceptions: a deck that has used `putOpened` keeps its ring from tune to
+  tune and replaces it only to grow, and a deck made with `loops: false` declares no pool.
+- **An opened tune's end is the deck's, not the engine's.** The engine is told of a track loop only:
+  its own end resets the sink and drops the frames still held. The deck stops rendering at the end
+  frame, so nothing ticks there and whatever a tick would notice is looked at in `drain`
+  (`fixLandingAtEnd`). `putOpened` never calls `stop()`, which runs the outgoing tune's init;
+  `loadTune` halts the sink itself, so it drops held frames as a load does.
 - **A new grid keeps the ring; the crossing pool keeps its shape.** The grid and the kept live-loop
   size decide which lines the engine saves images at (`setCrossingCaptures`), and a state saved for
   the pool is only good for the shape it was made at, which used to be the lines, so every new grid
@@ -394,14 +518,42 @@ supplies everything environmental.
   Unit specs can stay green while a deck stops matching a bare engine, a replay of its own run, or
   the real ASID sink, and those fail by frame and register. Run the whole package's tests, `proof/`
   included. Detail: [`src/proof/determinism.spec.ts`](./src/proof/determinism.spec.ts)
-- **Changed `libs/asid`'s sink (`passedCount`, `replaceFrom`, `deliver`, `reset`)?** This package takes
-  `@sidablist/asid` as a dev dependency for one spec, and a deck's rewind rests on those counts. Run
+- **Changed `libs/asid`'s sink (`passedCount`, `replaceFrom`, `deliver`, `deliverNow`, `reset`,
+  `end`, `holdMs` or `capabilities.scheduleAheadMs`)?** A deck's rewind and a take-over's join rest
+  on those counts (a `replaceFrom` past the end answers with the deliveries so far), and the mix
+  desk silences a device with `reset`, `deliverNow` and `end` and times what is heard by the
+  schedule-ahead. The specs take `@sidablist/asid` built: build it, then run
   `pnpm --filter @sidablist/dj test`. Detail: [`src/proof/asid-sink.spec.ts`](./src/proof/asid-sink.spec.ts)
+  and [`src/mix/mix-dj.spec.ts`](./src/mix/mix-dj.spec.ts)
+- **Changed the beat map of `libs/clock` (`beatAt`, `timeOf`, what a tempo change or a placed beat
+  keeps) or what `createAsidSink`'s `holdMs` holds?** A following deck's due times and a start's
+  moment are read from the map, and take-overs and rewinds take frames back from the sink; off by a
+  frame, only the real-time and mix specs show it. Build both, then run
+  `pnpm --filter @sidablist/dj test`. Detail:
+  [`libs/clock/AGENTS.md`](../clock/AGENTS.md)
+- **Changed a type a host implements or switches over (`Dj`, `DjPlugs`, `DjInbound`, `DjReport`,
+  `DeckOutput`, `DeckPicture`, or the mix desk's `MixDj`, `MixDjPlugs`, `MixCommand`, `MixPicture`,
+  `Heard`)?** `mixReport` carries more than the picture, so a host tells them apart by `kind`.
+  Hosts live outside this repo too, so a member added to one of the plain desk's types
+  breaks their build with nothing failing here: what only the mix needs goes in the mix's own types.
+  A `MixCommand` change also needs its rule in `validate.ts`, which refuses unknown fields; run
+  `mix/validate.spec.ts`. The browser adapter carries the plain desk only. Detail:
+  [`src/plugs.ts`](./src/plugs.ts)
 
-- **Changed `DjPlugs`, `Wake`, `DeckOutput` or the report shapes (`DeckUpdate`, `loaded`,
-  `load-failed`)?** `apps/playback`'s test runner builds the desk on those plugs, reads each
+- **Changed `DjPlugs`, `Wake`, `DeckOutput`, a command or the report shapes (`DeckUpdate`, `loaded`,
+  `load-failed`)?** `apps/playback` builds the desk on those plugs, sends it commands, reads each
   `update`'s `position` and stops on `load-failed`, so a changed shape breaks it with no compile
   error where a field is only read. Run `pnpm --filter @live-sid/playback test`. Detail:
+  [`apps/playback/AGENTS.md`](../../apps/playback/AGENTS.md).
+- **Changed what a `MixCommand` does, or what `MixPicture`, `MixStarted`, `heardAt` or `stands`
+  says?** `apps/playback`'s engine drives the mix desk and builds everything the app shows from those,
+  so a field that keeps its type and changes its meaning compiles and reports the wrong deck, place
+  or state. Build this package, then run `pnpm --filter @live-sid/playback test`. Detail:
+  [`apps/playback/AGENTS.md`](../../apps/playback/AGENTS.md).
+- **Changed `openTune` or `OpenedTune` (`open-tune.ts`)?** `apps/playback` opens tunes on a worker
+  thread and posts the result to the thread that plays, so a class instance, a function or a shared
+  buffer in it compiles and breaks at run time. Keep it plain data, build, and run
+  `pnpm --filter @live-sid/playback test`. Detail:
   [`apps/playback/AGENTS.md`](../../apps/playback/AGENTS.md).
 
 ## Commands
@@ -410,7 +562,26 @@ supplies everything environmental.
 pnpm --filter @sidablist/dj build
 pnpm --filter @sidablist/dj test
 pnpm --filter @sidablist/dj typecheck
+node libs/dj/scripts/bench-open.mjs [<folder of .sid files>] [--limit 500]
 ```
+
+The tests and the typecheck take `@sidablist/node-midi` built (`pnpm --filter @sidablist/node-midi
+build`), for the real-time spec. A spec timed on the real clock is named `*.realtime.spec.ts`:
+`vitest.config.ts` runs those after the others, which would otherwise make them late.
+
+`bench-open.mjs` times today's `load` over a playing tune against readying and starting an opened
+one, on the deck's thread. Re-run it after changing `load`, `putOpened` or the take-over. Figures in
+milliseconds at the 50th / 90th / 99th percentile, on a Ryzen 9 3900X, Windows 11, Node 24:
+
+| Tunes                                  | `load`         | Opened         |
+| -------------------------------------- | -------------- | -------------- |
+| Bundled, 100 loads                     | 4.5 / 8 / 11   | 0.85 / 2 / 8.5 |
+| 500 of HVSC (474 timed, 26 not opened) | 2.3 / 4.8 / 16 | 0.62 / 2 / 11  |
+
+`proof/eight-decks.realtime.spec.ts` prints its figures on each run. On the same machine, over
+about 25 s with its priority raised: about 15,100 releases, none more than 5 ms late (the worst 0.5
+to 4.8 ms), the longest wake 7 to 11 ms, and all 38 starts heard, each released within 1 ms of its
+line.
 
 ## Further reading
 

@@ -76,7 +76,7 @@ import {
   scaleSlot,
 } from './saved-state.js';
 import type { FieldHoldRecord, FieldOffsetRecord, PreparedSettings } from './saved-state.js';
-import type { SavedPlayerState, SidPlayer, VarispeedRateSource } from './sid-player.js';
+import type { SavedPlayerState, SidPlayer, TuneStart, VarispeedRateSource } from './sid-player.js';
 import type { JumpSettings, PlayerSnapshot, PlayerStats, QueuedJump } from './snapshot.js';
 import { createPlayerSnapshotStore } from './store.js';
 import type { PlayerSnapshotStore } from './store.js';
@@ -412,6 +412,8 @@ class SidPlayerCoordinator implements SidPlayer {
   /** The most recent `runFrame()` call's cost, win or fail — `getStats()`'s cheap read against it
    *  rather than re-deriving it, since a pull must never re-run the frame it is reporting on. */
   private lastCyclesUsed: Cycles = cycles(0);
+  /** `lastCallCycles`. Apart from `lastCyclesUsed`, which a tick that runs no play call zeroes. */
+  private playCallCycles = 0;
 
   constructor(collaborators: SidPlayerCollaborators) {
     this.sink = collaborators.sink;
@@ -459,6 +461,10 @@ class SidPlayerCoordinator implements SidPlayer {
 
   getPosition(): Frames {
     return this.session.framesRendered;
+  }
+
+  get lastCallCycles(): number {
+    return this.playCallCycles;
   }
 
   getStats(): PlayerStats {
@@ -509,8 +515,9 @@ class SidPlayerCoordinator implements SidPlayer {
     return voices;
   }
 
-  /** Rebuilds the machine and register frame for `file` and initialises its start subtune. */
-  loadTune(file: SidFile): void {
+  /** Rebuilds the machine and register frame for `file` and initialises its start subtune, or
+   *  restores `start`'s from its image. */
+  loadTune(file: SidFile, start?: TuneStart): void {
     const varispeedOwnedClock = this.varispeedActive && this.transport !== 'playing';
     this.leaveVarispeedForRebuild();
     this.shadow.stop();
@@ -527,7 +534,7 @@ class SidPlayerCoordinator implements SidPlayer {
     this.dropPreparedImages();
     this.forgetQueuedJump();
     this.activeLoop.queue(null);
-    this.session.load(file);
+    this.session.load(file, start);
     this.history?.restart();
 
     // The header's clock decides both the rate this tune's frames are paced at and the φ2 its
@@ -562,13 +569,14 @@ class SidPlayerCoordinator implements SidPlayer {
     // found for this one.
     this.timingMode = DEFAULT_TIMING_MODE;
     this.resetCounters();
+    this.playCallCycles = 0;
     // The outgoing tune's detected structure describes a file this session no longer holds, and its
     // loop is measured in frames of it.
     this.setTrackStructure(null);
     this.handOffs = 0;
     this.setActiveLoop(null);
 
-    if (this.session.initSubtune(file.startSong)) {
+    if (this.session.initSubtune(start?.subtune ?? file.startSong)) {
       this.transport = 'stopped';
     }
     this.markDirty();
@@ -748,12 +756,83 @@ class SidPlayerCoordinator implements SidPlayer {
     });
   }
 
+  placeAt(image: ReplayResult): boolean {
+    const frame = this.session.frame;
+    if (frame === null || this.transport === 'playing' || this.varispeedActive) return false;
+    this.session.discardOutstandingJump();
+    this.session.adoptState(image.machine, image.registers, image.frame);
+    frame.markAllDirty();
+    // A silent run's lap may have left a gate-off owed, which this jump supersedes.
+    this.gateOffOwed = false;
+    this.history?.restart();
+    this.transport = 'paused';
+    this.error = null;
+    this.markDirty();
+    return true;
+  }
+
+  /** Every frame goes through `onTick`, as a clock tick's does, with no due time: that is what keeps
+   *  it from being sent. */
+  runSilently(count: number, options?: { readonly release?: boolean }): number {
+    if (
+      this.session.machine === null ||
+      this.transport === 'ended' ||
+      this.transport === 'error' ||
+      this.rateSourceDrives()
+    ) {
+      return 0;
+    }
+    if (!Number.isFinite(count) || count < 0) {
+      this.log?.warn(`SID player: ignoring a silent run of ${count} frames.`);
+      return 0;
+    }
+    const wanted = Math.floor(count);
+    const leavesTop = wanted > 0 && this.transport === 'stopped';
+    // `play()` from `stopped` begins again at frame 0, so a player that has moved reads `paused`.
+    if (leavesTop) this.transport = 'paused';
+    // Frames go by unsent, so what is delivered next does not follow on from what was.
+    if (wanted > 0) this.history?.restart();
+
+    const transport = this.transport;
+    const load = this.session.loadGeneration;
+    let ran = 0;
+    while (ran < wanted) {
+      this.onTick(null, false);
+      // Read afresh each frame: the frame may have failed the player, and a listener told of a
+      // hand-off or the track's end may have called back in.
+      const now = this.transportNow();
+      if (now === 'error') break;
+      ran++;
+      if (now !== transport || this.session.loadGeneration !== load || this.rateSourceDrives()) {
+        break;
+      }
+    }
+
+    this.session.frame?.markAllDirty();
+    if (options?.release === true && this.transport === 'playing') this.gateOffOwed = true;
+    if (leavesTop) this.markDirty();
+    return ran;
+  }
+
+  /** The transport, read through a call so a check made before a frame does not narrow it. */
+  private transportNow(): PlayerSnapshot['transport'] {
+    return this.transport;
+  }
+
+  /** Whether a host's rate source is moving the playhead, which only a clock tick may ask. A
+   *  handback is live play on its way back. */
+  private rateSourceDrives(): boolean {
+    return this.varispeedActive && !this.handingBack;
+  }
+
   selectSubtune(song: number): void {
     const before = this.session.currentSubtune;
     this.session.selectSubtune(song);
     if (this.session.currentSubtune === before) {
       return;
     }
+    // A silent run can leave a player that is not playing owing the outgoing subtune's gate-off.
+    if (this.transport !== 'playing') this.gateOffOwed = false;
     this.history?.restart();
     this.leaveVarispeedForRebuild();
     this.shadow.stop();
@@ -796,11 +875,12 @@ class SidPlayerCoordinator implements SidPlayer {
     this.activeLoop.set(loop);
     // A loop already captured for this machine is armed with its image straight away, so the seek a
     // trigger, an audition or a queued hand-off makes right after this one lands instantly rather
-    // than replaying — and so does its first wrap. Only a loop this machine has never held an image
-    // for pays the one-time off-thread capture `captureTrackLoopEntry` already pays for the track's
+    // than replaying — and so does its first wrap. The host's own image at the start counts as one.
+    // Only a loop neither holds an image for pays the one-time off-thread capture `captureTrackLoopEntry` already pays for the track's
     // own loop. A start the host declared is not captured here at all: the build scheduler owns
     // that frame and hands the image to the loop when it lands. Nor is one still ahead of the
     // playhead in live play: the tick that reaches it saves the machine as the loop's entry image.
+    this.takeHostImage(loop);
     const cached = this.entryImageFor(loop);
     this.activeLoop.setEntryImage(cached);
     if (loop !== null && cached === null && !this.crossingArms(loop)) {
@@ -824,6 +904,7 @@ class SidPlayerCoordinator implements SidPlayer {
       return false;
     }
     if (this.activeLoop.get() === null) return false;
+    this.takeHostImage(loop);
     const image = this.entryImageFor(loop);
     if (image === null) return false;
     this.activeLoop.changeAt(frame, loop, image);
@@ -1293,6 +1374,10 @@ class SidPlayerCoordinator implements SidPlayer {
    * that voice's control register to 0 once, then drops every further write the tune's code makes to
    * it until unmuted.
    */
+  resendRegisters(): void {
+    this.session.frame?.markAllDirty();
+  }
+
   setVoiceMuted(voice: number, muted: boolean): void {
     if (voice < 0 || voice >= VOICE_COUNT) return;
     this.mutedVoices[voice] = muted;
@@ -1788,9 +1873,10 @@ class SidPlayerCoordinator implements SidPlayer {
     this.handingBack = state.handingBack;
     this.handbackLeadFrames = state.handbackLeadFrames;
     this.handbackImage = state.handbackImage;
-    // Nothing ticks to take a gate-off when neither the transport nor a varispeed runs the clock.
+    // A paused player keeps an owed gate-off for the first tick of `play()`: a silent run leaves one.
+    this.gateOffOwed = state.gateOffOwed;
+    // A landing's gate-off moves the position only while something runs the clock.
     const ticking = playing || this.varispeedActive;
-    this.gateOffOwed = ticking && state.gateOffOwed;
     this.gateOffAdvances = ticking && state.gateOffAdvances;
 
     if (ticking && (tempoMoved || rateMoved)) {
@@ -1899,10 +1985,13 @@ class SidPlayerCoordinator implements SidPlayer {
    *
    * `dueAtMs` is when the clock says this frame fell due, which is before now and one interval apart
    * from its neighbour when a callback releases several at once. It rides through to the sink so
-   * delivery is anchored to the frame grid rather than to whenever this thread reached it.
+   * delivery is anchored to the frame grid rather than to whenever this thread reached it. It is
+   * null for a frame `runSilently` moves through: everything happens as on a tick, and nothing is
+   * sent.
    */
-  private readonly onTick = (dueAtMs: Milliseconds, catchUpClamped: boolean): void => {
-    this.frameInputsWereTaken = false;
+  private readonly onTick = (dueAtMs: Milliseconds | null, catchUpClamped: boolean): void => {
+    const ticked = dueAtMs !== null;
+    if (ticked) this.frameInputsWereTaken = false;
     const machine = this.session.machine;
     const frame = this.session.frame;
     if (machine === null || frame === null) {
@@ -1912,7 +2001,7 @@ class SidPlayerCoordinator implements SidPlayer {
     // Counted before anything else this tick does, so a listener a tick wakes reads the shadow and
     // the position of the same tick. A paused player's shadow stands still, even while a non-playing
     // varispeed runs the clock.
-    if (this.transport === 'playing') this.shadow.tick(this.track);
+    if (ticked && this.transport === 'playing') this.shadow.tick(this.track);
 
     if (this.varispeedActive) {
       this.varispeedTick(machine, frame, dueAtMs, catchUpClamped);
@@ -1937,6 +2026,7 @@ class SidPlayerCoordinator implements SidPlayer {
     // Recorded before the completion check: a runaway routine's headroom is exactly what a
     // consumer needs to see, alongside the failure the incomplete branch below raises for it.
     this.lastCyclesUsed = cycles(result.cyclesUsed);
+    this.playCallCycles = result.cyclesUsed;
     if (!result.completed) {
       this.fail(
         `the play routine did not return within its cycle budget (${result.cyclesUsed} cycles)`,
@@ -1944,12 +2034,12 @@ class SidPlayerCoordinator implements SidPlayer {
       return;
     }
 
-    this.keepInputsOf(frame);
+    if (ticked) this.keepInputsOf(frame);
     this.deliver(frame.takeSnapshot(), dueAtMs, catchUpClamped);
     this.session.framesRendered = frames(this.session.framesRendered + 1);
     this.captureAtCrossing(machine, frame, this.session.framesRendered);
     this.ring.maybeRecord(machine, frame, this.session.framesRendered);
-    this.enforceLoop(machine, frame);
+    this.enforceLoop(machine, frame, !ticked);
     // Last, so one comparison sees both what the play call did to the rate and what a lap's or a
     // hand-off's restore put in its place.
     this.followPlayRate();
@@ -2013,8 +2103,10 @@ class SidPlayerCoordinator implements SidPlayer {
   }
 
   /** Hands one frame to the sink and measures the hand-off. The reading is taken before the call so
-   *  it measures core's own lag against the frame grid, not the sink's work. */
-  private deliver(frame: SidFrame, dueAtMs: Milliseconds, catchUpClamped: boolean): void {
+   *  it measures core's own lag against the frame grid, not the sink's work. A silent run's frame,
+   *  with no due time, goes nowhere. */
+  private deliver(frame: SidFrame, dueAtMs: Milliseconds | null, catchUpClamped: boolean): void {
+    if (dueAtMs === null) return;
     const handOffMs = this.time.now();
     this.sink.deliver(frame, this.session.framesRendered, dueAtMs, catchUpClamped);
     // After the sink call, so the append never delays the wire.
@@ -2062,7 +2154,7 @@ class SidPlayerCoordinator implements SidPlayer {
   private varispeedTick(
     machine: C64Machine,
     frame: RegisterFrame,
-    dueAtMs: Milliseconds,
+    dueAtMs: Milliseconds | null,
     catchUpClamped: boolean,
   ): void {
     const varispeed = this.varispeed;
@@ -2090,13 +2182,13 @@ class SidPlayerCoordinator implements SidPlayer {
       varispeed.feed(frame);
       frame.setRatePitch(Math.abs(travelled));
       this.lastCyclesUsed = cycles(0);
-      this.keepInputsOf(frame);
+      if (dueAtMs !== null) this.keepInputsOf(frame);
       this.deliver(frame.takeSnapshot(), dueAtMs, catchUpClamped);
     }
     this.session.framesRendered = frames(Math.floor(varispeed.position));
 
     if (!this.handingBack) return;
-    const action = this.enforceLoop(machine, frame);
+    const action = this.enforceLoop(machine, frame, dueAtMs === null);
     // A lap or a hand-off restored the machine, and either one ended this varispeed: the clock
     // re-times here, on the last tick of the varispeed that owned it.
     this.followPlayRate();
@@ -2116,7 +2208,11 @@ class SidPlayerCoordinator implements SidPlayer {
    *  track. Each of those ends a handback, so every branch that moves the stream also ends
    *  varispeed, except a lap with no entry image held whose start the record covers: that one goes
    *  on the record and the handback carries on. Reports what it did. */
-  private enforceLoop(machine: C64Machine, frame: RegisterFrame): AdvanceResult['action'] {
+  private enforceLoop(
+    machine: C64Machine,
+    frame: RegisterFrame,
+    silent: boolean,
+  ): AdvanceResult['action'] {
     const outcome = this.activeLoop.advance(
       machine,
       frame,
@@ -2135,18 +2231,19 @@ class SidPlayerCoordinator implements SidPlayer {
     const landedFrame = outcome.frame;
     if (action === 'due-unheld') {
       const record = this.varispeed.record;
-      if (record !== null && landedFrame <= record.frames) {
+      // The record needs ticks to play it, which a silent run of a paused player will not get.
+      if (this.transport === 'playing' && record !== null && landedFrame <= record.frames) {
         this.lapOnRecord(landedFrame);
         return action;
       }
-      // Nothing covers the start: the replay the tracker held back runs here, as it always has.
+      // Nothing else covers the start: the replay the tracker held back runs here, as it always has.
       if (seekToFrame(machine, frame, this.ring, landedFrame) === null) return 'none';
       action = 'looped';
     }
     if (action === 'looped') {
       this.endVarispeed();
       this.session.framesRendered = landedFrame;
-      this.queueResync();
+      this.queueResync(silent);
       // A lap that changes nothing a consumer reads builds nothing. What can change on one is the
       // loop (the track's own loop arming, a named change landing) and the varispeed a lap ends.
       if (this.publishedLoopStale()) this.markDirty();
@@ -2162,7 +2259,7 @@ class SidPlayerCoordinator implements SidPlayer {
       // A hand-off lands the playhead somewhere else; a lap, above, does not, and is recorded like
       // any frame.
       this.history?.restart();
-      this.queueResync();
+      this.queueResync(silent);
       this.markDirty();
     }
     return action;
@@ -2375,16 +2472,21 @@ class SidPlayerCoordinator implements SidPlayer {
    *
    * Nothing is ticking while paused or stopped, so there is no tick to ride and no stream to stay in
    * step with — the frame goes out at once instead.
+   *
+   * A lap in a silent run owes its gate-off whatever the transport reads, since it uses up one of
+   * the run's frames, and sends nothing.
    */
-  private queueResync(): void {
+  private queueResync(silent = false): void {
     const frame = this.session.frame;
     if (frame === null) return;
 
     frame.markAllDirty();
-    if (this.transport === 'playing') {
+    if (this.transport === 'playing' || silent) {
       this.gateOffOwed = true;
       return;
     }
+    // This jump supersedes a gate-off a silent run left owed.
+    this.gateOffOwed = false;
 
     // A jump landing while paused must stay silent: the pause already zeroed the three voice control
     // registers on the real chip, and this is a full re-emit, so sent verbatim it could re-open a
@@ -2410,15 +2512,29 @@ class SidPlayerCoordinator implements SidPlayer {
   }
 
   /**
-   * Replays to `startFrame` off-thread and returns the resulting image, or null when it needs none
-   * (frame 0 — the anchor ring's own seed already is one) or the file/subtune moved on underneath
-   * the request while it was in flight. Shared by `captureTrackLoopEntry` and
+   * A replay to `startFrame` off-thread; or null when it needs none (frame 0 — the anchor ring's own
+   * seed already is one) or the file/subtune moved on underneath the request while it was in flight. Shared by `captureTrackLoopEntry` and
    * `captureActiveLoopEntry`, which each layer on the staleness check specific to what they are
    * caching the image for.
    */
   private async captureEntryImage(startFrame: Frames): Promise<HeldImage | null> {
     if (startFrame === 0) return null;
     return this.replayEntryImage(startFrame);
+  }
+
+  /** The image `TuneStart.held` has at `frame`, as an entry image. Not chainable, since nothing says
+   *  how the host took it. */
+  private hostImageAt(frame: Frames): HeldImage | null {
+    const anchor = this.session.heldImageAt(frame);
+    return anchor === null ? null : { anchor, chainable: false, mutedAtCapture: false };
+  }
+
+  /** Files the host's image at `loop`'s start, when it has one and nothing else stands there, so a
+   *  loop armed now re-enters from it in this same turn. */
+  private takeHostImage(loop: ActiveLoop): void {
+    if (loop === null || this.imageAt(loop.startFrame) !== null) return;
+    const held = this.hostImageAt(loop.startFrame);
+    if (held !== null) this.rememberEntryImage(held);
   }
 
   /** The replay behind `captureEntryImage`, with no frame-0 shortcut: an image is a replay to
@@ -2448,7 +2564,8 @@ class SidPlayerCoordinator implements SidPlayer {
   private async captureTrackLoopEntry(): Promise<void> {
     const startFrame = this.track.loopStartFrame();
     if (startFrame === null) return;
-    const result = await this.captureEntryImage(startFrame);
+    // The host's own is taken at once, so a silent run straight after laps on it.
+    const result = this.hostImageAt(startFrame) ?? (await this.captureEntryImage(startFrame));
     if (result === null) return;
     if (this.track.loopStartFrame() !== startFrame) return;
 
@@ -2460,7 +2577,7 @@ class SidPlayerCoordinator implements SidPlayer {
   }
 
   /**
-   * Produces `loop`'s own re-entry image once, off-thread — the mechanism `captureTrackLoopEntry`
+   * Produces `loop`'s own re-entry image once, off-thread unless the host holds it — the mechanism `captureTrackLoopEntry`
    * already gives the track's own loop, generalized to any loop a performer arms through
    * `setActiveLoop`. Without it, a marker loop's narrow, endlessly-repeated frame range never earns
    * itself a usable anchor on the ring (`AnchorRing.select` needs one recorded a full nudge range
@@ -2478,14 +2595,17 @@ class SidPlayerCoordinator implements SidPlayer {
    * through this very image.
    */
   private async captureActiveLoopEntry(loop: ActiveLoop): Promise<void> {
+    if (loop === null) return;
+    // The host's own is taken at once, so a silent run straight after laps on it.
+    const held = this.hostImageAt(loop.startFrame);
     // A declared start is the build scheduler's: it lands the image and hands it to the loop, so a
     // capture here would replay the same frame a second time.
-    if (loop === null || this.declared.has(loop.startFrame)) return;
-    if (this.capturesInFlight.has(loop.startFrame)) return;
+    if (held === null && this.declared.has(loop.startFrame)) return;
+    if (held === null && this.capturesInFlight.has(loop.startFrame)) return;
     this.capturesInFlight.add(loop.startFrame);
     let result: HeldImage | null = null;
     try {
-      result = await this.captureEntryImage(loop.startFrame);
+      result = held ?? (await this.captureEntryImage(loop.startFrame));
     } finally {
       this.capturesInFlight.delete(loop.startFrame);
     }

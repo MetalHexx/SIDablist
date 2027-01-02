@@ -90,6 +90,33 @@ describe('normalizeSnapshot', () => {
   });
 });
 
+describe('normalizeSnapshot, playback', () => {
+  it('loads settings stored before it with Sync holding the beat, and the rest as stored', () => {
+    const stored = {
+      developerMode: true,
+      theme: 'amber',
+      zoom: 125 as const,
+      library: {
+        ...DEFAULT_SETTINGS.library,
+        columns: { ...DEFAULT_SETTINGS.library.columns, folder: true },
+      },
+    };
+    expect(normalizeSnapshot({ settings: stored }).settings).toEqual({
+      ...stored,
+      playback: { sync: 'beat' },
+    });
+  });
+
+  it('keeps tempo and reads anything else as beat', () => {
+    const sync = (playback: unknown) =>
+      normalizeSnapshot({ settings: { playback } }).settings.playback.sync;
+    expect(sync({ sync: 'tempo' })).toBe('tempo');
+    for (const other of [undefined, null, 'tempo', {}, { sync: 'bar' }]) {
+      expect(sync(other)).toBe('beat');
+    }
+  });
+});
+
 describe('normalizeSnapshot, Library and Browse', () => {
   const old = {
     settings: { developerMode: true, theme: 'dark', zoom: 100 },

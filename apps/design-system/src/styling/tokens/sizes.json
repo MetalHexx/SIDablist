@@ -1,5 +1,6 @@
 {
   "topBarHeightPx": 36,
   "treeRowHeightPx": 24,
-  "gridRowHeightPx": 26
+  "gridRowHeightPx": 26,
+  "cellRowHeightPx": 47
 }

@@ -114,9 +114,12 @@ function decodeSidDataPacket(
 
 let mockNow = 0;
 
-function makeHarness(supportsCancel: boolean): ConformanceHarness {
+function makeHarness(supportsCancel: boolean, holdMs: number): ConformanceHarness {
   const port = new FakeMidiOutputPort(supportsCancel, () => mockNow);
-  const sink = createAsidSink(port, { time: { now: () => milliseconds(mockNow) } });
+  const sink = createAsidSink(port, {
+    time: { now: () => milliseconds(mockNow) },
+    holdMs: milliseconds(holdMs),
+  });
 
   return {
     sink,
@@ -145,18 +148,20 @@ function makeHarness(supportsCancel: boolean): ConformanceHarness {
 // Run against both a cancelling and a non-cancelling port: `AsidSink.capabilities.cancellation`
 // mirrors `port.supportsCancel` directly, and several cases (`honorsNoCancellationOnRetime`,
 // `resetDropsOutstandingAndReopens`) branch on it — a suite that only ever ran one value would
-// silently stop proving the other.
+// silently stop proving the other. The holding run is where `passedCount` and `replaceFrom` have
+// frames to take back.
 describe.each([
-  ['a port that can cancel', true],
-  ['a port that cannot cancel', false],
-] as const)('ASID sink conformance, %s', (_label, supportsCancel) => {
+  ['a port that can cancel', true, 0],
+  ['a port that cannot cancel', false, 0],
+  ['a port that can cancel, holding frames', true, 200],
+] as const)('ASID sink conformance, %s', (_label, supportsCancel, holdMs) => {
   beforeEach(() => {
     mockNow = 0;
   });
 
   for (const c of SINK_CONFORMANCE_CASES) {
     it(c.name, async () => {
-      await c.run(() => makeHarness(supportsCancel));
+      await c.run(() => makeHarness(supportsCancel, holdMs));
     });
   }
 });

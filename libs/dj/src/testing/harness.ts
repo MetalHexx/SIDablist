@@ -3,7 +3,7 @@ import type { TimeSource } from '@sidablist/core';
 import type { AnalysisScanner, ScanRequest, ScanResult } from '@sidablist/analysis';
 import { handleScanRequest } from '@sidablist/analysis';
 import { BUNDLED_TUNES, decodeBundledTune } from '../__fixtures__/index.js';
-import { Deck } from '../deck/deck.js';
+import { Deck, type DeckOptions } from '../deck/deck.js';
 import { createDj } from '../dj.js';
 import { createInlineHeavyWork } from '../heavy-work/inline.js';
 import type { DeckCommand, DeckId, DjInbound } from '../messages/commands.js';
@@ -238,9 +238,13 @@ export class Rig {
   }
 
   /** A deck of the package's own class on the same plugs, for a spec that needs its engine. */
-  openDeck(id: DeckId = 'a', lookaheadMs = 60): { deck: Deck; sink: HoldingSink } {
-    const deck = new Deck(id, this.plugs, { syncWake: () => undefined });
-    const sink = new HoldingSink();
+  openDeck(
+    id: DeckId = 'a',
+    lookaheadMs = 60,
+    options: DeckOptions = {},
+  ): { deck: Deck; sink: HoldingSink } {
+    const deck = new Deck(id, this.plugs, { syncWake: () => undefined }, options);
+    const sink = new HoldingSink({ retain: !this.quiet });
     deck.setOutput({ sink, targetClockHz: PAL_PHI2_HZ, lookaheadMs });
     this.opened.push(deck);
     this.sinks.set(id, sink);

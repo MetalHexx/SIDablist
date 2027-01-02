@@ -1,6 +1,7 @@
 import paletteData from '../tokens/palette.json' with { type: 'json' };
 import darkData from '../themes/dark.json' with { type: 'json' };
 import lightData from '../themes/light.json' with { type: 'json' };
+import { SWATCH_HUES, SWATCH_SHADES, type SwatchHue } from '../tokens/swatches.js';
 
 /** A color is a palette name, or a palette color mixed with transparent at `percent` opacity. */
 export type ColorValue = string | { readonly mix: string; readonly percent: number };
@@ -19,12 +20,24 @@ export interface WindowColors {
   readonly symbol: string;
 }
 
+/** What an element wearing one swatch place gets, as hex. */
+export interface SwatchColors {
+  readonly base: string;
+  /** The text color that reads on `base`. */
+  readonly foreground: string;
+  /** `base` thinned over the theme's `card`, to sit behind the theme's `foreground`. */
+  readonly tint: string;
+  readonly tintStrong: string;
+}
+
 export interface Theme {
   readonly id: string;
   readonly label: string;
   readonly scheme: 'dark' | 'light';
   readonly colors: Readonly<Record<string, ColorValue>>;
   readonly effects: Readonly<Record<string, readonly ShadowLayer[]>>;
+  /** For each hue, the palette name of every shade, lightest first. */
+  readonly swatches: Readonly<Record<SwatchHue, readonly string[]>>;
   /** Plain palette names: Electron needs hex, so no mixes here. */
   readonly window: WindowColors;
 }
@@ -77,6 +90,8 @@ export const SEMANTIC_COLOR_TOKENS: readonly string[] = [
   'winctl-close',
   'winctl-close-glyph',
   'scrollbar',
+  'shade',
+  'groove',
 ];
 
 export const SHADOW_TOKENS: readonly string[] = [
@@ -87,6 +102,12 @@ export const SHADOW_TOKENS: readonly string[] = [
 ];
 
 const WINDOW_KEYS = ['background', 'overlay', 'symbol'] as const;
+
+/** The two palette colors a text on a swatch is chosen from. */
+const SWATCH_TEXTS = ['zinc-950', 'white'] as const;
+/** How much of the base each tint keeps over the theme's `card`. */
+const TINT = 0.3;
+const TINT_STRONG = 0.48;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -142,18 +163,38 @@ function paletteHex(where: string, name: unknown): string {
   return hex;
 }
 
+function parseSwatches(
+  where: string,
+  swatches: Record<string, unknown>,
+): Readonly<Record<SwatchHue, readonly string[]>> {
+  checkKeys(where, swatches, SWATCH_HUES);
+  const parsed = {} as Record<SwatchHue, readonly string[]>;
+  for (const hue of SWATCH_HUES) {
+    const names = swatches[hue];
+    if (!Array.isArray(names) || names.length !== SWATCH_SHADES) {
+      fail(`${where}.${hue}`, `needs ${SWATCH_SHADES} names`);
+    }
+    parsed[hue] = (names as unknown[]).map((name, i) => {
+      paletteHex(`${where}.${hue}[${i}]`, name);
+      return name as string;
+    });
+  }
+  return parsed;
+}
+
 /**
  * The one validator for a theme's JSON shape: every consumer of a theme file (the app, the
  * Storybook preview, Electron main) reads it through here. Throws on any deviation.
  */
 export function parseTheme(data: unknown): Theme {
   if (!isRecord(data)) return fail('theme', 'is not an object');
-  const { id, label, scheme, colors, effects, window } = data;
+  const { id, label, scheme, colors, swatches, effects, window } = data;
   if (typeof id !== 'string' || id === '') fail('theme', 'needs an id');
   if (typeof label !== 'string' || label === '') fail(`theme "${id}"`, 'needs a label');
   if (scheme !== 'dark' && scheme !== 'light')
     fail(`theme "${id}"`, 'scheme must be dark or light');
   if (!isRecord(colors)) return fail(`theme "${id}"`, 'needs colors');
+  if (!isRecord(swatches)) return fail(`theme "${id}"`, 'needs swatches');
   if (!isRecord(effects)) return fail(`theme "${id}"`, 'needs effects');
   if (!isRecord(window)) return fail(`theme "${id}"`, 'needs window colors');
 
@@ -175,6 +216,8 @@ export function parseTheme(data: unknown): Theme {
     );
   }
   for (const key of WINDOW_KEYS) paletteHex(`theme "${id}" window.${key}`, window[key]);
+  // The swatch tints are mixed over `card`, so it cannot be a mix itself.
+  paletteHex(`theme "${id}" colors.card`, colors.card);
 
   return {
     id,
@@ -182,6 +225,7 @@ export function parseTheme(data: unknown): Theme {
     scheme,
     colors: parsedColors,
     effects: parsedEffects,
+    swatches: parseSwatches(`theme "${id}" swatches`, swatches),
     window: {
       background: window.background as string,
       overlay: window.overlay as string,
@@ -209,7 +253,89 @@ function cssShadow(layers: readonly ShadowLayer[]): string {
     .join(', ');
 }
 
-/** The theme as one stylesheet: the palette and the theme's semantic tokens, inside `@layer tokens`. */
+type Triple = readonly [number, number, number];
+
+/** The channels of a six-digit hex as linear-light sRGB. */
+function linearRgb(hex: string): Triple {
+  const [r, g, b] = [1, 3, 5].map((at) => {
+    const channel = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return [r, g, b];
+}
+
+function hexFromLinear(rgb: Triple): string {
+  const channels = rgb.map((linear) => {
+    const value = linear <= 0.0031308 ? linear * 12.92 : 1.055 * linear ** (1 / 2.4) - 0.055;
+    const byte = Math.round(Math.min(1, Math.max(0, value)) * 255);
+    return byte.toString(16).padStart(2, '0');
+  });
+  return `#${channels.join('')}`;
+}
+
+function oklabFromLinear([r, g, b]: Triple): Triple {
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ];
+}
+
+function linearFromOklab([lightness, a, b]: Triple): Triple {
+  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ];
+}
+
+/** `share` of `top` with the rest of `under`, mixed in OKLab. */
+function mixOklab(top: string, under: string, share: number): string {
+  const below = oklabFromLinear(linearRgb(under));
+  const [lightness, a, b] = oklabFromLinear(linearRgb(top)).map(
+    (value, i) => value * share + below[i] * (1 - share),
+  );
+  return hexFromLinear(linearFromOklab([lightness, a, b]));
+}
+
+/** The WCAG contrast ratio of two six-digit hex colors. */
+function contrastRatio(one: string, other: string): number {
+  const [dim, bright] = [one, other]
+    .map((hex) => {
+      const [r, g, b] = linearRgb(hex);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    })
+    .sort((a, b) => a - b);
+  return (bright + 0.05) / (dim + 0.05);
+}
+
+/** Every place's colors as hex, in place order. */
+export function swatchColors(theme: Theme): readonly SwatchColors[] {
+  const card = paletteHex(`theme "${theme.id}" colors.card`, theme.colors.card);
+  const [dark, light] = SWATCH_TEXTS.map((name) => PALETTE[name]);
+  return Array.from({ length: SWATCH_SHADES }, (_, shade) =>
+    SWATCH_HUES.map((hue) => {
+      const base = paletteHex(`theme "${theme.id}" swatches.${hue}`, theme.swatches[hue][shade]);
+      return {
+        base,
+        foreground: contrastRatio(dark, base) >= contrastRatio(light, base) ? dark : light,
+        tint: mixOklab(base, card, TINT),
+        tintStrong: mixOklab(base, card, TINT_STRONG),
+      };
+    }),
+  ).flat();
+}
+
+/**
+ * The theme as one stylesheet, inside `@layer tokens`: the palette, the theme's semantic tokens and,
+ * for each swatch place, the colors an element with that `data-swatch` wears.
+ */
 export function themeCss(theme: Theme): string {
   const declarations = [
     ...Object.entries(PALETTE).map(([name, hex]) => `--p-${name}: ${hex};`),
@@ -217,10 +343,16 @@ export function themeCss(theme: Theme): string {
     ...SHADOW_TOKENS.map((token) => `--${token}: ${cssShadow(theme.effects[token])};`),
     `color-scheme: ${theme.scheme};`,
   ];
+  const swatchRules = swatchColors(theme).map(
+    ({ base, foreground, tint, tintStrong }, place) =>
+      `[data-swatch='${place}'] { --swatch: ${base}; --swatch-foreground: ${foreground}; ` +
+      `--swatch-tint: ${tint}; --swatch-tint-strong: ${tintStrong}; }`,
+  );
   return `@layer tokens {
   :root {
     ${declarations.join('\n    ')}
   }
+  ${swatchRules.join('\n  ')}
   @media (prefers-contrast: more) {
     :root {
       --border: var(--input);

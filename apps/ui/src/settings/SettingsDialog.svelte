@@ -10,6 +10,7 @@
     LibrarySettings,
     SettingsPage,
     SourceInfo,
+    TempoHold,
     ZoomLevel,
   } from '@live-sid/core';
   import { SettingsLayout, SideNav, type IconName } from '@live-sid/design-system';
@@ -17,6 +18,7 @@
   import DevicesPage from './DevicesPage.svelte';
   import LibraryPage from './LibraryPage.svelte';
   import LookAndFeelPage from './LookAndFeelPage.svelte';
+  import PlaybackPage from './PlaybackPage.svelte';
 
   interface Props {
     open: boolean;
@@ -24,18 +26,23 @@
     theme: string;
     zoom: ZoomLevel;
     developerMode: boolean;
+    /** What Sync holds. */
+    sync: TempoHold;
     sources: readonly SourceInfo[];
     library: LibrarySettings;
     entries: readonly DeviceEntry[];
     states: Readonly<Record<DeviceId, DeviceState>>;
     deviceTypes: readonly DeviceTypeInfo[];
     selectedDevice: DeviceId | null;
+    /** Whether a deck on the selected device plays, is paused or waits. */
+    busy: boolean;
     test: { readonly device: DeviceId; readonly step: number | null } | null;
     onclose: () => void;
     onpage: (page: SettingsPage) => void;
     ontheme: (id: string) => void;
     onzoom: (level: ZoomLevel) => void;
     ondeveloper: (on: boolean) => void;
+    onsync: (sync: TempoHold) => void;
     onswitch: (output: string, on: boolean) => void;
     onselect: (id: DeviceId) => void;
     onupdate: (id: DeviceId, patch: DevicePatch) => void;
@@ -52,18 +59,21 @@
     theme,
     zoom,
     developerMode,
+    sync,
     sources,
     library,
     entries,
     states,
     deviceTypes,
     selectedDevice,
+    busy,
     test,
     onclose,
     onpage,
     ontheme,
     onzoom,
     ondeveloper,
+    onsync,
     onswitch,
     onselect,
     onupdate,
@@ -77,6 +87,7 @@
   const PAGES: readonly { id: SettingsPage; label: string; icon: IconName }[] = [
     { id: 'devices', label: 'Devices', icon: 'chip' },
     { id: 'library', label: 'Library', icon: 'library' },
+    { id: 'playback', label: 'Playback', icon: 'play' },
     { id: 'look', label: 'Look & Feel', icon: 'contrast' },
     { id: 'developer', label: 'Developer', icon: 'code' },
   ];
@@ -103,6 +114,8 @@
       {ongrouping}
       {oncolumn}
     />
+  {:else if page === 'playback'}
+    <PlaybackPage {sync} {onsync} />
   {:else if page === 'developer'}
     <DeveloperPage {developerMode} {ondeveloper} />
   {:else}
@@ -111,6 +124,7 @@
       {states}
       {deviceTypes}
       {selectedDevice}
+      {busy}
       {test}
       {onswitch}
       {onselect}

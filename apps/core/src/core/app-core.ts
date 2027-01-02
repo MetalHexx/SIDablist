@@ -1,12 +1,21 @@
 import { deviceEntries, switchOutput, updateDevice } from '../devices/index.js';
 import {
+  ALL_VOICES,
+  busyDevices,
+  connectEngineClient,
+  createEngineClient,
+  type EngineProgress,
+  type EngineState,
+  type TempoHold,
+} from '../engine/index.js';
+import {
   browserShowing,
   resizePanel,
   setView,
   stepView,
   togglePanel,
 } from '../layout/layout-rules.js';
-import type { ActionId } from '../keys/index.js';
+import { isSessionAction, type ActionId } from '../keys/index.js';
 import type {
   ColumnId,
   GroupingId,
@@ -38,15 +47,39 @@ import {
   type ViewId,
   type ZoomLevel,
 } from '../model/index.js';
-import { STOPPED_PLAYER, playRefusal, playerDevice } from '../player/index.js';
+import {
+  STOPPED_PLAYER,
+  playRefusal,
+  playerDevice,
+  playerStateOf,
+  type PlayerState,
+  type PlayerTune,
+} from '../player/index.js';
+import { createSession, type ViewAsk } from '../session/index.js';
 import type { AppCore, AppCoreOptions, AppSnapshot, SettingsPage } from './types.js';
 
 const DEFAULT_SAVE_DELAY_MS = 250;
 const LOAD_TIMEOUT_MS = 2000;
 const FLUSH_TIMEOUT_MS = 1000;
 const QUERY_TIMEOUT_MS = 5000;
+/** The id of the Developer player's deck, and of the one clip it plays. */
+const PLAYER = 'player';
 
 type LoadState = 'idle' | 'loading' | 'done';
+
+function samePlayer(a: PlayerState, b: PlayerState): boolean {
+  return (
+    a.status === b.status &&
+    a.sidHash === b.sidHash &&
+    a.subtune === b.subtune &&
+    a.device === b.device &&
+    a.reason === b.reason
+  );
+}
+
+function sameList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
 
 /** Creates the app's model and its choices, observable without any framework. */
 export function createAppCore(options: AppCoreOptions): AppCore {
@@ -73,17 +106,25 @@ export function createAppCore(options: AppCoreOptions): AppCore {
     searchFocus: 0,
     selection: null,
     player: STOPPED_PLAYER,
+    busyDevices: [],
   };
 
   const listeners = new Set<() => void>();
   const activityListeners = new Set<(frames: number) => void>();
   const timingListeners = new Set<(timing: TimingSnapshot) => void>();
   const positionListeners = new Set<(elapsedMs: number) => void>();
+  const askListeners = new Set<(ask: ViewAsk) => void>();
 
   let storage: Link<StorageOutbound, StorageInbound> | null = null;
   let storageOff: (() => void) | null = null;
   let playback: Link<PlaybackOutbound, PlaybackInbound> | null = null;
   let playbackOff: (() => void) | null = null;
+
+  const engine = createEngineClient();
+  /** What the player was last given; `stopPlayer` forgets it. */
+  let played: PlayerTune | null = null;
+  /** The whole second last handed to the position listeners; -1 before the first. */
+  let playedSecond = -1;
 
   let nextMessageId = 1;
   let loadState: LoadState = 'idle';
@@ -101,6 +142,13 @@ export function createAppCore(options: AppCoreOptions): AppCore {
   const drainWaiters = new Set<() => void>();
   let layoutHandle: unknown = null;
   let disposed = false;
+
+  function subscribe(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }
 
   function notify(): void {
     for (const listener of [...listeners]) {
@@ -270,6 +318,7 @@ export function createAppCore(options: AppCoreOptions): AppCore {
       case 'tree-result':
       case 'rows-result':
       case 'subtunes-result':
+      case 'tune-bytes-result':
         queries.get(message.id)?.reply(message);
         break;
     }
@@ -290,6 +339,35 @@ export function createAppCore(options: AppCoreOptions): AppCore {
   }
 
   // --- playback ---
+
+  /**
+   * Takes what the snapshot shows of the engine. Its state changes many times a second while a mix
+   * runs, so it is committed only when what is shown has changed.
+   */
+  function showEngine(state: EngineState): void {
+    const player = playerStateOf(
+      state.decks.find((deck) => deck.id === PLAYER),
+      played,
+    );
+    const busy = busyDevices(state);
+    const playerMoved = !samePlayer(snapshot.player, player);
+    const busyMoved = !sameList(snapshot.busyDevices, busy);
+    if (!playerMoved && !busyMoved) return;
+    commit({ ...(playerMoved && { player }), ...(busyMoved && { busyDevices: busy }) });
+  }
+
+  function onEngineProgress(progress: EngineProgress): void {
+    const clip = progress.clips.find((entry) => entry.deck === PLAYER);
+    if (clip === undefined || clip.framesPerMs <= 0) return;
+    const elapsedMs = clip.position / clip.framesPerMs;
+    const second = Math.floor(elapsedMs / 1000);
+    if (second === playedSecond) return;
+    playedSecond = second;
+    for (const listener of [...positionListeners]) listener(Math.round(elapsedMs));
+  }
+
+  engine.subscribe(() => showEngine(engine.state));
+  engine.onProgress(onEngineProgress);
 
   function onPlaybackMessage(message: PlaybackOutbound): void {
     if (typeof message !== 'object' || message === null) return;
@@ -319,15 +397,25 @@ export function createAppCore(options: AppCoreOptions): AppCore {
       case 'late-frame':
         if (!snapshot.lateWarning) commit({ lateWarning: true });
         break;
-      case 'player-state':
-        if (typeof message.state === 'object' && message.state !== null)
-          commit({ player: message.state });
-        break;
-      case 'player-position':
-        if (typeof message.elapsedMs === 'number')
-          for (const listener of [...positionListeners]) listener(message.elapsedMs);
+      // The engine client says nothing of a state equal to its last, which can still be news here:
+      // a second tune that failed for the same reason as the one before it.
+      case 'engine-state':
+        if (Array.isArray(message.state?.decks)) showEngine(message.state);
         break;
     }
+  }
+
+  // --- the session ---
+
+  function ask(asked: ViewAsk): void {
+    for (const listener of [...askListeners]) listener(asked);
+  }
+
+  function fetchTune(sidHash: string): Promise<Uint8Array | null> {
+    return request(
+      (id) => ({ kind: 'tune-bytes', id, sidHash }),
+      (reply) => (reply.kind === 'tune-bytes-result' ? reply.bytes : undefined),
+    );
   }
 
   // --- commands ---
@@ -357,11 +445,25 @@ export function createAppCore(options: AppCoreOptions): AppCore {
   /** Asks for the search box, opening the view's Browser first. With no source there is no box. */
   function focusSearch(): void {
     if (snapshot.sources.length === 0) return;
-    if (!browserShowing(snapshot.layout)) setLayout(togglePanel(snapshot.layout, 'browser'));
+    showBrowser();
     commit({ searchFocus: snapshot.searchFocus + 1 });
   }
 
+  function showBrowser(): void {
+    if (!browserShowing(snapshot.layout)) setLayout(togglePanel(snapshot.layout, 'browser'));
+  }
+
+  /** Only where Session View shows: a tune is never placed out of sight. */
+  function placeSelected(): void {
+    const { layout, selection } = snapshot;
+    if (layout.view === 'session' && selection !== null) session.place(selection);
+  }
+
   function dispatch(action: ActionId): void {
+    if (isSessionAction(action)) {
+      session.act(action);
+      return;
+    }
     switch (action) {
       case 'view.next':
         setLayout(stepView(snapshot.layout, 1));
@@ -394,18 +496,51 @@ export function createAppCore(options: AppCoreOptions): AppCore {
       case 'zoom.reset':
         setZoom(100);
         break;
+      case 'go.session':
+        setLayout(setView(snapshot.layout, 'session'));
+        ask({ ask: 'focus', area: 'session' });
+        break;
+      case 'go.library':
+        showBrowser();
+        ask({ ask: 'focus', area: 'library' });
+        break;
+      case 'go.top-bar':
+        ask({ ask: 'focus', area: 'top-bar' });
+        break;
+      case 'library.place':
+        placeSelected();
+        break;
+      case 'library.open':
+      case 'library.close':
+        ask({ ask: 'subtunes', open: action === 'library.open' });
+        break;
     }
   }
 
-  return {
-    getSnapshot: () => snapshot,
+  const session = createSession({
+    app: { getSnapshot: () => snapshot, subscribe },
+    engine,
+    fetchTune,
+    ask,
+    ...(options.startingSet && { startingSet: options.startingSet }),
+    newId,
+    timers,
+    ...(log && { log }),
+  });
 
-    subscribe(listener) {
-      listeners.add(listener);
+  return {
+    session,
+
+    onAsk(listener) {
+      askListeners.add(listener);
       return () => {
-        listeners.delete(listener);
+        askListeners.delete(listener);
       };
     },
+
+    getSnapshot: () => snapshot,
+
+    subscribe,
 
     onActivity(listener) {
       activityListeners.add(listener);
@@ -449,9 +584,15 @@ export function createAppCore(options: AppCoreOptions): AppCore {
     attachPlayback(link) {
       playbackOff?.();
       playback = link;
-      playbackOff = link.onMessage(onPlaybackMessage);
+      const unsubscribe = link.onMessage(onPlaybackMessage);
       commit({ playbackConnected: true });
+      // Before the engine's commands: a deck is declared on a device playback already knows.
       sendDevices();
+      const disconnect = connectEngineClient(engine, link);
+      playbackOff = () => {
+        unsubscribe();
+        disconnect();
+      };
     },
 
     dispatch,
@@ -526,19 +667,27 @@ export function createAppCore(options: AppCoreOptions): AppCore {
 
     play() {
       const { selection } = snapshot;
-      if (selection === null) return;
-      const device = playerDevice(snapshot.devices, snapshot.states);
+      if (selection === null || playback === null) return;
+      const device = playerDevice(snapshot.devices, snapshot.states, snapshot.busyDevices);
       if (device === null || playRefusal(selection, device) !== null) return;
-      playback?.send({
-        kind: 'play',
-        device: device.id,
+      const tune = {
         sidHash: selection.sidHash,
-        subtune: selection.subtune,
+        subtune: selection.subtune ?? selection.startSubtune,
+      };
+      played = { ...tune, device: device.id };
+      playedSecond = -1;
+      engine.borrow({ id: PLAYER, device: device.id });
+      engine.send({
+        kind: 'launch',
+        wait: 0,
+        starts: [{ deck: PLAYER, clip: { id: PLAYER, tune, voices: ALL_VOICES, ratio: null } }],
       });
     },
 
     stopPlayer() {
-      playback?.send({ kind: 'stop-player' });
+      engine.send({ kind: 'stop', deck: PLAYER });
+      played = null;
+      showEngine(engine.state);
     },
 
     setGrouping(id: GroupingId, on: boolean) {
@@ -590,14 +739,26 @@ export function createAppCore(options: AppCoreOptions): AppCore {
     },
 
     startTest(id) {
-      if (snapshot.states[id] !== 'available') return;
+      if (snapshot.states[id] !== 'available' || snapshot.busyDevices.includes(id)) return;
       playback?.send({ kind: 'test', device: id, on: true });
     },
 
     stopTest,
 
+    setSync(sync: TempoHold) {
+      const { playback: stored } = snapshot.settings;
+      if (sync === stored.sync) return;
+      const settings = { ...snapshot.settings, playback: { ...stored, sync } };
+      commit({ settings });
+      save({ settings });
+    },
+
     injectLateFrame() {
       if (snapshot.settings.developerMode) playback?.send({ kind: 'inject-late-frame' });
+    },
+
+    resetTiming() {
+      playback?.send({ kind: 'reset-timing' });
     },
 
     acknowledgeLateFrame() {
@@ -621,6 +782,8 @@ export function createAppCore(options: AppCoreOptions): AppCore {
     dispose() {
       if (disposed) return;
       disposed = true;
+      // First, so the fetches aborted below are nothing to it.
+      session.dispose();
       cancelLayoutSave();
       if (loadHandle !== null) timers.clearTimeout(loadHandle);
       abortQueries('the app core was disposed');
@@ -630,6 +793,7 @@ export function createAppCore(options: AppCoreOptions): AppCore {
       activityListeners.clear();
       timingListeners.clear();
       positionListeners.clear();
+      askListeners.clear();
       for (const waiter of [...drainWaiters]) waiter();
     },
   };

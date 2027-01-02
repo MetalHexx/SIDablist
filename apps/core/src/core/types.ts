@@ -11,6 +11,7 @@ import type {
   TuneSelection,
 } from '../collection/index.js';
 import type { DeviceEntry, DevicePatch, DeviceTypeInfo } from '../devices/index.js';
+import type { TempoHold } from '../engine/index.js';
 import type { ActionId } from '../keys/index.js';
 import type {
   Link,
@@ -31,8 +32,10 @@ import type {
   ZoomLevel,
 } from '../model/index.js';
 import type { PlayerState } from '../player/index.js';
+import type { Session, ViewAsk } from '../session/index.js';
+import type { SetDocument } from '../set/index.js';
 
-export type SettingsPage = 'devices' | 'look' | 'library' | 'developer';
+export type SettingsPage = 'devices' | 'look' | 'library' | 'playback' | 'developer';
 
 export interface AppSnapshot {
   readonly loaded: boolean;
@@ -56,9 +59,15 @@ export interface AppSnapshot {
   /** What the Browser has selected. Not persisted. */
   readonly selection: TuneSelection | null;
   readonly player: PlayerState;
+  /** The devices whose own deck plays, is paused or waits: neither the player nor Test may take them. */
+  readonly busyDevices: readonly DeviceId[];
 }
 
 export interface AppCore {
+  /** The set being performed. Its changes reach its own subscribers, never this model's. */
+  readonly session: Session;
+  /** Something a key or a control asks of the page. */
+  onAsk(listener: (ask: ViewAsk) => void): () => void;
   getSnapshot(): AppSnapshot;
   subscribe(listener: () => void): () => void;
   /** Never changes the snapshot. */
@@ -86,6 +95,8 @@ export interface AppCore {
   startTest(id: DeviceId): void;
   stopTest(): void;
   injectLateFrame(): void;
+  /** Starts playback's timing figures again. */
+  resetTiming(): void;
   acknowledgeLateFrame(): void;
   /** Rejects with storage's reason. */
   addFolder(path: string): Promise<void>;
@@ -95,13 +106,18 @@ export interface AppCore {
   rows(query: RowsQuery): Promise<RowsPage>;
   subtunes(sidHash: string): Promise<readonly SubtuneRow[]>;
   select(selection: TuneSelection | null): void;
-  /** Plays the selection on the first available switched-on device, when there is one and it can play the tune. */
+  /**
+   * Plays the selection on the first available switched-on device that no deck is using, when there
+   * is one and it can play the tune.
+   */
   play(): void;
   stopPlayer(): void;
   /** Saves the settings at once, like `setTheme`. */
   setGrouping(id: GroupingId, on: boolean): void;
   /** `title` cannot be switched off. */
   setColumn(id: ColumnId, on: boolean): void;
+  /** What Sync holds: the set's beat, or its tempo only. Saved at once. */
+  setSync(sync: TempoHold): void;
   /** Sends any save still waiting out its delay, at once, and resolves when storage has answered every outstanding save (or after 1 s). */
   flush(): Promise<void>;
   dispose(): void;
@@ -124,4 +140,6 @@ export interface AppCoreOptions {
   readonly log?: CoreLog;
   /** Quiet time before a layout save goes out. Defaults to 250 ms. */
   readonly saveDelayMs?: number;
+  /** The set to start from, at once. Absent: a fresh one, made when the devices are known. */
+  readonly startingSet?: SetDocument;
 }

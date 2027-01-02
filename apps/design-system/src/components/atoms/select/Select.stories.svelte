@@ -18,6 +18,10 @@
   });
 </script>
 
+<script lang="ts">
+  let chosen = $state('midnight');
+</script>
+
 <Story
   name="Default"
   args={{ value: 'dark' }}
@@ -49,3 +53,79 @@
     await expect(canvas.getByRole('combobox')).toBeDisabled();
   }}
 />
+
+<Story
+  name="Small"
+  args={{ value: 'dark', size: 'sm', 'data-place': 'toolbar' }}
+  play={async ({ canvas }) => {
+    const select = canvas.getByRole('combobox', { name: 'Theme' });
+    await expect(select).toHaveValue('dark');
+    await expect(select).toHaveAttribute('data-place', 'toolbar');
+  }}
+/>
+
+<Story
+  name="With a disabled option"
+  args={{
+    value: 'sepia',
+    options: [
+      { value: 'dark', label: 'Dark' },
+      { value: 'sepia', label: 'Sepia', disabled: true },
+    ],
+  }}
+  play={async ({ canvas }) => {
+    const select = canvas.getByRole('combobox', { name: 'Theme' });
+    await expect(select).toHaveValue('sepia');
+    await expect(select).toHaveDisplayValue('Sepia');
+    await expect(canvas.getByRole('option', { name: 'Sepia' })).toBeDisabled();
+  }}
+/>
+
+<Story
+  name="Unset"
+  args={{
+    value: '',
+    tone: 'unset',
+    options: [
+      { value: '', label: 'Choose a theme' },
+      { value: 'dark', label: 'Dark' },
+    ],
+  }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByRole('combobox', { name: 'Theme' })).toHaveDisplayValue(
+      'Choose a theme',
+    );
+  }}
+/>
+
+<Story
+  name="Missing"
+  args={{
+    options: [
+      { value: 'midnight', label: 'Midnight (missing)', disabled: true },
+      { value: 'dark', label: 'Dark' },
+    ],
+  }}
+  play={async ({ canvas, canvasElement }) => {
+    const select = canvas.getByRole('combobox', { name: 'Theme' });
+    const mark = canvasElement.querySelector('.icon');
+    await expect(select).toHaveDisplayValue('Midnight (missing)');
+    await expect(mark).toBeVisible();
+
+    select.focus();
+    await userEvent.selectOptions(select, 'dark');
+    await expect(mark).not.toBeVisible();
+    // The same element, so the change of tone cannot have dropped its focus.
+    await expect(canvas.getByRole('combobox', { name: 'Theme' })).toBe(select);
+    await expect(select).toHaveFocus();
+  }}
+>
+  {#snippet template(args)}
+    <Select
+      {...args}
+      value={chosen}
+      tone={chosen === 'midnight' ? 'missing' : 'default'}
+      onchange={(value) => (chosen = value)}
+    />
+  {/snippet}
+</Story>

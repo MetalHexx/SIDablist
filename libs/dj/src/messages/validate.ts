@@ -7,7 +7,7 @@ export type ValidationResult =
   | { readonly ok: true; readonly message: DjInbound }
   | { readonly ok: false; readonly reason: string };
 
-type Obj = Record<string, unknown>;
+export type Obj = Record<string, unknown>;
 
 /** Per-kind rules: the fields the kind may carry beyond the common ones, and a check of their values. */
 interface Spec {
@@ -15,14 +15,14 @@ interface Spec {
   readonly check?: (o: Obj, kind: string) => void;
 }
 
-/** A refusal, thrown inside this module only and turned into a result at the edge. */
-class Refusal extends Error {}
+/** A refusal, thrown inside the package's validators only and turned into a result at their edge. */
+export class Refusal extends Error {}
 
-function fail(kind: string, field: string, rule: string): never {
+export function fail(kind: string, field: string, rule: string): never {
   throw new Refusal(`${kind}: ${field} ${rule}`);
 }
 
-function isRecord(v: unknown): v is Obj {
+export function isRecord(v: unknown): v is Obj {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
@@ -35,7 +35,7 @@ function finite(kind: string, field: string, v: unknown): number {
   return v;
 }
 
-function atLeast(kind: string, field: string, v: unknown, min: number): number {
+export function atLeast(kind: string, field: string, v: unknown, min: number): number {
   if (typeof v !== 'number' || !Number.isFinite(v) || v < min) {
     fail(kind, field, `must be a finite number >= ${min}`);
   }
@@ -49,26 +49,26 @@ function above(kind: string, field: string, v: unknown, min: number): number {
   return v;
 }
 
-function integerAtLeast(kind: string, field: string, v: unknown, min: number): number {
+export function integerAtLeast(kind: string, field: string, v: unknown, min: number): number {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < min) {
     fail(kind, field, `must be an integer >= ${min}`);
   }
   return v;
 }
 
-function bool(kind: string, field: string, v: unknown): void {
+export function bool(kind: string, field: string, v: unknown): void {
   if (typeof v !== 'boolean') fail(kind, field, 'must be true or false');
 }
 
-function oneOf(kind: string, field: string, v: unknown, allowed: readonly unknown[]): void {
+export function oneOf(kind: string, field: string, v: unknown, allowed: readonly unknown[]): void {
   if (!allowed.includes(v)) fail(kind, field, `must be one of ${allowed.map(String).join(', ')}`);
 }
 
-function nonEmptyString(kind: string, field: string, v: unknown): void {
+export function nonEmptyString(kind: string, field: string, v: unknown): void {
   if (typeof v !== 'string' || v.length === 0) fail(kind, field, 'must be a non-empty string');
 }
 
-function record(kind: string, field: string, v: unknown, allowed: readonly string[]): Obj {
+export function record(kind: string, field: string, v: unknown, allowed: readonly string[]): Obj {
   if (!isRecord(v)) fail(kind, field, 'must be an object');
   for (const key of Object.keys(v)) {
     if (!allowed.includes(key)) fail(kind, `${field}.${key}`, 'is not a known field');
@@ -133,7 +133,7 @@ function nullableFinite(kind: string, field: string, v: unknown): void {
   if (v !== null) finite(kind, field, v);
 }
 
-function trackLoop(kind: string, v: unknown): void {
+export function trackLoop(kind: string, v: unknown): void {
   if (v === null) return;
   const t = record(kind, 'trackLoop', v, ['loopStartFrame', 'loopPeriodFrames', 'endedAtFrame']);
   for (const key of ['loopStartFrame', 'loopPeriodFrames', 'endedAtFrame']) {

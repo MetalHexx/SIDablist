@@ -42,9 +42,18 @@ process talk directly.
   (gitignored) by `pnpm --filter @live-sid/desktop package`; `build/` holds the placeholder icons.
   `.github/workflows/installers.yml` builds each platform's installer on its own OS and smokes it.
 - `tooling/` — `app-page.mjs` (finds the app's window among Playwright pages; used by `e2e/` and the
-  skill), `log-filter.mjs`, and `measure-browser.mjs` (times the Browser's interactions in the running
-  app over CDP; see `docs/live-sid-browser-performance.md`).
+  skill), `log-filter.mjs`, `measure-browser.mjs` (times the Browser's interactions in the running
+  app over CDP; see `docs/live-sid-browser-performance.md`) and `measure-session.mjs` (launches the
+  built app itself, plays eight decks under a busy screen and holds late frames, launches and drawn
+  frames to their bars; see `docs/live-sid-session-performance.md`). `measure-session.mjs` imports
+  `e2e/launch.ts` and `e2e/fixtures/beat-sid.ts`, which Node runs by stripping their types: keep
+  them to types that erase. It reads `__liveSidDev` (`session`, `timing`, `resetTiming`,
+  `addFolder`, `snapshot`), the session grid's roles and `data-grid-*` and `data-control`
+  attributes, the Library table's rows, playback's process name and its line saying the priority
+  could not be raised, and `app.getAppMetrics()`.
 - `e2e/` — Playwright driven by Vitest (`pnpm test:e2e`); `launch.ts` is the one way to start the app.
+  `session.e2e.spec.ts` plays a set on fake outputs, through the helpers in `session.ts`, on tunes
+  from `fixtures/beat-sid.ts`, which have a beat (`fixtures/sid.ts` is silent and has none).
 
 ## Conventions
 
@@ -74,6 +83,8 @@ process talk directly.
 - **`LIVE_SID_USER_DATA` is gated on `!app.isPackaged`, not on `production`,** and is applied before
   anything else, the single-instance lock included, because the lock is keyed on `userData`. That is
   what keeps a packaged-mode end-to-end run away from the operator's lock and `live-sid.db`.
+- **`LIVE_SID_SHOW=inactive` is gated the same way:** the window is shown without taking the OS
+  focus. Every end-to-end launch sets it, so that a run does not take the operator's typing.
 - **`--remote-debugging-port` is set only when the command line does not carry it.** Playwright's
   launch passes `--remote-debugging-port=0`; pushing it onto 9222 collides with the operator's
   `pnpm dev` app.
@@ -187,6 +198,14 @@ process talk directly.
 - **Added a place the window loads from, or a page the UI links to?** The content security policy and
   the navigation guard allow the `app://` origin only (and the development server in development).
   Widen them in `protocol.ts`, deliberately.
+- **Changed the session view or what it is drawn from: a control's name, the grid's roles or
+  `data-grid-*` attributes, `data-control`, or `__liveSidDev.session` and its snapshot?**
+  `e2e/session.ts` finds places by them and reads what is heard from
+  `__liveSidDev.session.getSnapshot()`. A renamed snapshot member fails its typecheck; a renamed
+  attribute, role or hook compiles and fails in the run. Run `pnpm build`, then
+  `pnpm --filter @live-sid/desktop test:e2e`. `tooling/measure-session.mjs` finds them too and runs
+  only by hand, so it breaks unnoticed: run it with `--minutes 1`.
+  Detail: [`apps/ui/AGENTS.md`](../ui/AGENTS.md).
 - **Changed how the app is packaged or bundled, a process entry's name, or where the UI builds?**
   `bundle.mjs` names the entries, `main.ts` (`entryOf`, `resolveUiRoot`) names the bundled files and
   `installers.yml` names the `release/` folders it smokes. Run `pnpm build`, then

@@ -7,6 +7,7 @@ import {
   onThemeChange,
   parseTheme,
   readThemeColors,
+  swatchColors,
   themeById,
   themeCss,
   windowColors,
@@ -14,6 +15,7 @@ import {
 } from './index.js';
 import dark from '../themes/dark.json' with { type: 'json' };
 import palette from '../tokens/palette.json' with { type: 'json' };
+import { SWATCH_COUNT, swatchLabel } from '../tokens/swatches.js';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 /** The overlay is see-through, so its hex carries an alpha of zero. */
@@ -30,6 +32,8 @@ const TEXT_PAIRS: readonly (readonly [text: string, surface: string])[] = [
   ),
   ['view-muted-foreground', 'view'],
   ['foreground', 'muted'],
+  ['primary-foreground', 'muted-foreground'],
+  ['muted-foreground', 'secondary'],
 ];
 
 /**
@@ -49,6 +53,20 @@ function luminance(colors: Readonly<Record<string, string>>, token: string): num
 function contrast(colors: Readonly<Record<string, string>>, text: string, surface: string): number {
   const [dim, bright] = [luminance(colors, text), luminance(colors, surface)].sort((a, b) => a - b);
   return (bright + 0.05) / (dim + 0.05);
+}
+
+/** A see-through theme color laid on an opaque one, as a browser composites it. */
+function over(veil: string, surface: string): string {
+  const parts = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(veil);
+  if (!parts || !HEX.test(surface)) throw new Error(`cannot lay "${veil}" on ${surface}`);
+  const alpha = Number(parts[4]);
+  const channels = [1, 2, 3].map((at) => {
+    const under = Number.parseInt(surface.slice(2 * at - 1, 2 * at + 1), 16);
+    return Math.round(Number(parts[at]) * alpha + under * (1 - alpha))
+      .toString(16)
+      .padStart(2, '0');
+  });
+  return `#${channels.join('')}`;
 }
 
 describe('themes', () => {
@@ -94,6 +112,22 @@ describe('parseTheme', () => {
     );
   });
 
+  it('refuses swatches that leave a place out or name a color outside the palette', () => {
+    const missing: Record<string, unknown> = { ...dark.swatches };
+    delete missing.teal;
+    expect(() => parseTheme({ ...dark, swatches: missing })).toThrow(/missing "teal"/);
+
+    const withRed = (red: readonly string[]) => ({
+      ...dark,
+      swatches: { ...dark.swatches, red },
+    });
+    const shades = dark.swatches.red;
+    expect(() => parseTheme(withRed(shades.slice(1)))).toThrow(/swatches\.red needs 5 names/);
+    expect(() => parseTheme(withRed(['swatch-red-9', ...shades.slice(1)]))).toThrow(
+      /swatches\.red\[0\] must be a palette name/,
+    );
+  });
+
   it('refuses a window value that is not a palette name', () => {
     expect(() => parseTheme({ ...dark, window: { ...dark.window, symbol: '#a1a1aa' } })).toThrow(
       /window\.symbol/,
@@ -101,6 +135,14 @@ describe('parseTheme', () => {
     expect(() =>
       parseTheme({ ...dark, window: { ...dark.window, symbol: { mix: 'white', percent: 50 } } }),
     ).toThrow(/window\.symbol/);
+  });
+});
+
+describe('swatches', () => {
+  it('labels a place by its hue and its shade', () => {
+    expect(swatchLabel(0)).toBe('Red 1');
+    expect(swatchLabel(14)).toBe('Red 2');
+    expect(swatchLabel(69)).toBe('Grey 5');
   });
 });
 
@@ -119,6 +161,14 @@ describe('themeCss', () => {
       expect(css).toContain(`--${token}:`);
     }
     expect(css).toContain('color-scheme: dark');
+  });
+
+  it('gives each swatch place its four colors', () => {
+    const css = themeCss(THEMES[0]);
+    expect(css).toContain(
+      "[data-swatch='14'] { --swatch: #dc8b8d; --swatch-foreground: #09090b; " +
+        '--swatch-tint: #4c383a; --swatch-tint-strong: #6f4c4e; }',
+    );
   });
 
   it('resolves palette names and mixes through palette variables', () => {
@@ -155,6 +205,65 @@ describe('theme contrast', () => {
         return ratio >= 4.5 ? [] : [`${text} on ${surface}: ${ratio.toFixed(2)}`];
       });
       expect(unreadable).toEqual([]);
+    },
+  );
+});
+
+describe('swatch contrast', () => {
+  it.each(THEMES.map((theme) => [theme.id, theme] as const))(
+    '%s keeps text at 4.5:1 or better on every place',
+    (_id, theme) => {
+      const text = readThemeColors(theme).foreground;
+      const places = swatchColors(theme);
+      expect(places).toHaveLength(SWATCH_COUNT);
+      const unreadable = places.flatMap(({ base, foreground, tint, tintStrong }, place) => {
+        const colors = { base, foreground, tint, tintStrong, text };
+        const pairs = [
+          ['foreground', 'base'],
+          ['text', 'tint'],
+          ['text', 'tintStrong'],
+        ] as const;
+        return pairs.flatMap(([on, surface]) => {
+          const ratio = contrast(colors, on, surface);
+          return ratio >= 4.5 ? [] : [`${place}: ${on} on ${surface}: ${ratio.toFixed(2)}`];
+        });
+      });
+      expect(unreadable).toEqual([]);
+    },
+  );
+});
+
+describe('swatch washes', () => {
+  it.each(THEMES.map((theme) => [theme.id, theme] as const))(
+    '%s keeps text at 4.5:1 or better under the shade of a hovered button',
+    (_id, theme) => {
+      const { shade, foreground: text } = readThemeColors(theme);
+      const unreadable = swatchColors(theme).flatMap((swatch, place) => {
+        const pairs = [
+          ['base', swatch.foreground, swatch.base],
+          ['tint', text, swatch.tint],
+          ['tintStrong', text, swatch.tintStrong],
+        ] as const;
+        return pairs.flatMap(([name, on, surface]) => {
+          const colors = { on, surface: over(shade, surface) };
+          const ratio = contrast(colors, 'on', 'surface');
+          return ratio >= 4.5 ? [] : [`${place}: ${name}: ${ratio.toFixed(2)}`];
+        });
+      });
+      expect(unreadable).toEqual([]);
+    },
+  );
+
+  it.each(THEMES.map((theme) => [theme.id, theme] as const))(
+    '%s keeps a progress fill at 3:1 or better against its groove on every place',
+    (_id, theme) => {
+      const { groove } = readThemeColors(theme);
+      const faint = swatchColors(theme).flatMap(({ base, foreground }, place) => {
+        const colors = { fill: foreground, track: over(groove, base) };
+        const ratio = contrast(colors, 'fill', 'track');
+        return ratio >= 3 ? [] : [`${place}: ${ratio.toFixed(2)}`];
+      });
+      expect(faint).toEqual([]);
     },
   );
 });

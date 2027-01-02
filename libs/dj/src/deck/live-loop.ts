@@ -43,6 +43,8 @@ type RunningLoop = Exclude<ActiveLoop, null>;
 
 /** What a deck asks of the part of it that holds the live loop. */
 export interface LiveLoopHost {
+  /** Whether the deck saves crossing images at all. */
+  readonly captures: boolean;
   /** The grid the deck plays on: the load's, or the latest a run of taps fitted; null with none. */
   grid(): Grid | null;
   /** Declares `tuneFrame` and waits for its image on behalf of log entry `seq`, to be seeked on landing. */
@@ -108,9 +110,10 @@ export class DeckLiveLoop {
    * kept size when it is shorter than a beat; none without a grid. Lines already declared change
    * nothing. The engine's pool keeps one shape whatever is declared, so the restore points already
    * saved stay valid: one saved before the change restores the lines it was saved under, and the
-   * command that changed them lands again from the log.
+   * command that changed them lands again from the log. A deck that saves none declares nothing.
    */
   declareCaptures(): void {
+    if (!this.host.captures) return;
     this.player.setCrossingCaptures(
       this.linesFor(this.host.grid(), this.state.liveSize),
       CROSSING_RESERVE,

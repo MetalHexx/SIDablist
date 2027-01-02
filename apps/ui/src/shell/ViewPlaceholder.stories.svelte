@@ -17,6 +17,23 @@
   }}
 />
 
+{#snippet filled()}
+  <ViewPlaceholder view="session" active>
+    <button type="button">The view</button>
+  </ViewPlaceholder>
+{/snippet}
+
+<Story
+  name="With a view"
+  template={filled}
+  play={async ({ canvas }) => {
+    const view = canvas.getByRole('region', { name: 'Session' });
+    await expect(canvas.getByRole('button', { name: 'The view' })).toBeVisible();
+    // The view takes the place of its name.
+    await expect(view).not.toHaveTextContent('Session');
+  }}
+/>
+
 <Story
   name="Inactive stays mounted"
   args={{ view: 'dj', active: false }}

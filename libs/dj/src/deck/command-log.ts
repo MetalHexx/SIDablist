@@ -1,5 +1,6 @@
 import type { RegisterRecord } from '@sidablist/core';
 import type { DeckCommand } from '../messages/commands.js';
+import type { DeckPace } from './pace.js';
 
 /**
  * How many entries a deck's log holds. Past it a sweepable command folds into the one before it,
@@ -29,8 +30,9 @@ export const ANSWER_YES = 2;
  * One command a deck took, kept outside the deck's saved state so a rewind cannot lose it. The
  * entries are preallocated and reused: nothing here is built per command.
  *
- * A host command carries its `command`. The register record, which lands through the same path as
- * a command, carries `record` instead and makes no `landed` event.
+ * A host command carries its `command`. The register record, the deck's own mute and a change to its
+ * pace, which land through the same path as a command, carry `record`, `muted` or `pace` instead and
+ * make no `landed` event.
  */
 export interface LogEntry {
   /** Where the entry lives in the log's storage; stable while the entry is. */
@@ -39,6 +41,10 @@ export interface LogEntry {
   seq: number;
   command: DeckCommand | null;
   record: RegisterRecord | null;
+  /** Whether the deck's output is muted from here; null on an entry that says nothing about it. */
+  muted: boolean | null;
+  /** A change to the deck's pace; null on an entry that makes none. */
+  pace: ((pace: DeckPace) => void) | null;
   /** Host time the press happened, or NaN when the command carried none. */
   pressedAtMs: number;
   passEnd: boolean;
@@ -64,9 +70,10 @@ export interface LogEntry {
   /** A press that starts a deck that is not playing has asked the engine to play; it asks once. */
   started: boolean;
   /**
-   * The position a tap marked (`NaN` until asked), which re-applying reuses: the history a mark
-   * reads is rewritten by re-renders. The fit is not kept, because the run it fits can differ on a
-   * replay.
+   * The position a tap marked, or the beat a pace change named as a distance from the next frame's
+   * (`NaN` until asked), which re-applying reuses: the history a mark reads is rewritten by
+   * re-renders, and the clock's beats can be moved. The fit is not kept, because the run it fits can
+   * differ on a replay.
    */
   mark: number;
   /** A tap that did nothing has said why, once. */
@@ -93,6 +100,8 @@ export class CommandLog {
       seq: 0,
       command: null,
       record: null,
+      muted: null,
+      pace: null,
       pressedAtMs: Number.NaN,
       passEnd: false,
       from: 0,
@@ -133,6 +142,8 @@ export class CommandLog {
     entry.seq = this.nextSeq++;
     entry.command = command;
     entry.record = record;
+    entry.muted = null;
+    entry.pace = null;
     entry.pressedAtMs = Number.NaN;
     entry.passEnd = false;
     entry.from = 0;
@@ -169,6 +180,7 @@ export class CommandLog {
       if (droppable) {
         entry.command = null;
         entry.record = null;
+        entry.pace = null;
         this.free[this.freeCount++] = index;
       } else {
         this.order[kept++] = index;
@@ -183,6 +195,7 @@ export class CommandLog {
       const entry = this.entries[this.order[i]];
       entry.command = null;
       entry.record = null;
+      entry.pace = null;
       this.free[this.freeCount++] = entry.index;
     }
     this.count = 0;

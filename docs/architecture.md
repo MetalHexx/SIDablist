@@ -25,28 +25,25 @@ few thousand lines rather than an emulator.
 
 ## The packages, and why the arrows point one way
 
+Each package, and what of ours it depends on:
+
 ```
-                    your application
-              player state · saved cues & loops
-             MIDI access · controller mapping · UI
-                            │
-              ┌─────────────┼─────────────┐
-              ▼             ▼             ▼
-      ┌─────────────┐  ┌──────────┐  ┌──────────┐
-      │    asid     │  │ analysis │  │  tr-dma  │
-      │ wire format │  │  (later) │  │  (later) │
-      │ scheduling  │  └──────────┘  └──────────┘
-      └─────────────┘        │             │
-              └──────────────┼─────────────┘
-                             ▼
-                    ┌────────────────┐
-                    │      core      │
-                    │ timeline · ports
-                    │ zero deps      │
-                    └────────────────┘
+core        nothing
+clock       nothing
+asid        core
+analysis    core
+tunes       core, analysis
+dj          core, analysis, clock
+node-midi   core, asid
 ```
 
-`core` depends on nothing and does not know the others exist.
+`core` depends on nothing and does not know the others exist. An application sits above them all and
+keeps what is its own: player state, saved cues and loops, MIDI access, controller mapping and the
+interface.
+
+The musical clock, `libs/clock`, is a leaf like `core`. A tempo, a beat and a bar are facts about the
+music rather than about any tune or deck, so whatever sets them leads the clock from outside, and the
+clock never learns what it was.
 
 That direction is the whole design, and it is why these are separate npm packages rather than
 folders in one. Inside a single package, "core must not import a sink" is a convention someone has
@@ -57,7 +54,55 @@ resolve. The boundary stops being a promise and becomes a build failure.
 The same reasoning explains why this repository is not part of the application that first used it.
 In a workspace where a framework is installed at the root, an accidental framework import resolves
 fine. Here there is nothing to resolve it to, and CI proves the point by building and testing
-`core` with nothing else installed.
+`core` and `clock` with nothing else installed.
+
+## The five layers of a performance
+
+Playing many tunes together in Live SID is five layers. Each acts on the one below it and reads what
+comes back, and each is kept ignorant of something on purpose.
+
+| Layer              | Where                             | Is                                                      | Must never know                                                      |
+| ------------------ | --------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------- |
+| Session View       | `apps/ui/src/session`             | The grid as drawn, and what a press or a key asks for   | How playback is spoken to, or what an edit means to the sound        |
+| The set            | `apps/core/src/set` and `session` | Decks, tracks and clips, and what an edit does to them  | What is playing, beyond what playback reports                        |
+| The engine         | `apps/playback/src/engine`        | Decks, devices, tunes and clips that sound              | A grid, a track, a row, a name, a color, a selection or an undo      |
+| Sync and launching | `libs/dj/src/mix`                 | Who leads, who follows, and what comes in on which line | Any application: its clips, its devices or where its tunes are kept  |
+| The clock          | `libs/clock`                      | A tempo, a beat and a bar                               | A sound, a deck or a tune, who its leader is, or what time it is now |
+
+**Session View** draws the session's snapshot and acts through the session. A control is asked for by
+its name, which is made of ids that never change, so a controller mapping can hold the same names.
+
+**The set** is a document and pure rules over it, and the session performs it. Every change of the
+arrangement takes one path, which tells the engine the difference between the arrangement before and
+the one after. What plays is read from the engine and never written into the arrangement; the one
+thing the set takes back is the BPM. Playback answers late, so what an edit means to the sound is
+never decided from what it last said.
+
+**The engine** takes plain commands, whose contract is in `apps/core/src/engine`: the decks there are and which clips moved or left, what to have
+ready, what to start on the next line of so many beats, and what to stop. What it reports is what is
+heard, which is behind what it has decided.
+
+**Sync and launching** is the DJ library's mix desk. Decks that play together share one clock, and
+one source at a time leads it: a deck, or the mixer when no deck does. A start waits for its line and
+brings every tune's first beat onto it.
+
+**The clock** keeps the beat as a map from beats to moments on the host's timeline. A deck that
+follows takes each frame's due time from that map rather than adding one interval to the last, so it
+cannot drift from the beat however long it plays, and a frame rendered again lands where the map
+says. A new tempo is set no sooner than the frames already rendered ahead, so every deck turns at one
+instant and none renders again.
+
+### Why the engine never hears of a grid
+
+A grid is one way of choosing what to play. Every gesture on it comes out either as a command of the
+moment, such as starting these clips on these decks, or as a new arrangement, reduced to the decks
+there are now and the clips that moved or are gone. That reduction is taken from the two whole
+arrangements and never from what the gesture meant, so an edit, its undo and its redo cannot part.
+
+So the grid can gain tracks, folding, rows, colors and history with playback unchanged; a restarted
+playback is told again what the app declared, and nothing resumes by itself; and something with no
+grid at all, the Developer panel's player, plays through the same contract as one more deck. Lint
+keeps the set and the session out of `apps/playback`.
 
 ## What belongs in core
 
@@ -223,12 +268,12 @@ Core's half is only ever _this frame is due at T_.
 
 ### Time, log and worker come from the host
 
-Core and the ASID sink read no clock, write to no console and construct no worker. The host injects
-all three: a `TimeSource` (milliseconds on the same timeline the frame clock's `dueAtMs` uses), an
+Core, the clock, the ASID sink and the DJ library's main path read no time source, write to no
+console and construct no worker. The host injects all three: a `TimeSource` (milliseconds on the same timeline the frame clock's `dueAtMs` uses), an
 optional `EngineLog` for the input the engine rejects and the failures it hits (absent means
-silent), and the worker factory `createWorkerReplayRunner` requires. A lint rule on `libs/core/src`
-and `libs/asid/src` bans `performance`, `console` and `new Worker(...)` outside specs, the testing
-fixtures and `web-midi/`.
+silent), and the worker factory `createWorkerReplayRunner` requires. A lint rule on the `src/` of
+those four packages bans `performance`, `console` and `new Worker(...)` outside specs, the testing
+fixtures and the browser adapters.
 
 ### The clock port is split the same way
 
@@ -236,14 +281,15 @@ fixtures and `web-midi/`.
 whoever implements it — deliberately, since ASID wants host-clock precision and a DMA far end needs
 only a correct average rate.
 
-Two pieces sit behind that one interface, and only one of them ships in this repository:
+Two pieces sit behind that one interface, and core ships only the first:
 
 - `FrameAccumulator` is the arithmetic: given an elapsed span, how many frame ticks does it owe, and
   what due time does each one report. It has no timing source of its own — nothing to measure it
   against but a number — which is why it lives in core and is exercised without a real clock in the
   way.
 - A concrete `FrameClock` — an audio-graph clock riding `AudioContext.currentTime`, a
-  `requestAnimationFrame` loop, a plain interval — is an application adapter. Core ships none: the
+  `requestAnimationFrame` loop, a plain interval — belongs to whoever hosts the player (`libs/dj`
+  has one of its own, which only its deck ticks). Core ships none: the
   precision a clock needs to hit is a property of whatever environment hosts it, not of the timeline
   driving it, and core has zero runtime dependencies to build one against in the first place.
 

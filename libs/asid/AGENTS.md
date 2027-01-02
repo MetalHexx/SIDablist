@@ -19,7 +19,7 @@ DOM type.
   firmware), `slot-map.ts` (`packFrameInto`, mapping a frame's writes onto the 28 ASID slots; `packFrame`
   is its allocating form) and `encoder.ts` (the SysEx packet builders; `writeSidDataPacket` is the
   into-buffer form of `buildSidDataPacket`).
-- `sink/` — `createAsidSink` (`asid-sink.ts`, taking `{ time, scheduleAheadMs?, log? }`), `core`'s
+- `sink/` — `createAsidSink` (`asid-sink.ts`, taking `{ time, scheduleAheadMs?, log?, holdMs? }`), `core`'s
   `SidSink` plus the ASID-specific `showText`/`setScheduleAhead`/`stats`; `midi-output-port.ts` (`MidiOutputPort`, the injected
   transport this sink schedules against); `delivery-stats.ts` (the counters `AsidSink.stats`
   reports).
@@ -32,22 +32,35 @@ DOM type.
   I/O belong in `sink/`.
 - Anything that touches a browser global belongs only under `web-midi/`, exported through the
   `./web-midi` subpath — never re-exported from the package root.
-- The sink reads no clock and writes no console: time comes from the `TimeSource` and the two
-  schedule-ahead warnings go to the `EngineLog` passed to `createAsidSink`, silent when absent.
-  `eslint.config.mjs` restricts `performance` and `console` here, except under `web-midi/`.
-- `deliver` allocates nothing. It packs into a preallocated ring slot with `writeSidDataPacket` and
+- The sink reads no clock, wakes on no timer and writes no console: time comes from the `TimeSource`
+  and its warnings go to the `EngineLog` passed to `createAsidSink`, silent when absent. `eslint.config.mjs` restricts `performance`, `Date`, timers and `console` here, and bans
+  Node builtin imports, except `measure-allocation.ts` and under `web-midi/`.
+- `deliver`, `passedCount` and `replaceFrom` allocate nothing. `deliver` packs into a preallocated ring slot with `writeSidDataPacket` and
   never builds a packet, a record or an array; `asid-sink.allocation.spec.ts` measures it. Anything
   that grows the ring runs off the tick (`setScheduleAhead`, `retime`). The ring is sized for the
   engine's floor of 1 ms between frames (16 calls a frame is about 1.25 ms), not for a typical
-  tune: the sink is never told a tune's rate, so a 16x tune must not overflow it. A full ring
-  recycles its oldest slot, so that send stops being tracked and a later `retime()` does not
-  re-send it; the first time that happens after `begin()` or `reset()` the sink says so to the
-  `EngineLog`.
+  tune: the sink is never told a tune's rate, so a 16x tune must not overflow it. It spans the
+  schedule-ahead plus `holdMs`, up to 256 slots. A full ring recycles its oldest slot, so that send
+  stops being tracked and a later `retime()` does not re-send it; the first time that happens after
+  `begin()` or `reset()` the sink says so to the `EngineLog`.
+- `holdMs` is how far ahead of its due time the host delivers a frame it may want back, so a host
+  sets it to at least its decks' lookahead. At 0, the default, every delivered frame counts as
+  passed. Above 0, on a port that can cancel, `replaceFrom` cancels the port's queue and sends again
+  the frames that stay, at their own delivery times. A frame released during the cancel goes out
+  twice: keep that direction, since a frame carries only what changed and a lost one is not made
+  good. A frame counts as passed once the `TimeSource` reaches its delivery time, whether or not the
+  port has released it, so one a late port still holds is withdrawn by the cancel and lost: the
+  sink cannot ask a `MidiOutputPort` what it released.
 - A member `core`'s `SidSink` has no concept of (`showText`, `setScheduleAhead`, `stats`) goes on
   `AsidSink`, not smuggled onto the shared contract.
 
 ## Hazards
 
+- **A ring too small for the hold loses track of held frames, with no error to the deck.** A recycled
+  slot counts as passed, so the deck keeps a frame it meant to replace. A cancel would also withdraw
+  that send with no copy to send again, so `replaceFrom` drops nothing while one may still be
+  pending. Size any change to the ring from everything outstanding: the schedule-ahead and `holdMs`
+  together.
 - **The slot table is transcribed from firmware and is not regenerated.**
   `wire/asid-constants.ts`'s `ASID_SLOT_TO_REGISTER` is copied from the TeensyROM firmware's
   `ASIDidToReg[]` (`IOH_ASID.c`). A wrong entry is a wrong register on the wire with no local way
@@ -76,10 +89,12 @@ DOM type.
   rather than a workaround local to this one. Add or extend a case there and re-run
   `sink/conformance.spec.ts` here to confirm it now passes. Detail:
   [`libs/core/AGENTS.md`](../core/AGENTS.md).
-- **Changed the sink's `passedCount`, `replaceFrom`, `deliver` or `reset` (`sink/asid-sink.ts`)?**
-  `libs/dj` rewinds a deck on those counts and runs one spec against this sink, so a deck can redo
-  or lose frames on the wire with no compile error. Run `pnpm --filter @sidablist/dj test`, which
-  includes `src/proof/asid-sink.spec.ts`. Detail: [`libs/dj/AGENTS.md`](../dj/AGENTS.md).
+- **Changed the sink's `passedCount`, `replaceFrom`, `deliver`, `deliverNow`, `reset`, `end`,
+  `holdMs` or `capabilities.scheduleAheadMs` (`sink/asid-sink.ts`)?** `libs/dj` rewinds a deck and
+  joins a take-over on those counts, and its mix desk silences a device and times what is heard
+  through the rest, so frames are redone, lost or heard off their line with no compile error. Build
+  this package, then run `pnpm --filter @sidablist/dj test`. Detail:
+  [`libs/dj/AGENTS.md`](../dj/AGENTS.md).
 - **Changed the `MidiOutputPort` contract (`sink/midi-output-port.ts`): `send`'s rule that bytes are
   valid only during the call, `cancelPending`'s return, or `supportsCancel`?** `libs/node-midi`'s
   port implements it for Node, behind a release thread, so a changed meaning compiles there and

@@ -1,19 +1,24 @@
 import {
+  buildSidDataPacket,
   createAsidSink,
   ASID_MSG_SID_DATA,
   type AsidSink,
   type MidiOutputPort,
 } from '@sidablist/asid';
-import { PAL_PHI2_HZ, milliseconds } from '@sidablist/core';
+import { PAL_PHI2_HZ, milliseconds, type TimeSource } from '@sidablist/core';
 import { describe, expect, it } from 'vitest';
 import type { DeckCommand, JumpTarget } from '../messages/commands.js';
+import { SETTING } from '../messages/setting-table.js';
 import { Rig } from '../testing/harness.js';
+import type { WireFrame } from '../testing/holding-sink.js';
 
 /**
- * A deck on the real ASID sink, over a fake MIDI port. ASID holds nothing: a frame handed to the
- * port cannot be taken back, so `passedCount` is the number of deliveries, a command lands on the
- * next frame to render, and a rewind redoes nothing. The conformance cases of the sink itself live
- * with the sink; these are about what the package puts on its wire.
+ * A deck on the real ASID sink, over a fake MIDI port. With no hold the sink keeps nothing back: a
+ * frame handed to the port cannot be taken back, so `passedCount` is the number of deliveries, a
+ * command lands on the next frame to render, and a rewind redoes nothing. With a hold, on a port
+ * that cancels, it gives back what the port has not released, and the deck rewinds as it does on a
+ * sink that holds frames. The conformance cases of the sink itself live with the sink; these are
+ * about what the package puts on its wire.
  */
 
 class FakePort implements MidiOutputPort {
@@ -124,5 +129,156 @@ describe('a deck on the real ASID sink', () => {
 
     rig.dispose();
     straight.rig.dispose();
+  });
+});
+
+/** Cancels what it has not released: a packet leaves it once its timestamp has come, or at once. */
+class CancellingPort implements MidiOutputPort {
+  readonly portId = 'port-1';
+  readonly supportsCancel = true;
+  /** The data packets that left the port, in order. */
+  readonly released: string[] = [];
+  private pending: { readonly hex: string; readonly timestampMs: number }[] = [];
+
+  constructor(private readonly time: TimeSource) {}
+
+  send(bytes: Uint8Array, timestampMs?: number): void {
+    this.release();
+    const hex = Array.from(bytes, hexByte).join('');
+    if (timestampMs !== undefined && timestampMs > this.time.now()) {
+      this.pending.push({ hex, timestampMs });
+    } else {
+      this.leave(hex);
+    }
+  }
+
+  cancelPending(): boolean {
+    this.release();
+    const cancelled = this.pending.length > 0;
+    this.pending = [];
+    return cancelled;
+  }
+
+  /** Lets out every pending packet whose timestamp has come. */
+  release(): void {
+    while (this.pending.length > 0 && this.pending[0].timestampMs <= this.time.now()) {
+      this.leave(this.pending.shift()!.hex);
+    }
+  }
+
+  private leave(hex: string): void {
+    if (hex.startsWith('f02d' + hexByte(ASID_MSG_SID_DATA))) this.released.push(hex);
+  }
+}
+
+const LOOKAHEAD_MS = 60;
+const COMMAND_COUNT = 120;
+const MUTES = [SETTING.VOICE_1_MUTE, SETTING.VOICE_2_MUTE, SETTING.VOICE_3_MUTE];
+
+/** A small seeded random source, so every run presses the same moments. */
+function random(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    return (state >>> 0) / 2 ** 32;
+  };
+}
+
+/** Speeds, nudges, mutes, pauses and plays, each with the time to let pass before the next. */
+function presses(seed: number): { readonly waitMs: number; readonly command: DeckCommand }[] {
+  const next = random(seed);
+  let playing = true;
+  return Array.from({ length: COMMAND_COUNT }, () => {
+    const waitMs = 5 * (1 + Math.floor(next() * 16));
+    const pick = next();
+    let command: DeckCommand;
+    // A paused deck is soon played again, so most presses reach a playing one.
+    if (!playing && pick < 0.6) {
+      command = { kind: 'play', deck: 'a' };
+      playing = true;
+    } else if (pick < 0.3) {
+      command = { kind: 'speed', deck: 'a', value: 0.7 + next() * 0.7 };
+    } else if (pick < 0.5) {
+      command = { kind: 'nudge', deck: 'a', amount: (Math.floor(next() * 3) - 1) * 0.05 };
+    } else if (pick < 0.9 || !playing) {
+      const setting = MUTES[Math.floor(next() * MUTES.length)];
+      command = { kind: 'setting', deck: 'a', setting, value: next() < 0.5 ? 1 : 0 };
+    } else {
+      command = { kind: 'pause', deck: 'a' };
+      playing = false;
+    }
+    return { waitMs, command };
+  });
+}
+
+/** The packet the ASID sink sends for a frame the holding sink passed on. */
+function packetOf(frame: Pick<WireFrame, 'registers' | 'values'>): string {
+  const packet = buildSidDataPacket({
+    count: frame.registers.length,
+    registers: Uint8Array.from(frame.registers),
+    values: Uint8Array.from(frame.values),
+    offsetsUs: new Int32Array(frame.registers.length),
+  });
+  return Array.from(packet, hexByte).join('');
+}
+
+/** Loads and plays the tune on a rig whose deck `a` has its output, then makes every press. */
+async function perform(rig: Rig, afterEachStep: () => void): Promise<void> {
+  const step = (ms: number): void => {
+    for (let passed = 0; passed < ms; passed += 5) {
+      rig.advance(5);
+      afterEachStep();
+    }
+  };
+  // The holding sink learns the time from a tick, so it takes one before the first delivery.
+  rig.tick();
+  await rig.load('a', 'still-time', { ends: 'paused' });
+  rig.send({ kind: 'play', deck: 'a' });
+  await rig.settle();
+  for (const { waitMs, command } of presses(20261231)) {
+    step(waitMs);
+    rig.send(command);
+    await rig.settle();
+  }
+  step(200);
+}
+
+describe('a deck on an ASID sink that holds frames', () => {
+  it('sends the packets it sends on a sink that holds them, with as many rewinds', async () => {
+    const held = new Rig();
+    held.addDeck('a', { lookaheadMs: LOOKAHEAD_MS });
+    await perform(held, () => undefined);
+
+    const rig = new Rig();
+    const port = new CancellingPort(rig.time);
+    const sink = createAsidSink(port, {
+      time: rig.time,
+      holdMs: milliseconds(LOOKAHEAD_MS),
+      log: {
+        warn: (message) => void rig.warnings.push(message),
+        error: (message) => void rig.warnings.push(message),
+      },
+    });
+    rig.addDeck('a', { sink: false });
+    rig.dj.setOutput('a', { sink, targetClockHz: PAL_PHI2_HZ, lookaheadMs: LOOKAHEAD_MS });
+    await perform(rig, () => port.release());
+
+    const expected = (held.sinks.get('a')?.wire ?? [])
+      .filter((event): event is WireFrame => event.kind === 'frame' || event.kind === 'now')
+      .map(packetOf);
+    expect(expected.length).toBeGreaterThan(200);
+    const firstDifference = expected.findIndex((hex, i) => hex !== port.released[i]);
+    expect(firstDifference, `packet ${firstDifference} of the run`).toBe(-1);
+    expect(port.released.length).toBe(expected.length);
+
+    const rewinds = held.picture().timing.rewinds;
+    expect(rewinds).toBeGreaterThan(20);
+    expect(rig.picture().timing.rewinds).toBe(rewinds);
+    expect(rig.warnings).toEqual(held.warnings);
+
+    held.dispose();
+    rig.dispose();
   });
 });

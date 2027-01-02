@@ -38,12 +38,20 @@ export interface FrameKeeper {
  *
  * It hands every frame the engine delivers to the deck's keeper (when it has one) before forwarding
  * it, and `redeliver` forwards a frame the deck shaped again, which the keeper already holds.
+ *
+ * A sink can be shared through a take-over: `join` takes one whose far end another deck left
+ * playing, and counts from the deliveries it had by then; `release` lets go of one and leaves it
+ * playing.
  */
 export class SinkTap implements SidSink {
   private target: SidSink | null = null;
   private delivered = 0;
   private streamAtMark = 0;
   private begins = 0;
+  /** How many deliveries the output had been given before this tap joined it; 0 for one it began. */
+  private joinedAt = 0;
+  /** `join` was called and the engine has not begun since: its `reset` and `begin` are not sent on. */
+  private joining = false;
 
   /**
    * `streamFrame` reads the deck's stream frame: the frame the next delivery will carry. `keeper`
@@ -70,14 +78,24 @@ export class SinkTap implements SidSink {
 
   /** The first stream frame the sink has not passed: the next frame not yet sent. */
   firstUnsent(): number {
-    const passed = this.target === null ? this.delivered : this.target.passedCount();
-    return this.streamAtMark + passed;
+    return this.streamAtMark + this.passedCount();
+  }
+
+  /** Whether `sink` is the output. */
+  isOn(sink: SidSink): boolean {
+    return this.target === sink;
   }
 
   begin(tune: { readonly chipModel: SidModel }): void {
     this.begins++;
     this.mark();
-    this.target?.begin(tune);
+    if (!this.joining) {
+      this.target?.begin(tune);
+      return;
+    }
+    this.joining = false;
+    // Asking to drop from past the end drops nothing and answers with the deliveries so far.
+    this.joinedAt = this.target?.replaceFrom(Number.MAX_SAFE_INTEGER) ?? 0;
   }
 
   end(): void {
@@ -119,7 +137,7 @@ export class SinkTap implements SidSink {
 
   reset(): void {
     this.mark();
-    this.target?.reset();
+    if (!this.joining) this.target?.reset();
   }
 
   readAt(): FarEndConsumption {
@@ -127,13 +145,37 @@ export class SinkTap implements SidSink {
   }
 
   passedCount(): number {
-    return this.target === null ? this.delivered : this.target.passedCount();
+    // Below 0 while the output still holds frames from before this tap joined it.
+    return this.target === null
+      ? this.delivered
+      : Math.max(0, this.target.passedCount() - this.joinedAt);
   }
 
   replaceFrom(fromCount: number): number {
     const target = this.target;
-    this.delivered = target === null ? this.delivered : target.replaceFrom(fromCount);
+    if (target !== null) {
+      this.delivered = target.replaceFrom(this.joinedAt + fromCount) - this.joinedAt;
+    }
     return this.delivered;
+  }
+
+  /**
+   * Takes `sink`, whose far end is already playing: the engine's next `reset` and `begin` are not
+   * sent on, and the counts run from the deliveries the sink has by that `begin`.
+   */
+  join(sink: SidSink): void {
+    this.target = sink;
+    this.joinedAt = 0;
+    this.joining = true;
+  }
+
+  /** Lets go of the output and sends it nothing. Returns it, or null when there was none. */
+  release(): SidSink | null {
+    const released = this.target;
+    this.target = null;
+    this.joinedAt = 0;
+    this.joining = false;
+    return released;
   }
 
   /**
@@ -150,11 +192,14 @@ export class SinkTap implements SidSink {
     this.target = next;
     this.streamAtMark = base;
     this.delivered = 0;
+    this.joinedAt = 0;
+    this.joining = false;
     if (begun !== null) next?.begin({ chipModel: begun });
   }
 
   private mark(): void {
     this.streamAtMark = this.streamFrame();
     this.delivered = 0;
+    this.joinedAt = 0;
   }
 }

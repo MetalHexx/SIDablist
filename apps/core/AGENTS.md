@@ -1,13 +1,15 @@
 # core (Live SID)
 
 The framework-free core of Live SID: the model, the key map, the layout and device rules, the
-device-type interface and the message contract the UI shares with the playback and storage
-processes. It knows no DOM, no Electron and no make of hardware.
+device-type interface, the set being performed and the message contract the UI shares with the
+playback and storage processes. It knows no DOM, no Electron and no make of hardware.
 
 ## How it works
 
-The public surface is `src/index.ts`. `./testing` is a separate subpath (see `package.json`'s
-`exports`), so production code never pulls in a test double.
+The public surface is `src/index.ts`, with subpaths beside it (see `package.json`'s `exports`).
+`./testing` is separate so production code never pulls in a test double. `./set` and `./session`
+hold the set and the session: the root re-exports nothing of either, though `AppCore.session` carries
+the session's type.
 
 - `model/` — the stored records and their defaults, and `normalizeSnapshot`, the one reader of
   whatever storage held.
@@ -17,11 +19,22 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
   so what is indexed and what is queried fold alike. `ALL_NODE` is the whole collection: a node but
   not a grouping, so `GroupingId`, `GROUPINGS` and the Library settings do not hold it.
 - `layout/`, `keys/`, `devices/` — pure rules over those records. No timers, no I/O.
-- `messages/` — the message unions both processes speak, `Link`, and the adapters from a real port.
-- `player/` — `PlayerState`, and the rules over it: `playerDevice` (which device plays), `playability`
+- `messages/` — the message unions both processes speak, `Link`, the adapters from a real port and
+  `readPlaybackInbound`, the door playback checks a message with.
+- `player/` — `PlayerState`, and the rules over it: `playerStateOf` (the Developer player, read from
+  its deck in the engine's state), `playerDevice` (which device plays), `playability`
   (the reasons a device cannot play a tune), `playRefusal` (an unreadable file, else `playability`) and
   `NO_PLAYER_DEVICE`.
-- `core/` — `createAppCore`, the model and its choices behind `getSnapshot`/`subscribe`.
+- `core/` — `createAppCore`, the model and its choices behind `getSnapshot`/`subscribe`. It makes
+  the one session, fetches its tunes from storage and passes on what it asks of the page.
+- `set/` — the set as plain data, and the pure rules over it: edits, selection, history, launching
+  and what a change means to the sound.
+- `session/` — `createSession`, the set being performed, behind its own `getSnapshot`/`subscribe`;
+  `faces.ts` and `menus.ts` work out how things stand from its snapshot.
+- `controls/` — what every control on screen is called, and reading a name back.
+- `engine/` — the performance engine's contract: its plain-data commands and reports, the rules over
+  them, `readEngineCommand` (the door's check of a command), `createEngineClient`, the app core's end
+  of the link, and `connectEngineClient`, which puts one on a `Link`.
 
 ## Conventions
 
@@ -42,9 +55,11 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
 
 - **The snapshot is replaced, never mutated.** A UI reads it by identity. Mutating a record in place
   re-renders nothing.
-- **Activity, timing and the player's position never touch the snapshot.** They arrive too often to
-  re-render the app; a change that routes them through `commit` makes the UI redraw on every frame.
-  Only `player-state` is committed.
+- **Activity, timing, progress and the player's position never touch the snapshot.** They arrive too
+  often to re-render the app; a change that routes them through `commit` makes the UI redraw on every
+  frame.
+- **The engine's state changes many times a second while a mix runs.** Only `player` and
+  `busyDevices` come from it into the snapshot, compared by value: commit nothing when neither moved.
 - **`playRefusal` is the one rule for whether a tune may play.** The row dimming, the player card and
   `AppCore.play()` all read it: an unreadable file is refused with or without a device, and
   everything else by `playability`, which judges chip count and FM only. With no device `playability`
@@ -60,7 +75,28 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
 - **Panel limits have one home.** `PANEL_LIMITS` in `model/defaults.ts`. The UI reads them from
   here rather than restating drag limits.
 
+- **Engine reports are in the present tense, and `createEngineClient` keeps identity.** What did not
+  change is the same object, so a consumer may compare by reference. Mutating one, or rebuilding it
+  on the way through, breaks that.
+
+- **What plays never reaches the arrangement.** What plays and waits is only ever read from the
+  session's `engine`; the one thing the set takes from playback is the BPM. Writing a report into the
+  arrangement would make an undo step of it and send it back to the engine.
+- **One edit is one `arrange`, taken from the difference between two arrangements** (`soundChange`).
+  Telling the engine what a gesture meant, beside that, lets an edit, its undo and its redo part.
+- **The engine answers late.** Never decide what an edit means to the sound from what playback last
+  said is playing.
+- **`placedClips` and `isSelected` are kept by identity,** of the arrangement and of the selection.
+  One mutated in place goes on answering what it held before.
+- **Columns count in `openTracks`.** A folded track is no column: a range, a drop or a paste counted
+  in `allTracks` lands beside where it was aimed.
+
 ## When a change here ripples
+
+- **Changed a type in `engine/types.ts`, or `Device`?** The door check drops a field it does not
+  name, so the field is lost on the way with no compile error, and `apps/playback`'s engine and the
+  session read the same shapes. Update `engine/read-command.ts` or `messages/read-inbound.ts`, then run
+  `pnpm --filter @live-sid/core test` and `pnpm --filter @live-sid/playback test`.
 
 - **Changed a storage message (`StorageInbound`, `StorageOutbound`, `StoredPatch`) or a stored
   record (`Settings`, `Device`, `Layout`, `WindowState`, `StoredSnapshot`)?** `apps/storage`'s
@@ -71,17 +107,39 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
   `StoredPatch`, so update its `storage-client.ts` and `window.ts` too. Detail:
   [`apps/storage/AGENTS.md`](../storage/AGENTS.md).
 
-- **Changed a collection message (`add-folder`, `remove-source`, `tree`, `rows`, `subtunes` and their
-  results, `sources`, `collection-changed`) or a `collection/` record?** `apps/storage` has to serve
+- **Changed the set document (`set/types.ts`)?** It is versioned plain data, made to be saved and
+  shared, and the session, controls and faces read it, so a set made before the change is read as the
+  new shape with no compile error. Raise `SET_VERSION` when an old one would read differently, and run
+  `pnpm --filter @live-sid/core test`.
+
+- **Changed `COLOR_COUNT`, `COLOR_HUES` or `FACTORY_COLORS` (`set/defaults.ts`)?** They are places
+  among the design system's swatches, which core does not import: a count the kit does not paint
+  leaves a clip with no color. Match `apps/design-system`'s `tokens/swatches.ts` and run
+  `pnpm --filter @live-sid/ui test`. Detail:
+  [`apps/design-system/AGENTS.md`](../design-system/AGENTS.md).
+
+- **Changed `SessionSnapshot` or `Session`?** The page draws from the one and acts through the other,
+  by identity, through `AppCore.session`; a renamed member compiles here and breaks the renderer.
+  Rebuild core, then run `pnpm --filter @live-sid/ui typecheck` and `test`. Detail:
+  [`apps/ui/AGENTS.md`](../ui/AGENTS.md).
+
+- **Changed a control name (`controls/`)?** A name is what a control is held by, by the page and by a
+  MIDI mapping, and `session.use` ignores one it cannot read: a renamed control does nothing, with no
+  error. Keep old names readable, and run core's tests and `apps/ui`'s.
+
+- **Changed a collection message (`add-folder`, `remove-source`, `tree`, `rows`, `subtunes`,
+  `tune-bytes` and their results, `sources`, `collection-changed`) or a `collection/` record?** `apps/storage` has to serve
   the requests and send the broadcasts: its handler ignores a kind it does not know, so an
   unhandled one compiles and then simply times out after 5 s in the app core. A request's reply
-  carries its `id`; the two broadcasts carry none, and `onStorageMessage` checks the kind before it
-  checks `id`. Keep every record structured-cloneable. Detail: [`apps/storage/AGENTS.md`](../storage/AGENTS.md).
+  carries its `id`, and reaches its request only if `onStorageMessage` lists its kind; the two
+  broadcasts carry none, and it checks their kind before it checks `id`. `tune-bytes-result` with
+  `null` bytes is an answer, not a failure: no place holds the file. Keep every record structured-cloneable. Detail: [`apps/storage/AGENTS.md`](../storage/AGENTS.md).
 
 - **Changed a playback message (`PlaybackInbound`, `PlaybackOutbound`, `DeviceStateEntry`,
-  `TimingSnapshot`, `PlayerState`) or `DeviceType`?** `apps/playback`'s host speaks those shapes to every linked
+  `TimingSnapshot`) or `DeviceType`?** `apps/playback`'s host speaks those shapes to every linked
   UI and builds its device types from `DeviceType`, so a renamed field compiles in the host and
-  then plays wrong or goes unseen by the UI. Update the host and run
+  then plays wrong or goes unseen by the UI. A new inbound kind or field also has to pass
+  `messages/read-inbound.ts`. Update the host and run
   `pnpm --filter @live-sid/playback test`. Detail: [`apps/playback/AGENTS.md`](../playback/AGENTS.md).
 
 - **Changed `ShellBridge`?** `apps/desktop/src/preload.cts` implements it and the UI calls it through
@@ -93,6 +151,10 @@ The public surface is `src/index.ts`. `./testing` is a separate subpath (see `pa
   method; a renamed field or method compiles here and breaks the renderer, or the reverse when the UI
   is written against a stale type. Rebuild core, then run `pnpm --filter @live-sid/ui typecheck` and
   `test`. Detail: [`apps/ui/AGENTS.md`](../ui/AGENTS.md).
+
+- **Changed what the app core sends playback?** `apps/playback`'s `host.engine.spec.ts` drives the
+  host through a real app core, and what it hears includes the set's decks. Rebuild core and run
+  `pnpm --filter @live-sid/playback test`.
 
 ## Commands
 

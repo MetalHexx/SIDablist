@@ -7,13 +7,23 @@ import { createClockStats, milliseconds, type ClockStats } from '@sidablist/core
  */
 export const LATE_AFTER_MS = 5;
 
+/** A release due this long after the one before it begins a new stream: a silence, not a gap. */
+export const STREAM_BREAK_MS = 250;
+
+/** What one port's releases say. */
+export type PortTiming = Pick<
+  TimingSnapshot,
+  'jitterMs' | 'worstGapMs' | 'lateFrames' | 'driftMs' | 'released'
+>;
+
 export interface TimingMeter {
   /**
    * Takes one release, both times on the same timeline. Returns whether it was late. A release
    * whose frame fell due before the stream's first release is the deck's start and is not measured.
+   * A silence of `STREAM_BREAK_MS` starts a new stream; the counts stay.
    */
   record(timestampMs: number, releasedAtMs: number): boolean;
-  snapshot(): TimingSnapshot;
+  snapshot(): PortTiming;
   reset(): void;
 }
 
@@ -37,7 +47,10 @@ export function createTimingMeter({
   let released: number;
   let measured: number;
   let lateFrames: number;
-  let lastReleasedAtMs: number;
+  /** When the stream's last measured release was; null before its first. */
+  let lastReleasedAtMs: number | null;
+  /** The timestamp of the last release, measured or not. */
+  let lastTimestampMs: number | null;
   let streamStartMs: number | null;
   let lowestLatenessMs: number;
   let latestLatenessMs: number;
@@ -48,7 +61,8 @@ export function createTimingMeter({
     released = 0;
     measured = 0;
     lateFrames = 0;
-    lastReleasedAtMs = 0;
+    lastReleasedAtMs = null;
+    lastTimestampMs = null;
     streamStartMs = null;
     lowestLatenessMs = Number.POSITIVE_INFINITY;
     latestLatenessMs = 0;
@@ -58,10 +72,17 @@ export function createTimingMeter({
   return {
     record(timestampMs, releasedAtMs) {
       released++;
+      if (lastTimestampMs !== null && timestampMs - lastTimestampMs > STREAM_BREAK_MS) {
+        streamStartMs = null;
+        lastReleasedAtMs = null;
+      }
+      lastTimestampMs = timestampMs;
       streamStartMs ??= releasedAtMs;
       if (timestampMs < streamStartMs) return false;
       const latenessMs = releasedAtMs - timestampMs;
-      if (measured > 0) stats.recordGap(milliseconds(releasedAtMs - lastReleasedAtMs));
+      if (lastReleasedAtMs !== null) {
+        stats.recordGap(milliseconds(releasedAtMs - lastReleasedAtMs));
+      }
       measured++;
       lastReleasedAtMs = releasedAtMs;
       latestLatenessMs = latenessMs;

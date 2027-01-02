@@ -1,0 +1,12 @@
+{
+  // The main path's guard: the same sources typechecked with no DOM lib, and without the testing
+  // helpers and the specs. A main-path file that names `setTimeout`, `performance` or `window`
+  // fails here.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "noEmit": true
+  },
+  "include": ["src"],
+  "exclude": ["src/testing/**", "src/**/*.spec.ts"]
+}

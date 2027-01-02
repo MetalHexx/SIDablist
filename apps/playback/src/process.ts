@@ -1,4 +1,4 @@
-import { constants, setPriority } from 'node:os';
+import { availableParallelism, constants, setPriority } from 'node:os';
 import {
   connectPeerOf,
   linkFromEmitterPort,
@@ -16,13 +16,13 @@ import {
   type FakeOutput,
   type MidiSystem,
 } from '@sidablist/node-midi';
-import { createWorkerAnalysis } from './analysis/worker-analysis.js';
 import { createPlaybackHost } from './host.js';
 import { createNodeTime } from './runtime/node-time.js';
 import { createNodeWake } from './runtime/node-wake.js';
 import { stall } from './runtime/stall.js';
 import { nodeTimers } from './runtime/timers.js';
 import { createStorageLink } from './storage-link.js';
+import { createWorkPool } from './work/work-pool.js';
 
 /** The utility process's entry. Electron's `process.parentPort` is the only way in and out. */
 
@@ -79,10 +79,12 @@ if (!binding.loaded)
 
 /**
  * A file of its own beside this one (`dist/`, and `bundle/` when packaged): the bundle emits it as
- * the entry `analysis.worker`. The thread starts on first use.
+ * the entry `analysis.worker`. Its threads take this process's priority, raised above.
  */
-const analysis = createWorkerAnalysis({
+const work = createWorkPool({
   workerUrl: new URL('./analysis.worker.js', import.meta.url),
+  cores: availableParallelism(),
+  log,
 });
 
 const fake = fakeOutputs();
@@ -90,11 +92,12 @@ const host = createPlaybackHost({
   midi: fake === null ? native : createFakeMidiSystem(fake, { log }),
   time,
   wake: createNodeWake(),
-  playerWake: createNodeWake(),
+  engineWake: createNodeWake(),
   stall,
   timers: nodeTimers,
+  cpuUsage: () => process.cpuUsage(),
   log,
-  analysis,
+  work,
 });
 
 /** Opens a release thread on a throwaway fake output and closes it: the worker file resolves from here. */
@@ -111,7 +114,7 @@ async function workerRuns(): Promise<boolean> {
 
 async function smoke(): Promise<void> {
   const worker = await workerRuns();
-  const analysisAlive = await analysis.ping();
+  const analysisAlive = await work.ping();
   if (!analysisAlive) log.error('the analysis worker did not answer');
   const outputs = native.listOutputs().length;
   parentPort?.postMessage({

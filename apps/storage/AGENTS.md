@@ -36,7 +36,8 @@ owns no opinion about what a valid settings record is.
 - `src/collection/` — `createCollection` (sources, one job chain per source, status, change events),
   `catch-up.ts` (walk a source and reconcile it with the tables), `reader.ts` (the batched read job),
   `tables.ts` (every statement on the collection's tables) and `serveCollection` (`add-folder`,
-  `remove-source`, and the `sources` and `collection-changed` broadcasts). `remove-at-once.ts` is the
+  `remove-source`, `tune-bytes`, which reads the file on this thread, and the `sources` and
+  `collection-changed` broadcasts). `remove-at-once.ts` is the
   one-transaction removal and the rule for using it, `removal-worker.ts` the client of the thread that
   runs it, and `slices.ts` the time slicing and `WriteTurns`, who may write when.
 - `src/hvsc/` — HVSC's documents: `detect.ts` (HVSC roots beneath and above a source, by their

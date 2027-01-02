@@ -1,3 +1,4 @@
+import type { HeldGrid } from '@sidablist/analysis';
 import type { ActiveLoop, JumpSettings, PlayerSnapshot } from '@sidablist/core';
 import type { Grid, JumpTarget } from '../messages/commands.js';
 import { SETTING_SLOTS } from '../messages/setting-table.js';
@@ -23,15 +24,17 @@ export const SPEED = 3;
 export const NUDGE = 4;
 export const JUMP = 5;
 export const LAST_POSITION = 6;
+/** How often the playhead has gone back since the tune came in: the laps of a tune that loops. */
+export const LAP = 7;
 /** The hand's doubles: where it anchors the record, where the last tick left the position, how far it moved, the release speed, the grip, the rate. */
-export const HAND_ANCHOR = 7;
-export const HAND_EXPECTED = 8;
-export const HAND_TRAVEL = 9;
-export const HAND_RELEASE_SPEED = 10;
-export const HAND_GRIP = 11;
-export const HAND_RATE = 12;
+export const HAND_ANCHOR = 8;
+export const HAND_EXPECTED = 9;
+export const HAND_TRAVEL = 10;
+export const HAND_RELEASE_SPEED = 11;
+export const HAND_GRIP = 12;
+export const HAND_RATE = 13;
 /** Where the slip departures' doubles begin: `SLIP_DEPARTURES` runs of `SLIP_CELL_STRIDE`. */
-export const SLIP_CELLS_AT = 13;
+export const SLIP_CELLS_AT = 14;
 const SLIP_DEPARTURES = 2;
 export const SLIP_CELL_STRIDE = 5;
 /** The live loop's doubles; each holds `NaN` while it has nothing to say. */
@@ -40,7 +43,28 @@ const LIVE_END = LIVE_START + 1;
 const LIVE_LAP_PHASE = LIVE_END + 1;
 const LIVE_PENDING_END = LIVE_LAP_PHASE + 1;
 const LIVE_SIZE = LIVE_PENDING_END + 1;
-const CELL_COUNT = LIVE_SIZE + 1;
+/** The clock beat and the tick a paced deck counts its due times from. */
+export const PACE_ANCHOR_BEAT = LIVE_SIZE + 1;
+export const PACE_ANCHOR_TICK = PACE_ANCHOR_BEAT + 1;
+/** The clock beats one tick takes; 0 while no clock paces the deck. */
+export const PACE_STEP = PACE_ANCHOR_TICK + 1;
+/** 1 while the deck is told to follow, held at a limit or not. */
+export const PACE_FOLLOWING = PACE_STEP + 1;
+/** 1 while an align is owed. */
+export const PACE_ALIGN_DUE = PACE_FOLLOWING + 1;
+/** 1 while the deck holds the tempo and not the beat. */
+export const PACE_HOLD_TEMPO = PACE_ALIGN_DUE + 1;
+/** The clock's beats to one of the tune's. */
+export const PACE_RATIO = PACE_HOLD_TEMPO + 1;
+/** The clock's tempo and the tune's own µs between play calls that the deck's speed was last set from. */
+export const PACE_BPM = PACE_RATIO + 1;
+export const PACE_INTERVAL_US = PACE_BPM + 1;
+/** What the last play call cost, which the engine does not save. */
+export const PACE_CYCLES = PACE_INTERVAL_US + 1;
+/** The clock's map the anchor was made in, and how far the clock's beats had been moved by then. */
+export const PACE_MAP = PACE_CYCLES + 1;
+export const PACE_SHIFT = PACE_MAP + 1;
+const CELL_COUNT = PACE_SHIFT + 1;
 
 /** Slots in `DeckState.ints`. */
 const STREAM = 0;
@@ -87,6 +111,7 @@ export interface DeckStateImage {
   readonly loopSettings: Float64Array;
   readonly tapMarks: Float64Array;
   grid: Grid | null;
+  paceGrid: HeldGrid | null;
   snapshot: PlayerSnapshot | null;
   varispeed: boolean;
   queued: JumpTarget | null;
@@ -113,7 +138,7 @@ export interface DeckStateImage {
  *   aside, untouched, in the main list). Targets and settings are held by reference:
  *   a command is immutable, and a save allocates nothing;
  * - what the between-tick logic compares against: the engine snapshot last read (by identity), the
- *   hand-offs landed, the playhead last seen;
+ *   hand-offs landed, the playhead last seen and the laps counted from it;
  * - the hand: its state, anchor, the position it expects, travel, samples with their count and head,
  *   release speed, grip, rate and whether the throw has started. The rate source runs inside the
  *   tick and changes these, so a rewind replays it from the numbers the slot holds;
@@ -123,11 +148,14 @@ export interface DeckStateImage {
  *   (kind, queued, the lap it returns into, the count it left) so a save copies and builds nothing;
  * - the grid the deck plays on, by reference (a load's and a fit's are immutable), and the run of
  *   taps: the positions its taps marked, oldest first, and how many;
+ * - the pace (see `DeckPace`): the anchor and step its due times come from, what it was told, the
+ *   grid it follows on (by reference) and what it last saw;
  * - whether the slot was saved in varispeed, which decides whether a restore into a paused engine
  *   is allowed.
  *
  * Out on purpose, because a rewind must not undo it: `timing`, the command log, the fixed ready
- * landings, the events queued and the targets the host declared. A field added here later joins
+ * landings, the events queued, the targets the host declared and the pace's count of its clock's
+ * changes, which a restore uses to bring a saved anchor up to date. A field added here later joins
  * `cells`/`ints` and both copy methods; one left out restores almost exactly and breaks one
  * playing state much later.
  */
@@ -145,6 +173,8 @@ export class DeckState implements Saveable<DeckStateImage> {
   readonly tapMarks = new Float64Array(TAP_RUN_CAPACITY);
   /** The beat grid in force: the load's, or the latest a run of taps fitted. */
   grid: Grid | null = null;
+  /** The beat grid the deck follows a clock on; null for none. */
+  paceGrid: HeldGrid | null = null;
   /** The engine snapshot the between-tick logic last read. */
   snapshot: PlayerSnapshot | null = null;
   varispeed = false;
@@ -169,6 +199,7 @@ export class DeckState implements Saveable<DeckStateImage> {
     this.cells[LIVE_LAP_PHASE] = Number.NaN;
     this.cells[LIVE_PENDING_END] = Number.NaN;
     this.cells[LIVE_SIZE] = Number.NaN;
+    this.cells[PACE_RATIO] = 1;
     this.ints[WAITING_FRAME] = NOT_WAITING;
     this.ints[WAITING_SEQ] = NOT_WAITING;
     homeList(this.mainSettings);
@@ -360,6 +391,7 @@ export class DeckState implements Saveable<DeckStateImage> {
       loopSettings: new Float64Array(SETTING_SLOTS),
       tapMarks: new Float64Array(TAP_RUN_CAPACITY),
       grid: null,
+      paceGrid: null,
       snapshot: null,
       varispeed: false,
       queued: null,
@@ -380,6 +412,7 @@ export class DeckState implements Saveable<DeckStateImage> {
     target.loopSettings.set(this.loopSettings);
     target.tapMarks.set(this.tapMarks);
     target.grid = this.grid;
+    target.paceGrid = this.paceGrid;
     target.snapshot = this.snapshot;
     target.varispeed = this.varispeed;
     target.queued = this.queued;
@@ -399,6 +432,7 @@ export class DeckState implements Saveable<DeckStateImage> {
     this.loopSettings.set(source.loopSettings);
     this.tapMarks.set(source.tapMarks);
     this.grid = source.grid;
+    this.paceGrid = source.paceGrid;
     this.snapshot = source.snapshot;
     this.varispeed = source.varispeed;
     this.queued = source.queued;

@@ -1,6 +1,9 @@
 import type { ChipModel, Clock, Device, DeviceId } from '../model/types.js';
 import type { DeviceEntry } from './device-type.js';
 
+/** The longest name a device may have, here and at playback's door. */
+export const MAX_DEVICE_NAME = 200;
+
 export interface DevicePatch {
   readonly name?: string;
   readonly type?: string | null;
@@ -31,13 +34,17 @@ export function switchOutput(
   return devices.map((d, i) => (i === index ? { ...d, on } : d));
 }
 
-/** Refuses a chip list outside 1-3 and an empty name, returning the list unchanged. */
+/**
+ * Refuses a chip list outside 1-3 and a name that is empty or over `MAX_DEVICE_NAME`, returning the
+ * list unchanged.
+ */
 export function updateDevice(
   devices: readonly Device[],
   id: DeviceId,
   patch: DevicePatch,
 ): readonly Device[] {
-  if (patch.name !== undefined && patch.name.trim() === '') return devices;
+  if (patch.name !== undefined && (patch.name.trim() === '' || patch.name.length > MAX_DEVICE_NAME))
+    return devices;
   if (patch.chips !== undefined && (patch.chips.length < 1 || patch.chips.length > 3))
     return devices;
   if (!devices.some((d) => d.id === id)) return devices;

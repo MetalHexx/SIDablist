@@ -19,6 +19,7 @@
     args: {
       device: DEVICE,
       state: 'available',
+      busy: false,
       deviceTypes: [{ id: 'teensyrom', label: 'TeensyROM' }],
       test: null,
       onupdate: fn(),
@@ -122,6 +123,14 @@
 <Story
   name="In use"
   args={{ state: 'in-use' }}
+  play={async ({ canvas }) => {
+    await expect(canvas.getByRole('button', { name: 'Test' })).toBeDisabled();
+  }}
+/>
+
+<Story
+  name="Test, device busy"
+  args={{ busy: true }}
   play={async ({ canvas }) => {
     await expect(canvas.getByRole('button', { name: 'Test' })).toBeDisabled();
   }}

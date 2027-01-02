@@ -1,6 +1,8 @@
 import { flushSync } from 'svelte';
 import { describe, expect, it } from 'vitest';
 import {
+  ALL_VOICES,
+  IDLE_ENGINE,
   createAppCore,
   type AppCore,
   type PlaybackInbound,
@@ -77,7 +79,17 @@ describe('createCoreState', () => {
     end.send({ kind: 'activity', frames: 4 });
     end.send({
       kind: 'timing',
-      timing: { jitterMs: 0, worstGapMs: 0, lateFrames: 3, driftMs: 0, released: 0 },
+      timing: {
+        jitterMs: 0,
+        worstGapMs: 0,
+        lateFrames: 3,
+        driftMs: 0,
+        released: 0,
+        launches: 0,
+        worstLaunchMs: 0,
+        worstLaunchFrames: 0,
+        cores: 0,
+      },
     });
     await drain();
     expect(adapter?.activity).toBe(1);
@@ -95,16 +107,40 @@ describe('createCoreState', () => {
       adapter = createCoreState(core);
       flushSync();
     });
-    const player = async (status: 'starting' | 'playing' | 'stopped') => {
-      end.send({
-        kind: 'player-state',
-        state: { status, sidHash: 'a', subtune: 1, device: 'd1', reason: null },
-      });
+    const player = async (status: 'starting' | 'playing') => {
+      const clip = {
+        id: 'player',
+        tune: { sidHash: 'a', subtune: 1 },
+        voices: ALL_VOICES,
+        ratio: null,
+      };
+      const deck = {
+        id: 'player',
+        device: 'd1',
+        borrows: true,
+        output: 'ready' as const,
+        clips:
+          status === 'playing'
+            ? [{ ...clip, status: 'playing' as const, playsAt: 'normal' as const }]
+            : [],
+        waiting: status === 'starting' ? [{ ...clip, until: 'ready' as const }] : [],
+        bpm: null,
+        onBeat: true,
+        can: { sync: true, lead: false, halve: false, double: false },
+        failure: null,
+        held: null,
+      };
+      end.send({ kind: 'engine-state', state: { ...IDLE_ENGINE, decks: [deck] } });
       await drain();
     };
 
     await player('playing');
-    end.send({ kind: 'player-position', elapsedMs: 9000 });
+    end.send({
+      kind: 'engine-progress',
+      progress: {
+        clips: [{ deck: 'player', clip: 'player', position: 450, lap: 0, framesPerMs: 0.05 }],
+      },
+    });
     await drain();
     core.setView('dj');
     expect(adapter?.elapsedMs).toBe(9000);

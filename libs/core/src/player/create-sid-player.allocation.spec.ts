@@ -79,6 +79,17 @@ describe('the frame path', { timeout: LONG_RUN_MS }, () => {
     expect(landings()).toBeGreaterThan(before);
   });
 
+  it('allocates nothing over a silent run across laps', async () => {
+    const { player, run } = await playing(counterTune());
+    run(200);
+    player.setActiveLoop({ startFrame: frames(100), endFrame: frames(150.5), lapPhase: 0 });
+    await settled();
+
+    await expectNoAllocation(() => {
+      player.runSilently(FRAMES);
+    });
+  });
+
   it('allocates nothing with the hand on the record', async () => {
     const file = counterTune();
     const { player, run } = await playing(file);

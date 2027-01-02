@@ -1,5 +1,9 @@
 <script lang="ts">
-  import Button, { type ButtonSize, type ButtonVariant } from '../button/Button.svelte';
+  import Button, {
+    type ButtonFill,
+    type ButtonSize,
+    type ButtonVariant,
+  } from '../button/Button.svelte';
   import Icon, { type IconName } from '../icon/Icon.svelte';
   import Tooltip from '../tooltip/Tooltip.svelte';
 
@@ -13,7 +17,13 @@
     tooltip?: string;
     disabled?: boolean;
     pressed?: boolean;
+    /** On a pressed `toggle`: it is on, but not taking full effect. */
+    dimmed?: boolean;
+    fill?: ButtonFill;
+    tabindex?: number;
     onclick?: (event: MouseEvent) => void;
+    /** Any `data-*` attribute is set on the button. */
+    [attribute: `data-${string}`]: unknown;
   }
 
   let { label, icon, variant = 'ghost', size = 'icon', tooltip, ...rest }: Props = $props();

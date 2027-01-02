@@ -12,14 +12,14 @@ export interface PlayerCardView {
 
 /** The Developer panel's player: the Browser's selection, its text and what may play. */
 export function playerCard(
-  snapshot: Pick<AppSnapshot, 'selection' | 'player' | 'devices' | 'states'>,
+  snapshot: Pick<AppSnapshot, 'selection' | 'player' | 'devices' | 'states' | 'busyDevices'>,
   elapsedMs: number | null,
 ): PlayerCardView {
   const { selection, player } = snapshot;
   // A failure belongs to the tune that failed: against any other selection the player is stopped.
   const status =
     player.status === 'failed' && player.sidHash !== selection?.sidHash ? 'stopped' : player.status;
-  const device = playerDevice(snapshot.devices, snapshot.states);
+  const device = playerDevice(snapshot.devices, snapshot.states, snapshot.busyDevices);
   const active = status === 'playing' || status === 'starting';
   // Not `playerDevice`: the first available device may no longer be the one the player started on.
   const playingOn = snapshot.devices.find((d) => d.id === player.device)?.name ?? '';
