@@ -280,7 +280,7 @@ describe('pause, restart and stop', () => {
     expect(held).toMatchObject({ framesPerMs: 0 });
     expect(Math.abs((held?.position ?? 0) - before)).toBeLessThan(3);
 
-    rig.send({ kind: 'resume', deck: 'deck-1' });
+    rig.send({ kind: 'resume', deck: 'deck-1', wait: 1 });
     await rig.run(1000);
 
     expect(rig.playing(1)).toEqual(['a']);
@@ -312,23 +312,74 @@ describe('pause, restart and stop', () => {
     await rig.run(200);
     expect(rig.deck(1).clips.map((clip) => clip.status)).toEqual(['paused']);
 
-    rig.send({ kind: 'resume', deck: 'deck-1' });
+    rig.send({ kind: 'resume', deck: 'deck-1', wait: 1 });
     await rig.run(700);
 
     expect(rig.playing(1)).toEqual(['a']);
     expect(progressOf('a')?.position).toBeLessThan(36);
   });
 
+  /** Pauses `a` and sends it back to its start, then goes on to `offMs` from a beat of `b`. */
+  async function sentBackNear(offMs: number): Promise<{ beatAtMs: number; beatMs: number }> {
+    rig.send({ kind: 'pause', deck: 'deck-1' });
+    await rig.run(200);
+    rig.send({ kind: 'restart', deck: 'deck-1' });
+    await rig.run(1000);
+    const beats = rig.chip(2).onsets();
+    const beatMs = beats[beats.length - 1].atMs - beats[beats.length - 2].atMs;
+    const last = beats.filter(({ atMs }) => atMs <= rig.time.ms).at(-1)?.atMs ?? 0;
+    const beatAtMs = last + 2 * beatMs;
+    while (rig.time.ms + 10 <= beatAtMs + offMs) await rig.run(10);
+    return { beatAtMs, beatMs };
+  }
+
+  const struckFrom = (fromMs: number): number =>
+    rig
+      .chip(1)
+      .onsets()
+      .find(({ atMs }) => atMs >= fromMs)?.atMs ?? Number.NaN;
+
+  it.each([-90, -40])(
+    'sent back to its start, comes in with no wait on the beat %d ms off',
+    async (offMs) => {
+      const { beatAtMs } = await sentBackNear(offMs);
+      const pressedMs = rig.time.ms;
+
+      rig.send({ kind: 'resume', deck: 'deck-1', wait: 0 });
+      await rig.run(1000);
+
+      expect(Math.abs(struckFrom(pressedMs) - beatAtMs)).toBeLessThan(FRAME_MS);
+      expect(rig.playing(1)).toEqual(['a']);
+    },
+  );
+
+  it('sent back to its start, waits for its line as a launch does', async () => {
+    const { beatAtMs, beatMs } = await sentBackNear(-200);
+    const pressedMs = rig.time.ms;
+
+    rig.send({ kind: 'resume', deck: 'deck-1', wait: 16 });
+    await rig.run(30);
+    expect(waiting(1)).toEqual([['a', 'line']]);
+    await rig.run(16 * beatMs + 500);
+
+    const struckMs = struckFrom(pressedMs);
+    expect(rig.starts.at(-1)?.lineAtMs).toBeCloseTo(struckMs, 0);
+    // Both began on beat 0 of the mix.
+    const beat = (struckMs - rig.chip(2).onsets()[0].atMs) / beatMs;
+    expect(Math.abs(beat - 16 * Math.round(beat / 16))).toBeLessThan(0.05);
+    expect(struckMs).toBeGreaterThan(beatAtMs + beatMs);
+  });
+
   it('still starts from the top when a resume after a restart is cancelled', async () => {
     await rig.run(1000);
     rig.send({ kind: 'pause', deck: 'deck-1' });
     rig.send({ kind: 'restart', deck: 'deck-1' });
-    rig.send({ kind: 'resume', deck: 'deck-1' });
+    rig.send({ kind: 'resume', deck: 'deck-1', wait: 1 });
     rig.send({ kind: 'cancel', deck: 'deck-1' });
     await rig.run(700);
     expect(progressOf('a')).toMatchObject({ position: 0, framesPerMs: 0 });
 
-    rig.send({ kind: 'resume', deck: 'deck-1' });
+    rig.send({ kind: 'resume', deck: 'deck-1', wait: 1 });
     await rig.run(700);
 
     expect(rig.playing(1)).toEqual(['a']);
@@ -342,6 +393,24 @@ describe('pause, restart and stop', () => {
 
     expect(rig.deck(1).clips.map((clip) => clip.status)).toEqual(['paused']);
     expect(rig.mark(1)).toBeNull();
+  });
+
+  it('holds the clip a stopped deck played last, at its start, until it leaves the deck', async () => {
+    expect(rig.deck(1).held).toBeNull();
+    rig.send({ kind: 'stop', deck: 'deck-1' });
+    await rig.run(500);
+    expect(rig.deck(1)).toMatchObject({ clips: [], held: 'a' });
+    expect(progressOf('a')).toMatchObject({ position: 0, lap: 0, framesPerMs: 0 });
+
+    rig.launch(0, [1, clipC]);
+    await rig.run(1000);
+    rig.send({ kind: 'stop', deck: 'deck-1' });
+    await rig.run(500);
+    expect(rig.deck(1).held).toBe('c');
+
+    rig.arrange(THREE, [move('c', 3), move('b', 3)]);
+    await rig.run(500);
+    expect([rig.deck(1).held, rig.deck(2).held, rig.playing(3)]).toEqual([null, null, ['b']]);
   });
 
   it('stops every deck, and what waits starts nothing', async () => {
@@ -410,7 +479,7 @@ describe('what Play brings back', () => {
     rig.send({ kind: 'pause', deck: 'deck-1' });
     await rig.run(200);
     rig.send({ kind: 'restart', deck: 'deck-1' });
-    rig.send({ kind: 'resume', deck: 'deck-1' });
+    rig.send({ kind: 'resume', deck: 'deck-1', wait: 1 });
     await rig.run(2000);
     const before = progressOf('a')?.position ?? 0;
     rig.send({ kind: 'stop', deck: null });

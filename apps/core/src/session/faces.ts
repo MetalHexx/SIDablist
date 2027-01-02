@@ -55,9 +55,9 @@ export interface DeviceChoice {
 
 export interface DeckFace {
   readonly output: 'none' | 'missing' | 'ready';
-  /** What it plays or is paused on. */
+  /** What it plays or is paused on, or else the clip it played last, stopped. */
   readonly clips: readonly SetClip[];
-  readonly status: 'empty' | 'playing' | 'paused';
+  readonly status: 'empty' | 'playing' | 'paused' | 'stopped';
   /** What waits to start. */
   readonly next: readonly SetClip[];
   readonly bpm: number | null;
@@ -186,6 +186,13 @@ export function deviceChoices(snapshot: SessionSnapshot, deck: SetDeck): readonl
   return [choice(own.id, deviceOf(snapshot, deck)?.name ?? own.name, true), ...on];
 }
 
+/** The clip the deck played last and still holds, stopped; null while it plays, is paused or holds none. */
+export function heldClip(snapshot: SessionSnapshot, deck: SetDeck): SetClip | null {
+  const id = snapshot.engine.decks.find((d) => d.id === deck.id)?.held ?? null;
+  const placed = id === null ? undefined : placedClips(snapshot.set.arranged).get(id);
+  return placed?.deck === deck.id ? placed.clip : null;
+}
+
 export function deckFace(snapshot: SessionSnapshot, deck: SetDeck): DeckFace {
   const heard = snapshot.engine.decks.find((d) => d.id === deck.id);
   const placed = placedClips(snapshot.set.arranged);
@@ -193,12 +200,15 @@ export function deckFace(snapshot: SessionSnapshot, deck: SetDeck): DeckFace {
   const inSet = (list: readonly { readonly id: string }[]): readonly SetClip[] =>
     list.flatMap(({ id }) => placed.get(id)?.clip ?? []);
   const loaded = heard?.clips ?? [];
+  const held = heldClip(snapshot, deck);
   return {
     output: heard?.output ?? 'none',
-    clips: inSet(loaded),
+    clips: held === null ? inSet(loaded) : [held],
     status:
       loaded.length === 0
-        ? 'empty'
+        ? held === null
+          ? 'empty'
+          : 'stopped'
         : loaded.some((clip) => clip.status === 'playing')
           ? 'playing'
           : 'paused',
@@ -291,11 +301,13 @@ function deckState(
   const heard = snapshot.engine.decks.find((d) => d.id === deck.id);
   const clips = heard?.clips ?? [];
   switch (ref.control) {
-    case 'play':
+    case 'play': {
+      const held = heldClip(snapshot, deck);
       return button(
-        clips.length > 0,
+        clips.length > 0 || (held !== null && mayStart(snapshot, deck, held)),
         clips.some((clip) => clip.status === 'playing'),
       );
+    }
     case 'restart':
       return button(clips.length > 0);
     case 'stop':

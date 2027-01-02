@@ -229,6 +229,22 @@
 
 <Story
   template={stage}
+  name="Stopped"
+  args={{
+    face: { ...PLAYING, status: 'stopped', bpm: null },
+    live: moving('−3:00', '×1', 0),
+    state: states({ ...UNLOADED, play: { on: false } }),
+  }}
+  play={async ({ canvas, args }) => {
+    await expect(canvas.getByText('Commando')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Stop' })).toBeDisabled();
+    await userEvent.click(canvas.getByRole('button', { name: 'Play' }));
+    await expect(args.onuse).toHaveBeenLastCalledWith('play');
+  }}
+/>
+
+<Story
+  template={stage}
   name="Muted"
   args={{ state: states({ ...NOT_LEADING, mute: { on: true } }) }}
   play={async ({ canvas }) => {

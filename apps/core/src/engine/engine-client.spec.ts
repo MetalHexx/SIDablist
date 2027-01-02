@@ -55,6 +55,7 @@ function deckState(id: string, bpm: number): EngineDeckState {
     onBeat: true,
     can: { sync: true, lead: true, halve: false, double: false },
     failure: null,
+    held: null,
   };
 }
 

@@ -100,6 +100,7 @@ const engineDeck = (deck: SetDeck, over: Partial<EngineDeckState> = {}): EngineD
   onBeat: true,
   can: { sync: true, lead: false, halve: false, double: false },
   failure: null,
+  held: null,
   ...over,
 });
 
@@ -276,6 +277,20 @@ describe('deckFace', () => {
       next: [y],
       offBeat: true,
     });
+  });
+
+  it('keeps the clip it played last once stopped, while that is still on the deck', () => {
+    const { snapshot, first, x, z } = fixture();
+    const holding = (held: string) => ({
+      ...snapshot,
+      engine: engine([engineDeck(first, { held })]),
+    });
+    expect(deckFace(holding(x.id), first)).toMatchObject({ status: 'stopped', clips: [x] });
+    const play = `deck/${first.id}/play`;
+    expect(controlState(holding(x.id), play)).toMatchObject({ enabled: true, on: false });
+    expect(controlState(holding(x.id), `deck/${first.id}/stop`).enabled).toBe(false);
+    expect(controlState({ ...holding(x.id), states: {} }, play).enabled).toBe(false);
+    expect(deckFace(holding(z.id), first)).toMatchObject({ status: 'empty', clips: [] });
   });
 
   it('offers the switched-on devices, marking one taken and its own one missing', () => {

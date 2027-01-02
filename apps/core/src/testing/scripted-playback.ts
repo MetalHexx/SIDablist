@@ -50,6 +50,7 @@ interface Deck {
   clips: readonly Loaded[];
   waiting: readonly Waiting[];
   failure: EngineDeckState['failure'];
+  held: ClipId | null;
 }
 
 /** A clip that played when anything last did, and where. */
@@ -71,6 +72,7 @@ function isPlaying(deck: Deck): boolean {
 function land(deck: Deck, clip: EngineClip): void {
   const staying = deck.clips.filter((held) => losesVoice([held.clip], clip).length === 0);
   deck.clips = [...staying, { clip, status: 'playing' }];
+  if (!deck.settings.borrows) deck.held = clip.id;
 }
 
 function startWaiting(deck: Deck): void {
@@ -139,6 +141,7 @@ export function createScriptedPlayback(
       borrows: borrows === true,
       output: device === null ? 'none' : hasOutput(deck) ? 'ready' : 'missing',
       clips,
+      held: clips.length > 0 ? null : deck.held,
       waiting: deck.waiting.map(({ clip, until }) => ({ ...clip, until })),
       bpm: beat,
       onBeat: true,
@@ -194,6 +197,7 @@ export function createScriptedPlayback(
     for (const deck of decks) {
       deck.clips = deck.clips.filter(stays);
       deck.waiting = deck.waiting.filter(stays);
+      if (deck.held !== null && gone.includes(deck.held)) deck.held = null;
     }
     lastPlayed = lastPlayed.filter(stays);
 
@@ -203,6 +207,7 @@ export function createScriptedPlayback(
       lastPlayed = lastPlayed.filter((played) => played.clip.id !== id || played.deck === to);
       for (const deck of decks) {
         if (deck.settings.id === to) continue;
+        if (deck.held === id) deck.held = null;
         deck.waiting = deck.waiting.filter((entry) => entry.clip.id !== id);
         const held = deck.clips.find((entry) => entry.clip.id === id);
         if (held === undefined) continue;
@@ -215,7 +220,8 @@ export function createScriptedPlayback(
 
     decks = next.map((settings) => {
       const deck = deckOf(settings.id);
-      if (deck === undefined) return { settings, clips: [], waiting: [], failure: null };
+      if (deck === undefined)
+        return { settings, clips: [], waiting: [], failure: null, held: null };
       deck.settings = settings;
       return deck;
     });

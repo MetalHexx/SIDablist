@@ -112,10 +112,10 @@ export type EngineCommand =
   /** Silent at once, keeping the place last heard. A launch that waits there still waits. Only on a playing deck. */
   | { readonly kind: 'pause'; readonly deck: DeckId }
   /**
-   * A paused deck plays on from its place: beat hold waits for the beat, tempo hold does not. Ignored while another clip
-   * waits there.
+   * A paused deck plays on from its place: beat hold waits for the beat, tempo hold does not. A clip sent back to its
+   * start comes in as a launch of `wait` beats does. Ignored while another clip waits there.
    */
-  | { readonly kind: 'resume'; readonly deck: DeckId }
+  | { readonly kind: 'resume'; readonly deck: DeckId; readonly wait: number }
   /**
    * The clip goes back to its start: on the next beat when the deck is synced and holds the beat, otherwise at once.
    * Paused, it moves and stays paused. Ignored while another clip waits there.
@@ -159,6 +159,11 @@ export interface EngineDeckState {
   readonly output: 'none' | 'missing' | 'ready';
   /** What it plays or is paused on. At most one while every clip uses every voice, but never assume so. */
   readonly clips: readonly EngineClipState[];
+  /**
+   * The clip it played last, kept once that has stopped or ended, until another plays here or it leaves the deck. Null
+   * while `clips` is not empty, and always on a deck that borrows.
+   */
+  readonly held: ClipId | null;
   /**
    * What is about to start. The same clip can be in both lists: launched again from the top, or paused and coming back
    * in. Which playing clips it will end is `losesVoice(clips, it)`, worked out and never reported.

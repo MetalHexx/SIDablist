@@ -393,6 +393,45 @@ describe('the played part', () => {
     expect(h.session.getSnapshot().canUndo).toBe(false);
   });
 
+  it('names its launch wait when a paused clip is played on, from the slot and from the deck', async () => {
+    const h = await live('t1');
+    h.session.use('app/launch-wait', 4);
+    for (const play of ['slot/t1/0/play', 'deck/d1/play'] as const) {
+      h.session.use(play);
+      await drain();
+      const from = h.playback.received.length;
+      h.session.use(play);
+      await drain();
+      expect(h.commands(from)).toEqual([{ kind: 'resume', deck: 'd1', wait: 16 }]);
+    }
+  });
+
+  it('launches the clip a stopped deck holds, until that clip leaves the deck', async () => {
+    const h = await live('t1', 't2');
+    h.session.use('app/launch-wait', 4);
+    h.session.use('deck/d1/stop');
+    await drain();
+    const deck = () => h.session.getSnapshot().engine.decks[0];
+    expect(deck()).toMatchObject({ clips: [], held: 'one' });
+
+    const from = h.playback.received.length;
+    h.session.use('deck/d1/play');
+    await drain();
+    expect(h.commands(from)).toMatchObject([
+      { kind: 'launch', wait: 16, starts: [{ deck: 'd1', clip: { id: 'one' } }] },
+    ]);
+
+    h.session.use('deck/d1/stop');
+    h.session.select({ track: 't1', row: 0 });
+    h.session.act('edit.delete');
+    await drain();
+    expect(deck().held).toBeNull();
+    const after = h.playback.received.length;
+    h.session.use('deck/d1/play');
+    await drain();
+    expect(h.commands(after)).toEqual([]);
+  });
+
   it('takes the BPM playback reports', async () => {
     const h = await live();
     h.playback.say({ bpm: 90 });

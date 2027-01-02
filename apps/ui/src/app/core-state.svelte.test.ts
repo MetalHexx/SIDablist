@@ -128,6 +128,7 @@ describe('createCoreState', () => {
         onBeat: true,
         can: { sync: true, lead: false, halve: false, double: false },
         failure: null,
+        held: null,
       };
       end.send({ kind: 'engine-state', state: { ...IDLE_ENGINE, decks: [deck] } });
       await drain();

@@ -371,16 +371,18 @@ describe('ratio', () => {
       if (follows) follow(rig, 'b');
       await play(rig, 'a', 1, { bpm: 140 });
       await play(rig, 'b', 2, { bpm: 70 });
+      // Past the one gap in which a start behind the beat is brought onto it.
+      await rig.run(HEARD_MS);
       expect(rig.deck('b').ratio).toBe('half');
       expect(rig.deck('b').bpm).toBeCloseTo(70, 6);
-      expect(spacingMs(rig, 'b')).toBeCloseTo(CALL_MS, 6);
+      expect(spacingMs(rig, 'b', 5)).toBeCloseTo(CALL_MS, 6);
 
       lead(rig, 'b');
       await rig.run(HEARD_MS);
 
       expect(rig.picture().leader).toBe('b');
       expect(rig.picture().bpm).toBeCloseTo(140, 6);
-      expect(spacingMs(rig, 'b')).toBeCloseTo(CALL_MS, 6);
+      expect(spacingMs(rig, 'b', 5)).toBeCloseTo(CALL_MS, 6);
       expect(rig.warnings).toEqual([]);
       rig.dispose();
     }

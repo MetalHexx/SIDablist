@@ -353,16 +353,20 @@ class MixDesk implements MixDj {
       const tag = used === null ? slot.tag : used.tag;
       const tune = (from === 'next' ? slot.readied : slot.tune) ?? new TuneTempo(null, null);
       const previous = slot.mix.playing;
-      const { startMs, beat, entry, ratio, line, onLine, lineAtMs } = slot.plan;
+      const { startMs, beat, entry, late, ratio, line, onLine, lineAtMs } = slot.plan;
       // Read before it moves on.
       const comesInAt = from === 'here' ? (previous?.position ?? 0) : entry;
       const started = slot.mix.startAt(from, startMs, entry > 0 ? entry : undefined, (incoming) =>
-        this.tempo.starting(slot, tune, incoming, from, beat, ratio),
+        this.tempo.starting(slot, tune, incoming, from, beat, ratio, late),
       );
       const deck = slot.mix.playing;
       // With nothing taken over and nothing held, the mix deck has said why.
       if (deck === null || tag === null || (from !== 'here' && deck === previous)) return;
-      started.catch((error: unknown) => this.deckFailed(deck, error));
+      // The frames a lookahead holds have gone out by then, its first beat's among them.
+      const landed = late
+        ? started.then(() => this.act(() => this.tempo.catchUp(slot, deck)))
+        : started;
+      landed.catch((error: unknown) => this.deckFailed(deck, error));
       if (used !== null) {
         slot.next = null;
         slot.readied = null;

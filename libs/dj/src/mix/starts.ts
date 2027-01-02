@@ -48,6 +48,8 @@ export class StartPlan {
   beat = Number.NaN;
   /** The tune frame it comes in at; 0 for its top, and for one carried on from where it is held. */
   entry = 0;
+  /** Whether it comes in behind the beat, to be brought onto it once its first beat has sounded. */
+  late = false;
   /** How its tune was counted in planning it; null for one planned with no beat. */
   ratio: TempoRatio | null = null;
   /**
@@ -562,6 +564,7 @@ export class StartDesk<S extends StartSlot> {
       const from = slot.waiting;
       const beat = slot.apart ? null : this.beatOf(slot);
       plan.entry = 0;
+      plan.late = false;
       plan.ratio = beat === null ? null : this.ratioOf(group, slot, beat);
       plan.line = Number.NaN;
       plan.onLine = false;
@@ -627,8 +630,9 @@ export class StartDesk<S extends StartSlot> {
   }
 
   /**
-   * At once, holding the beat on a following deck: as if the tune had started on the beat just gone,
-   * so it comes in part way, on the first frame still to fall due. Otherwise from its top, now.
+   * At once, holding the beat on a following deck: its first beat goes with the nearest of the
+   * clock's. Ahead of that one, it waits to fall there. Behind it, it comes in on its first beat now
+   * and is then brought onto the clock's. Otherwise from its top, now.
    */
   private planFromBeatGone(group: Group<S>, slot: S, beat: Beat, nowMs: number): void {
     const ratio = this.ratioOf(group, slot, beat);
@@ -644,8 +648,19 @@ export class StartDesk<S extends StartSlot> {
     const at = clock.beatAt(soonestMs);
     const gone = grain * Math.floor(at / grain + TOLERANCE);
     const leadIn = leadInFrames(beat.grid);
-    plan.entry = Math.max(0, Math.ceil(leadIn + (at - gone) / step - TOLERANCE));
-    plan.beat = gone + (plan.entry - leadIn) * step;
+    const behind = at - gone;
+    // Less than a frame behind, the frame still to fall due is the first beat's own. A frame short of
+    // half way, as coming in on a whole frame may put it that much further behind.
+    if (behind > step && behind < grain / 2 - step) {
+      plan.late = true;
+      plan.entry = Math.floor(leadIn);
+      plan.beat = at;
+      plan.startMs = soonestMs;
+      return;
+    }
+    const from = behind > step ? gone + grain : gone;
+    plan.entry = Math.max(0, Math.ceil(leadIn + (at - from) / step - TOLERANCE));
+    plan.beat = from + (plan.entry - leadIn) * step;
     plan.startMs = Math.max(soonestMs, clock.timeOf(plan.beat));
   }
 

@@ -78,6 +78,7 @@ const engine = (
     onBeat: true,
     can: { sync: true, lead: true, halve: true, double: true },
     failure: null,
+    held: null,
   })),
 });
 

@@ -1,7 +1,7 @@
-import type { ClipProgress, DeckId, EngineClip, EngineProgress } from '@live-sid/core';
+import type { ClipId, ClipProgress, DeckId, EngineClip, EngineProgress } from '@live-sid/core';
 import type { Heard, MixDj, MixPicture } from '@sidablist/dj';
 
-/** Where each playing clip is as heard at `nowMs`, and where each paused one is held. */
+/** Where each playing clip is as heard at `nowMs`, where each paused one is held, and a stopped one at its start. */
 export function progressOf(
   nowMs: number,
   picture: MixPicture | null,
@@ -10,6 +10,8 @@ export function progressOf(
     readonly id: DeckId;
     /** The tag of a paused clip sent back to its start, which is held there whatever was heard. */
     readonly restarted: string | null;
+    /** The clip it played last. */
+    readonly held: ClipId | null;
   }[],
   clipOf: (tag: string) => EngineClip | undefined,
   dj: Pick<MixDj, 'heardAt'>,
@@ -17,7 +19,7 @@ export function progressOf(
   const pictured = new Map(picture?.decks.map((deck) => [deck.deck, deck]));
   const heard: Heard = { tag: '', frame: 0, lap: 0, framesPerMs: 0 };
   const clips: ClipProgress[] = [];
-  for (const { id, restarted } of decks) {
+  for (const { id, restarted, held: last } of decks) {
     const deck = pictured.get(id);
     if (deck?.state === 'playing') {
       if (!dj.heardAt(id, nowMs, heard)) continue;
@@ -36,6 +38,8 @@ export function progressOf(
         lap: held?.lap ?? 0,
         framesPerMs: 0,
       });
+    } else if (last !== null) {
+      clips.push({ deck: id, clip: last, position: 0, lap: 0, framesPerMs: 0 });
     }
   }
   return { clips };

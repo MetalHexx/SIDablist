@@ -90,6 +90,7 @@ import {
   clipFace,
   controlState,
   deviceChoices,
+  heldClip,
   isRunning,
   mayStart,
   rowFace,
@@ -546,6 +547,18 @@ export function createSession(options: SessionOptions): DisposableSession {
     }
   }
 
+  function resume(deck: DeckId): void {
+    engine.send({ kind: 'resume', deck, wait: snapshot.set.played.launchWait });
+  }
+
+  /** The deck's Play: a stopped clip it still holds is launched, and a paused one carries on. */
+  function playOn(id: DeckId): void {
+    const deck = findDeck(snapshot.set.arranged, id);
+    const held = deck && heldClip(snapshot, deck);
+    if (held) launch([{ deck: id, clip: held }], false);
+    else resume(id);
+  }
+
   function toggleTransport(from: 'top' | 'where-it-stopped'): void {
     if (isRunning(snapshot.engine)) engine.send({ kind: 'stop', deck: null });
     else if (canPlay(snapshot.engine)) engine.send({ kind: 'play', from });
@@ -608,7 +621,8 @@ export function createSession(options: SessionOptions): DisposableSession {
     const turnedOn = value === undefined ? !state.on : value !== 0;
     switch (control) {
       case 'play':
-        engine.send({ kind: state.on ? 'pause' : 'resume', deck });
+        if (state.on) engine.send({ kind: 'pause', deck });
+        else playOn(deck);
         break;
       case 'restart':
         engine.send({ kind: 'restart', deck });
@@ -653,6 +667,7 @@ export function createSession(options: SessionOptions): DisposableSession {
       case 'play': {
         const { press } = clipFace(snapshot, deck, clip);
         if (press === 'launch') launch([{ deck: deck.id, clip }], false);
+        else if (press === 'resume') resume(deck.id);
         else engine.send({ kind: press, deck: deck.id });
         break;
       }

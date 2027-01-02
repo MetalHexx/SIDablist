@@ -18,6 +18,8 @@ export interface DeckFacts {
   /** A clip whose tune is not ready yet. */
   readonly unready: EngineClip | null;
   readonly failure: EngineDeckState['failure'];
+  /** The clip it played last. */
+  readonly held: ClipId | null;
 }
 
 /** A clip that played when anything last did, and where. */
@@ -40,7 +42,7 @@ function deckState(
   picture: MixDeckPicture | undefined,
   clipOf: ClipOf,
 ): EngineDeckState {
-  const { id, device, borrows, output, unready, failure } = facts;
+  const { id, device, borrows, output, unready, failure, held } = facts;
   const status = picture?.state;
   const playing = status === 'playing' || status === 'paused' ? status : null;
   const clip = picture?.tag != null ? clipOf(picture.tag) : undefined;
@@ -56,6 +58,7 @@ function deckState(
       heard && clip && playing
         ? [{ ...clip, status: playing, playsAt: heard.ratio ?? 'normal' }]
         : [],
+    held: heard ? null : held,
     waiting: unready
       ? [{ ...unready, until: 'ready' }]
       : coming && comingClip

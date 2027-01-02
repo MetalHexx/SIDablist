@@ -454,6 +454,7 @@ describe('the player', () => {
       onBeat: true,
       can: { sync: true, lead: false, halve: false, double: false },
       failure: null,
+      held: null,
       ...overrides,
     };
   }

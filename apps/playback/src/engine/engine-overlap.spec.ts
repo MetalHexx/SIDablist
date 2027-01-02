@@ -108,10 +108,11 @@ async function aStage() {
       case 'launch of a tune being scanned':
         return launchUnscanned(deck);
       case 'restart':
-      case 'resume':
       case 'pause':
       case 'stop':
         return rig.send({ kind: way, deck: id });
+      case 'resume':
+        return rig.send({ kind: way, deck: id, wait: 0 });
       case 'stop all':
         return rig.send({ kind: 'stop', deck: null });
       case 'play':

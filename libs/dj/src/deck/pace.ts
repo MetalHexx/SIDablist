@@ -160,11 +160,11 @@ export class DeckPace {
    * Brings the next frame onto the nearest beat, once. A deck that cannot be moved yet (not playing,
    * or under the hand) does it when it can. With `line`, a tune short of its first beat is brought,
    * however far, to where that beat falls on the clock's beat `line`; one that cannot be moved yet
-   * goes to the nearest beat.
+   * goes to the nearest beat. Without `release`, a run forward lets the voices sound on through it.
    */
-  align(line = Number.NaN): void {
+  align(line = Number.NaN, release = true): void {
     this.state.cells[PACE_ALIGN_DUE] = 1;
-    if (this.driven.started) this.alignNow(true, line);
+    if (this.driven.started) this.alignNow(release, line);
   }
 
   /**

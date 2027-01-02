@@ -245,7 +245,7 @@ describe('the engine with eight decks on real time', () => {
     r.send({ kind: 'pause', deck: 'deck-3' });
     await until(() => r.deck('deck-3')?.clips[0]?.status === 'paused', 'the pause');
     await sleep(300);
-    r.send({ kind: 'resume', deck: 'deck-3' });
+    r.send({ kind: 'resume', deck: 'deck-3', wait: 0 });
     await until(() => r.plays('deck-3', last[2].clip.id), 'the resume');
 
     const moved = last[0].clip.id;

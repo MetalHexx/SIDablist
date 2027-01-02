@@ -104,6 +104,7 @@ describe('playerStateOf', () => {
     onBeat: true,
     can: { sync: true, lead: false, halve: false, double: false },
     failure: null,
+    held: null,
   };
 
   it('lets a waiting clip speak before a playing one, and either before what was last given', () => {

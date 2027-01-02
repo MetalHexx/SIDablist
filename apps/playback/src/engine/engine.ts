@@ -101,6 +101,8 @@ interface DeckMemory {
   /** The tag of a paused clip sent back to its start, until the deck plays again. */
   restarted: string | null;
   failure: EngineDeckState['failure'];
+  /** The clip it played last, while that is the deck's: what a stopped deck still shows. */
+  held: ClipId | null;
 }
 
 /** The clip behind a tag. */
@@ -457,13 +459,13 @@ export function createPerformanceEngine(deps: PerformanceEngineDeps): Performanc
     memory.restarted = null;
   }
 
-  function resume(id: DeckId): void {
+  function resume(id: DeckId, wait: number): void {
     const memory = decks.get(id);
     const stands = dj.stands(id);
     if (memory === undefined || stands?.state !== 'paused') return;
     if (stands.waiting !== null || memory.pending !== null || !canStart(id)) return;
     const top = memory.restarted === stands.tag;
-    startHeld([{ deck: id, from: top ? 'top' : 'here' }], top ? restartBeats(memory) : 0);
+    startHeld([{ deck: id, from: top ? 'top' : 'here' }], top ? wait : 0);
   }
 
   function restart(id: DeckId): void {
@@ -597,7 +599,8 @@ export function createPerformanceEngine(deps: PerformanceEngineDeps): Performanc
     for (const deck of next) if (!listed.has(deck.id)) listed.set(deck.id, deck);
 
     for (const clip of gone) {
-      for (const id of decks.keys()) {
+      for (const [id, memory] of decks) {
+        if (memory.held === clip) memory.held = null;
         dropWaiting(id, clip);
         if (holdsClip(dj.stands(id)?.tag, clip)) ejectOwn(id);
       }
@@ -607,8 +610,9 @@ export function createPerformanceEngine(deps: PerformanceEngineDeps): Performanc
     const carried: Carry[] = [];
     for (const { clip, to } of moves) {
       lastPlayed = lastPlayed.filter((played) => played.clip !== clip || played.deck === to);
-      for (const id of decks.keys()) {
+      for (const [id, memory] of decks) {
         if (id === to) continue;
+        if (memory.held === clip) memory.held = null;
         dropWaiting(id, clip);
         // A deck gives up one playing clip to one deck: of two moves of it, the first listed stands.
         if (carried.some((carry) => carry.from === id)) continue;
@@ -624,7 +628,13 @@ export function createPerformanceEngine(deps: PerformanceEngineDeps): Performanc
       const before = memory?.settings;
       if (memory === undefined) {
         dj.send({ kind: 'add-deck', deck: deck.id });
-        decks.set(deck.id, { settings: deck, pending: null, restarted: null, failure: null });
+        decks.set(deck.id, {
+          settings: deck,
+          pending: null,
+          restarted: null,
+          failure: null,
+          held: null,
+        });
       } else {
         memory.settings = deck;
       }
@@ -730,6 +740,8 @@ export function createPerformanceEngine(deps: PerformanceEngineDeps): Performanc
         // Not when the start is asked for: one cancelled while it waits still starts from the top.
         const memory = decks.get(deck.deck);
         if (memory && stands.state === 'playing') memory.restarted = null;
+        const clip = deck.tag === null ? undefined : clipOf(deck.tag);
+        if (memory && clip && !memory.settings.borrows) memory.held = clip.id;
       }
       ejectIfDone(deck);
     }
@@ -785,7 +797,7 @@ export function createPerformanceEngine(deps: PerformanceEngineDeps): Performanc
         pause(command.deck);
         break;
       case 'resume':
-        resume(command.deck);
+        resume(command.deck, command.wait);
         break;
       case 'restart':
         restart(command.deck);
@@ -803,13 +815,14 @@ export function createPerformanceEngine(deps: PerformanceEngineDeps): Performanc
   }
 
   const deckFacts = () =>
-    [...decks].map(([id, { settings, pending, failure }]) => ({
+    [...decks].map(([id, { settings, pending, failure, held }]) => ({
       id,
       device: outputs.deviceOf(id),
       borrows: settings.borrows === true,
       output: outputs.stateOf(id),
       unready: pending?.clip ?? null,
       failure,
+      held,
     }));
 
   return {
@@ -826,7 +839,7 @@ export function createPerformanceEngine(deps: PerformanceEngineDeps): Performanc
     takeTunes: (all) => shelf.take(all),
 
     progressAt(nowMs) {
-      const order = [...decks].map(([id, { restarted }]) => ({ id, restarted }));
+      const order = [...decks].map(([id, { restarted, held }]) => ({ id, restarted, held }));
       return progressOf(nowMs, picture, order, clipOf, dj);
     },
 

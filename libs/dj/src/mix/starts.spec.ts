@@ -423,30 +423,54 @@ describe('a start that has been fixed', () => {
 });
 
 describe('a start at once', () => {
-  it('holding the beat comes in part way, as if it had started on the beat just gone', async () => {
+  /** Starts b holding the beat, `offMs` from one of the clock's beats, and runs it for two seconds. */
+  async function pressedNear(
+    offMs: number,
+  ): Promise<{ rig: MixRig; pressedMs: number; beatMs: number }> {
     const rig = desk('a', 'b');
     const zeroMs = await leading(rig);
     follow(rig, 'b');
     await ready(rig, { deck: 'b', mark: 2, beatFrames: 25, beatOneFrame: 3 });
-    await rig.run(135);
-    const pressedMs = rig.time.ms;
-
+    const pressedMs = zeroMs - AHEAD_MS + BEAT_MS + offMs;
+    await rig.run(Math.round(pressedMs - rig.time.ms));
+    expect(rig.time.ms).toBeCloseTo(pressedMs, 3);
     rig.start(['b', 'next']);
-    await rig.run(1000);
+    await rig.run(2000);
+    return { rig, pressedMs, beatMs: zeroMs + BEAT_MS };
+  }
 
-    const first = firstOf(rig, 'b', 2);
-    expect(first.stampMs).toBeGreaterThanOrEqual(pressedMs + AHEAD_MS);
-    expect(first.stampMs).toBeLessThan(pressedMs + AHEAD_MS + CALL_MS);
-    /** How far the clock is past its last beat, and one frame of b in the mix's time. */
-    const elapsedMs = (pressedMs - (zeroMs - AHEAD_MS)) % BEAT_MS;
-    const frameMs = BEAT_MS / 25;
-    expect(first.frame).toBe(3 + Math.ceil(elapsedMs / frameMs));
-    const report = heardOf(rig, 'b');
-    expect(report).toMatchObject({ lineAtMs: null, atMs: first.stampMs });
-    expect(offBeatMs(report.beatAtMs!, zeroMs)).toBeLessThan(1e-3);
-    expect(report.beatAtMs).toBe(stampOf(rig, 'b', 2, 3 + 25));
-    rig.dispose();
-  });
+  it.each([-240, -120, -60, -40, -10])(
+    'holding the beat, %d ms from one, lands its first beat there',
+    async (offMs) => {
+      const { rig, beatMs } = await pressedNear(offMs);
+
+      const first = firstOf(rig, 'b', 2);
+      expect(first.frame).toBeLessThanOrEqual(3);
+      expect(Math.abs(stampOf(rig, 'b', 2, 3) - beatMs)).toBeLessThan(1e-3);
+      rig.dispose();
+    },
+  );
+
+  it.each([25, 60, 120, 220])(
+    'holding the beat, %d ms behind one, sounds its first beat and is then brought onto it',
+    async (offMs) => {
+      const { rig, pressedMs, beatMs } = await pressedNear(offMs);
+
+      expectFirst(rig, 'b', 2, 3, pressedMs + AHEAD_MS);
+      for (const beats of [1, 2]) {
+        const dueMs = stampOf(rig, 'b', 2, 3 + beats * 25);
+        expect(Math.abs(dueMs - (beatMs + beats * BEAT_MS))).toBeLessThan(1e-3);
+      }
+      expect(rig.deck('b').onBeat).toBe(true);
+      // No gate-off goes ahead of the frames it skips, so what it has struck rings on.
+      const played = rig
+        .port('b')
+        .wire()
+        .filter((packet) => packet.kind === 'frame');
+      expect(played).toHaveLength(sentTo(rig, 'b'));
+      rig.dispose();
+    },
+  );
 
   it('holding the tempo is due at the press, from its top', async () => {
     const rig = desk('a', 'b');

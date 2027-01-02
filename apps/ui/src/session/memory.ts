@@ -3,7 +3,7 @@
  * snapshot is worked out, and written there too.
  */
 import { tuneId, type TuneFacts } from '@live-sid/core';
-import type { SessionSnapshot } from '@live-sid/core/session';
+import { deckFace, type SessionSnapshot } from '@live-sid/core/session';
 import type { ClipId } from '@live-sid/core/set';
 
 /** Plain data compared field by field; anything else, functions among them, by identity. */
@@ -43,18 +43,20 @@ export function waitClock() {
   };
 }
 
-/** Every loaded clip whose tune's facts are known, with the tempo of the deck that has it. */
-export function loadedClips({
-  engine,
-  tunes,
-}: SessionSnapshot): ReadonlyMap<ClipId, { facts: TuneFacts; bpm: number | null }> {
+/**
+ * Every clip a deck plays, is paused on or holds stopped, whose tune's facts are known, with the tempo of that deck.
+ */
+export function loadedClips(
+  snapshot: SessionSnapshot,
+): ReadonlyMap<ClipId, { facts: TuneFacts; bpm: number | null }> {
   return new Map(
-    engine.decks.flatMap((deck) =>
-      deck.clips.flatMap((clip) => {
-        const tune = tunes[tuneId(clip.tune)];
+    snapshot.set.arranged.decks.flatMap((deck) => {
+      const { clips, bpm } = deckFace(snapshot, deck);
+      return clips.flatMap((clip) => {
+        const tune = snapshot.tunes[tuneId(clip.tune)];
         if (tune?.status !== 'ready') return [];
-        return [[clip.id, { facts: tune.facts, bpm: deck.bpm }] as const];
-      }),
-    ),
+        return [[clip.id, { facts: tune.facts, bpm }] as const];
+      });
+    }),
   );
 }

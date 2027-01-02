@@ -323,7 +323,8 @@ export class TempoDesk<S extends TempoSlot> {
   /**
    * `deck` is about to start `tune` for `slot`, and is still held. Its first frame is due on the
    * clock's beat `atBeat`, which a following tune's pace is anchored to. `planned` is the ratio the
-   * start was planned with; null for one planned with none.
+   * start was planned with; null for one planned with none. One that comes in `late` is left off the
+   * beat until `catchUp`.
    */
   starting(
     slot: S,
@@ -332,6 +333,7 @@ export class TempoDesk<S extends TempoSlot> {
     from: StartFrom,
     atBeat: number,
     planned: TempoRatio | null,
+    late = false,
   ): void {
     slot.tune = tune;
     const beat = tune.beat;
@@ -342,6 +344,20 @@ export class TempoDesk<S extends TempoSlot> {
     tune.pace = 'own';
     tune.speed = 1;
     this.put(slot, this.holding === 'beat', deck, atBeat);
+    if (late) this.tell(slot, () => deck.repace((deckPace) => (deckPace.hold = 'tempo')));
+  }
+
+  /** Brings a tune that came in late onto the beat, letting what it has struck ring on. */
+  catchUp(slot: S, deck: Deck): void {
+    if (slot.mix.playing !== deck || slot.tune?.pace !== 'follow') return;
+    const hold = this.holding;
+    this.changes++;
+    this.tell(slot, () =>
+      deck.repace((deckPace) => {
+        deckPace.hold = hold;
+        if (hold === 'beat') deckPace.align(Number.NaN, false);
+      }),
+    );
   }
 
   /**

@@ -75,10 +75,14 @@ function readCommand(value: unknown): EngineCommand | undefined {
     }
     case 'cancel':
     case 'pause':
-    case 'resume':
     case 'restart': {
       const deck = readId(value['deck']);
       return deck !== undefined ? { kind, deck } : undefined;
+    }
+    case 'resume': {
+      const deck = readId(value['deck']);
+      const wait = readWhole(value['wait'], 0, MAX_WAIT);
+      return deck !== undefined && wait !== undefined ? { kind, deck, wait } : undefined;
     }
     case 'play': {
       const { from } = value;
