@@ -13,6 +13,7 @@ import {
   type EngineClip,
   type EngineDeck,
   type HeldTune,
+  type ClipId,
   type TempoRatio,
 } from '../engine/index.js';
 import type { DeviceId } from '../model/index.js';
@@ -107,6 +108,8 @@ import type {
 
 /** How long a fresh set waits to hear how the devices are. */
 const START_TIMEOUT_MS = 10_000;
+/** Well over what playback takes to let a pressed ratio be heard and report it. */
+const RATIO_HEARD_MS = 500;
 const UNREADABLE_FILE = 'The file could not be read.';
 /** Slowest first: the order ½ and 2× step through. */
 const RATIOS: readonly TempoRatio[] = ['half', 'normal', 'double'];
@@ -239,6 +242,9 @@ export function createSession(options: SessionOptions): DisposableSession {
   /** The BPM playback last reported. */
   let heardBpm = engine.state.bpm;
   let startTimer: unknown = null;
+  /** The ratio the last press of ½ or 2× asked for, until it is heard. */
+  let asked: { readonly clip: ClipId; readonly ratio: TempoRatio; readonly timer: unknown } | null =
+    null;
   let disposed = false;
 
   let snapshot: SessionSnapshot = {
@@ -346,6 +352,9 @@ export function createSession(options: SessionOptions): DisposableSession {
       heardBpm = state.bpm;
       if (set.played.bpm !== state.bpm) set = { ...set, played: { ...set.played, bpm: state.bpm } };
     }
+    // Both: the kept ratio is reported at once, and the one it plays at only when it is heard.
+    const heard = state.decks.flatMap((d) => d.clips).find((clip) => clip.id === asked?.clip);
+    if (heard && heard.ratio === asked?.ratio && heard.playsAt === asked.ratio) forgetAsked();
     commit({ engine: state, tunes, set });
   }
 
@@ -487,14 +496,27 @@ export function createSession(options: SessionOptions): DisposableSession {
     if (choice) edit(setDevice(arranged, deckId, choice));
   }
 
-  /** Keeps in the deck's clip the ratio one step from the one it plays at now. */
+  /** Keeps in the deck's clip the ratio one step from the one it plays at, or was just asked to. */
   function stepRatio(deck: DeckId, by: -1 | 1): void {
     const clips = snapshot.engine.decks.find((d) => d.id === deck)?.clips ?? [];
     const heard = clips.find((clip) => clip.status === 'playing') ?? clips[0];
     if (!heard) return;
-    const place = RATIOS.indexOf(heard.playsAt) + by;
+    const kept = placedClips(snapshot.set.arranged).get(heard.id)?.clip.ratio;
+    const from = asked?.clip === heard.id && asked.ratio === kept ? asked.ratio : heard.playsAt;
+    const place = RATIOS.indexOf(from) + by;
     const ratio = RATIOS[Math.min(RATIOS.length - 1, Math.max(0, place))];
-    edit(keepRatio(snapshot.set.arranged, heard.id, ratio));
+    if (edit(keepRatio(snapshot.set.arranged, heard.id, ratio))) expectRatio(heard.id, ratio);
+  }
+
+  /** Another press steps from this until playback reports it, or has had its time: it may be out of reach. */
+  function expectRatio(clip: ClipId, ratio: TempoRatio): void {
+    forgetAsked();
+    asked = { clip, ratio, timer: timers.setTimeout(forgetAsked, RATIO_HEARD_MS) };
+  }
+
+  function forgetAsked(): void {
+    if (asked !== null) timers.clearTimeout(asked.timer);
+    asked = null;
   }
 
   // --- the played part ---
@@ -1141,6 +1163,7 @@ export function createSession(options: SessionOptions): DisposableSession {
       if (disposed) return;
       disposed = true;
       if (startTimer !== null) timers.clearTimeout(startTimer);
+      forgetAsked();
       for (const off of subscriptions) off();
       subscriptions.clear();
       listeners.clear();

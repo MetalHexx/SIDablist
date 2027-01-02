@@ -27,7 +27,7 @@ export type SessionAction =
   | 'deck.play'
   | 'deck.restart'
   | 'deck.stop'
-  /** The selected deck's; a number names a deck by its place. */
+  /** The selected deck's; a number names the deck that has it, wherever it stands. */
   | 'deck.mute'
   | `deck.mute.${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}`
   | 'wait.beat'

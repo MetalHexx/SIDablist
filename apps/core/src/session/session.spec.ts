@@ -365,6 +365,53 @@ describe('launching', () => {
       { kind: 'ratio', clip: 'one', ratio: null },
     ]);
   });
+
+  describe('with playback’s reports held back', () => {
+    /** `one` plays at normal, and nothing playback says after that arrives. */
+    async function unheard(): Promise<Harness> {
+      let held = false;
+      const h = createHarness({
+        startingSet: givenSet(),
+        farEnd: (link) => ({
+          ...link,
+          send: (message) => {
+            if (!held) link.send(message);
+          },
+        }),
+      });
+      await drain();
+      h.session.use('slot/t1/0/launch-now');
+      await drain();
+      held = true;
+      return h;
+    }
+
+    it('steps a second press from the ratio the first asked for', async () => {
+      const h = await unheard();
+      h.session.use('deck/d1/half');
+      await drain();
+      h.session.use('deck/d1/double');
+      expect(h.clip(0, 0)?.ratio).toBe('normal');
+      h.session.use('deck/d1/double');
+      expect(h.clip(0, 0)?.ratio).toBe('double');
+    });
+
+    it('steps from what plays once the first press is undone', async () => {
+      const h = await unheard();
+      h.session.use('deck/d1/half');
+      h.session.act('edit.undo');
+      h.session.use('deck/d1/double');
+      expect(h.clip(0, 0)?.ratio).toBe('double');
+    });
+
+    it('steps from what plays when the ratio asked for is never heard', async () => {
+      const h = await unheard();
+      h.session.use('deck/d1/half');
+      h.clock.advance(500);
+      h.session.use('deck/d1/double');
+      expect(h.clip(0, 0)?.ratio).toBe('double');
+    });
+  });
 });
 
 describe('the played part', () => {

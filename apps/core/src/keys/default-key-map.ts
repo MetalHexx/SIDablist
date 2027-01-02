@@ -2,7 +2,7 @@ import type { KeyBinding, Modifier, SessionAction } from './key-types.js';
 
 const DECK_PLACES = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 
-/** F1 to F8 mute the deck in that place. */
+/** F1 to F8 mute the deck with that number, wherever it stands. */
 const DECK_MUTES: readonly KeyBinding[] = DECK_PLACES.map((place) => ({
   action: `deck.mute.${place}`,
   key: `F${place}`,

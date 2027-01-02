@@ -697,7 +697,16 @@ async function measure(page, app, tunes, notes) {
       Math.round(record.longestGapMs) <= BARS.longestGapMs,
     ),
   };
-  if (timing.released === 0) notes.push('no frame was released');
+  const suspects = suspectsOf(samples);
+  const thinSeconds = samples.filter((sample) => sample.playing < DECKS).length;
+  const faults = [
+    ...(thinSeconds > 0 ? [`fewer than ${DECKS} decks played in ${thinSeconds} samples`] : []),
+    ...(suspects.restarts.length > 0 ? ['playback restarted'] : []),
+    ...(timing.released === 0 ? ['no frame was released'] : []),
+    ...Object.keys(done).flatMap((what) => (done[what] === 0 ? [`no ${what}`] : [])),
+  ];
+  // The other bars say nothing of a run that did not play and do what it was meant to.
+  bars.faults = bar(faults, [], faults.length === 0);
 
   return {
     ok: Object.values(bars).every((entry) => entry.ok),
@@ -720,11 +729,11 @@ async function measure(page, app, tunes, notes) {
       tunesScannedFirst: inUse,
       firstScanSeconds: scanSeconds,
       secondsScanningWhileMeasuring: samples.filter((sample) => sample.scanning).length,
-      secondsWithFewerThanEightPlaying: samples.filter((sample) => sample.playing < DECKS).length,
+      secondsWithFewerThanEightPlaying: thinSeconds,
       done,
     },
     suspects: {
-      ...suspectsOf(samples),
+      ...suspects,
       longGaps: {
         over: record.longGaps.length,
         longest: record.longGaps.sort((a, b) => b.gapMs - a.gapMs).slice(0, 8),
